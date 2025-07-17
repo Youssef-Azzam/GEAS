@@ -1,0 +1,60 @@
+[project]
+name = "grid-ev-advisory-system-plus"
+version = "0.1.0a1"
+description = "Grid-aware EV charging advisory research platform"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "pandas>=2.0",
+  "numpy>=1.24",
+  "nbformat>=5.10",
+  "openpyxl>=3.1",
+  "pyarrow>=12.0",
+  "scikit-learn>=1.3",
+  "psycopg2-binary>=2.9.0",
+  "sqlalchemy>=2.0",
+  "alembic>=1.13",
+  "pandapower>=2.14",
+  "cvxpy>=1.6",
+  "clarabel>=0.10",
+  "scs>=3.2",
+  "pydantic>=2.0",
+  "fastapi>=0.115,<1.0",
+  "uvicorn[standard]>=0.30,<1.0",
+  "python-dotenv>=1.0",
+  "requests>=2.31",
+  "huggingface-hub>=0.24",
+  "tabulate>=0.10",
+  "tqdm>=4.65",
+  "click>=8.1",
+  "matplotlib>=3.10.9",
+  "geopandas>=1.1.3",
+  "pyogrio>=0.12.1",
+  "shapely>=2.1.2",
+  "pyproj>=3.7.1",
+  "osdatahub>=1.3.4",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=9.0.3",
+  "pytest-cov>=4.1",
+  "black>=23.0",
+  "ruff>=0.1",
+  "mypy>=1.0",
+  "ipykernel>=6.29",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "artifact_integration: requires generated datasets or runtime artifacts restored outside Git",
+]
+norecursedirs = [
+  ".git",
+  ".venv",
+  "archive",
+  "data",
+  "dashboard/node_modules",
+  "outputs",
+]
