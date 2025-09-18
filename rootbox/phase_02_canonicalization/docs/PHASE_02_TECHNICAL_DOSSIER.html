@@ -1,0 +1,706 @@
+<!DOCTYPE html><html><head>
+      <title>PHASE_02_TECHNICAL_DOSSIER</title>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+      <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.38/dist/katex.min.css">
+
+
+      <script src="https://cdn.jsdelivr.net/npm/mermaid@11.13.0/dist/mermaid.min.js"></script>
+
+
+      <style>
+      code[class*=language-],pre[class*=language-]{color:#333;background:0 0;font-family:Consolas,"Liberation Mono",Menlo,Courier,monospace;text-align:left;white-space:pre;word-spacing:normal;word-break:normal;word-wrap:normal;line-height:1.4;-moz-tab-size:8;-o-tab-size:8;tab-size:8;-webkit-hyphens:none;-moz-hyphens:none;-ms-hyphens:none;hyphens:none}pre[class*=language-]{padding:.8em;overflow:auto;border-radius:3px;background:#f5f5f5}:not(pre)>code[class*=language-]{padding:.1em;border-radius:.3em;white-space:normal;background:#f5f5f5}.token.blockquote,.token.comment{color:#969896}.token.cdata{color:#183691}.token.doctype,.token.macro.property,.token.punctuation,.token.variable{color:#333}.token.builtin,.token.important,.token.keyword,.token.operator,.token.rule{color:#a71d5d}.token.attr-value,.token.regex,.token.string,.token.url{color:#183691}.token.atrule,.token.boolean,.token.code,.token.command,.token.constant,.token.entity,.token.number,.token.property,.token.symbol{color:#0086b3}.token.prolog,.token.selector,.token.tag{color:#63a35c}.token.attr-name,.token.class,.token.class-name,.token.function,.token.id,.token.namespace,.token.pseudo-class,.token.pseudo-element,.token.url-reference .token.variable{color:#795da3}.token.entity{cursor:help}.token.title,.token.title .token.punctuation{font-weight:700;color:#1d3e81}.token.list{color:#ed6a43}.token.inserted{background-color:#eaffea;color:#55a532}.token.deleted{background-color:#ffecec;color:#bd2c00}.token.bold{font-weight:700}.token.italic{font-style:italic}.language-json .token.property{color:#183691}.language-markup .token.tag .token.punctuation{color:#333}.language-css .token.function,code.language-css{color:#0086b3}.language-yaml .token.atrule{color:#63a35c}code.language-yaml{color:#183691}.language-ruby .token.function{color:#333}.language-markdown .token.url{color:#795da3}.language-makefile .token.symbol{color:#795da3}.language-makefile .token.variable{color:#183691}.language-makefile .token.builtin{color:#0086b3}.language-bash .token.keyword{color:#0086b3}pre[data-line]{position:relative;padding:1em 0 1em 3em}pre[data-line] .line-highlight-wrapper{position:absolute;top:0;left:0;background-color:transparent;display:block;width:100%}pre[data-line] .line-highlight{position:absolute;left:0;right:0;padding:inherit 0;margin-top:1em;background:hsla(24,20%,50%,.08);background:linear-gradient(to right,hsla(24,20%,50%,.1) 70%,hsla(24,20%,50%,0));pointer-events:none;line-height:inherit;white-space:pre}pre[data-line] .line-highlight:before,pre[data-line] .line-highlight[data-end]:after{content:attr(data-start);position:absolute;top:.4em;left:.6em;min-width:1em;padding:0 .5em;background-color:hsla(24,20%,50%,.4);color:#f4f1ef;font:bold 65%/1.5 sans-serif;text-align:center;vertical-align:.3em;border-radius:999px;text-shadow:none;box-shadow:0 1px #fff}pre[data-line] .line-highlight[data-end]:after{content:attr(data-end);top:auto;bottom:.4em}html body{font-family:'Helvetica Neue',Helvetica,'Segoe UI',Arial,freesans,sans-serif;font-size:16px;line-height:1.6;color:#333;background-color:#fff;overflow:initial;box-sizing:border-box;word-wrap:break-word}html body>:first-child{margin-top:0}html body h1,html body h2,html body h3,html body h4,html body h5,html body h6{line-height:1.2;margin-top:1em;margin-bottom:16px;color:#000}html body h1{font-size:2.25em;font-weight:300;padding-bottom:.3em}html body h2{font-size:1.75em;font-weight:400;padding-bottom:.3em}html body h3{font-size:1.5em;font-weight:500}html body h4{font-size:1.25em;font-weight:600}html body h5{font-size:1.1em;font-weight:600}html body h6{font-size:1em;font-weight:600}html body h1,html body h2,html body h3,html body h4,html body h5{font-weight:600}html body h5{font-size:1em}html body h6{color:#5c5c5c}html body strong{color:#000}html body del{color:#5c5c5c}html body a:not([href]){color:inherit;text-decoration:none}html body a{color:#08c;text-decoration:none}html body a:hover{color:#00a3f5;text-decoration:none}html body img{max-width:100%}html body>p{margin-top:0;margin-bottom:16px;word-wrap:break-word}html body>ol,html body>ul{margin-bottom:16px}html body ol,html body ul{padding-left:2em}html body ol.no-list,html body ul.no-list{padding:0;list-style-type:none}html body ol ol,html body ol ul,html body ul ol,html body ul ul{margin-top:0;margin-bottom:0}html body li{margin-bottom:0}html body li.task-list-item{list-style:none}html body li>p{margin-top:0;margin-bottom:0}html body .task-list-item-checkbox{margin:0 .2em .25em -1.8em;vertical-align:middle}html body .task-list-item-checkbox:hover{cursor:pointer}html body blockquote{margin:16px 0;font-size:inherit;padding:0 15px;color:#5c5c5c;background-color:#f0f0f0;border-left:4px solid #d6d6d6}html body blockquote>:first-child{margin-top:0}html body blockquote>:last-child{margin-bottom:0}html body hr{height:4px;margin:32px 0;background-color:#d6d6d6;border:0 none}html body table{margin:10px 0 15px 0;border-collapse:collapse;border-spacing:0;display:block;width:100%;overflow:auto;word-break:normal;word-break:keep-all}html body table th{font-weight:700;color:#000}html body table td,html body table th{border:1px solid #d6d6d6;padding:6px 13px}html body dl{padding:0}html body dl dt{padding:0;margin-top:16px;font-size:1em;font-style:italic;font-weight:700}html body dl dd{padding:0 16px;margin-bottom:16px}html body code{font-family:Menlo,Monaco,Consolas,'Courier New',monospace;font-size:.85em;color:#000;background-color:#f0f0f0;border-radius:3px;padding:.2em 0}html body code::after,html body code::before{letter-spacing:-.2em;content:'\00a0'}html body pre>code{padding:0;margin:0;word-break:normal;white-space:pre;background:0 0;border:0}html body .highlight{margin-bottom:16px}html body .highlight pre,html body pre{padding:1em;overflow:auto;line-height:1.45;border:#d6d6d6;border-radius:3px}html body .highlight pre{margin-bottom:0;word-break:normal}html body pre code,html body pre tt{display:inline;max-width:initial;padding:0;margin:0;overflow:initial;line-height:inherit;word-wrap:normal;background-color:transparent;border:0}html body pre code:after,html body pre code:before,html body pre tt:after,html body pre tt:before{content:normal}html body blockquote,html body dl,html body ol,html body p,html body pre,html body ul{margin-top:0;margin-bottom:16px}html body kbd{color:#000;border:1px solid #d6d6d6;border-bottom:2px solid #c7c7c7;padding:2px 4px;background-color:#f0f0f0;border-radius:3px}@media print{html body{background-color:#fff}html body h1,html body h2,html body h3,html body h4,html body h5,html body h6{color:#000;page-break-after:avoid}html body blockquote{color:#5c5c5c}html body pre{page-break-inside:avoid}html body table{display:table}html body img{display:block;max-width:100%;max-height:100%}html body code,html body pre{word-wrap:break-word;white-space:pre}}.markdown-preview{width:100%;height:100%;box-sizing:border-box}.markdown-preview ul{list-style:disc}.markdown-preview ul ul{list-style:circle}.markdown-preview ul ul ul{list-style:square}.markdown-preview ol{list-style:decimal}.markdown-preview ol ol,.markdown-preview ul ol{list-style-type:lower-roman}.markdown-preview ol ol ol,.markdown-preview ol ul ol,.markdown-preview ul ol ol,.markdown-preview ul ul ol{list-style-type:lower-alpha}.markdown-preview .newpage,.markdown-preview .pagebreak{page-break-before:always}.markdown-preview pre.line-numbers{position:relative;padding-left:3.8em;counter-reset:linenumber}.markdown-preview pre.line-numbers>code{position:relative}.markdown-preview pre.line-numbers .line-numbers-rows{position:absolute;pointer-events:none;top:1em;font-size:100%;left:0;width:3em;letter-spacing:-1px;border-right:1px solid #999;-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none}.markdown-preview pre.line-numbers .line-numbers-rows>span{pointer-events:none;display:block;counter-increment:linenumber}.markdown-preview pre.line-numbers .line-numbers-rows>span:before{content:counter(linenumber);color:#999;display:block;padding-right:.8em;text-align:right}.markdown-preview .mathjax-exps .MathJax_Display{text-align:center!important}.markdown-preview:not([data-for=preview]) .code-chunk .code-chunk-btn-group{display:none}.markdown-preview:not([data-for=preview]) .code-chunk .status{display:none}.markdown-preview:not([data-for=preview]) .code-chunk .output-div{margin-bottom:16px}.markdown-preview .md-toc{padding:0}.markdown-preview .md-toc .md-toc-link-wrapper .md-toc-link{display:inline;padding:.25rem 0}.markdown-preview .md-toc .md-toc-link-wrapper .md-toc-link div,.markdown-preview .md-toc .md-toc-link-wrapper .md-toc-link p{display:inline}.markdown-preview .md-toc .md-toc-link-wrapper.highlighted .md-toc-link{font-weight:800}.scrollbar-style::-webkit-scrollbar{width:8px}.scrollbar-style::-webkit-scrollbar-track{border-radius:10px;background-color:transparent}.scrollbar-style::-webkit-scrollbar-thumb{border-radius:5px;background-color:rgba(150,150,150,.66);border:4px solid rgba(150,150,150,.66);background-clip:content-box}html body[for=html-export]:not([data-presentation-mode]){position:relative;width:100%;height:100%;top:0;left:0;margin:0;padding:0;overflow:auto}html body[for=html-export]:not([data-presentation-mode]) .markdown-preview{position:relative;top:0;min-height:100vh}@media screen and (min-width:914px){html body[for=html-export]:not([data-presentation-mode]) .markdown-preview{padding:2em calc(50% - 457px + 2em)}}@media screen and (max-width:914px){html body[for=html-export]:not([data-presentation-mode]) .markdown-preview{padding:2em}}@media screen and (max-width:450px){html body[for=html-export]:not([data-presentation-mode]) .markdown-preview{font-size:14px!important;padding:1em}}@media print{html body[for=html-export]:not([data-presentation-mode]) #sidebar-toc-btn{display:none}}html body[for=html-export]:not([data-presentation-mode]) #sidebar-toc-btn{position:fixed;bottom:8px;left:8px;font-size:28px;cursor:pointer;color:inherit;z-index:99;width:32px;text-align:center;opacity:.4}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] #sidebar-toc-btn{opacity:1}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc{position:fixed;top:0;left:0;width:300px;height:100%;padding:32px 0 48px 0;font-size:14px;box-shadow:0 0 4px rgba(150,150,150,.33);box-sizing:border-box;overflow:auto;background-color:inherit}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc::-webkit-scrollbar{width:8px}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc::-webkit-scrollbar-track{border-radius:10px;background-color:transparent}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc::-webkit-scrollbar-thumb{border-radius:5px;background-color:rgba(150,150,150,.66);border:4px solid rgba(150,150,150,.66);background-clip:content-box}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc a{text-decoration:none}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc{padding:0 16px}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc .md-toc-link-wrapper .md-toc-link{display:inline;padding:.25rem 0}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc .md-toc-link-wrapper .md-toc-link div,html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc .md-toc-link-wrapper .md-toc-link p{display:inline}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .md-sidebar-toc .md-toc .md-toc-link-wrapper.highlighted .md-toc-link{font-weight:800}html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .markdown-preview{left:300px;width:calc(100% - 300px);padding:2em calc(50% - 457px - 300px / 2);margin:0;box-sizing:border-box}@media screen and (max-width:1274px){html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .markdown-preview{padding:2em}}@media screen and (max-width:450px){html body[for=html-export]:not([data-presentation-mode])[html-show-sidebar-toc] .markdown-preview{width:100%}}html body[for=html-export]:not([data-presentation-mode]):not([html-show-sidebar-toc]) .markdown-preview{left:50%;transform:translateX(-50%)}html body[for=html-export]:not([data-presentation-mode]):not([html-show-sidebar-toc]) .md-sidebar-toc{display:none}
+/* Please visit the URL below for more information: */
+/*   https://shd101wyy.github.io/markdown-preview-enhanced/#/customize-css */
+
+      </style>
+      <script type="text/javascript">
+  document.addEventListener("DOMContentLoaded", function () {
+    // your code here
+  });
+</script>
+    </head>
+    <body for="html-export">
+      <div class="crossnote markdown-preview  ">
+
+<h1 id="phase-02-technical-dossier">Phase 02 Technical Dossier </h1>
+<h2 id="mission">Mission </h2>
+<p>Phase 02 converts the immutable raw lake into canonical entities that downstream bridge-layer, solver, and validation work can trust.</p>
+<p>Current measured state:</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th style="text-align:right">Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Quality status</td>
+<td style="text-align:right">pass</td>
+</tr>
+<tr>
+<td>Canonical tables written</td>
+<td style="text-align:right">47</td>
+</tr>
+<tr>
+<td>Critical issues</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>Warning issues</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>Phase 03 prerequisites</td>
+<td style="text-align:right">ready for all core tables</td>
+</tr>
+</tbody>
+</table>
+<p>Key measured outputs:</p>
+<table>
+<thead>
+<tr>
+<th>Family</th>
+<th>Example tables</th>
+<th style="text-align:right">Measured rows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SimBench</td>
+<td><code>sb_node</code>, <code>sb_line</code>, <code>sb_transformer</code></td>
+<td style="text-align:right">105,615 / 34,606 / 686</td>
+</tr>
+<tr>
+<td>Optimise Prime</td>
+<td><code>op_depot</code>, <code>op_chargepoint</code>, <code>op_vehicle</code></td>
+<td style="text-align:right">10 / 130 / 703</td>
+</tr>
+<tr>
+<td>Optimise Prime telemetry</td>
+<td><code>op_building_load_measurement</code>, <code>op_cp_measurement</code></td>
+<td style="text-align:right">55,070,181 / 1,146,129,321</td>
+</tr>
+<tr>
+<td>UKPN</td>
+<td><code>ukpn_grid_primary_site</code>, <code>ukpn_secondary_site</code>, <code>ukpn_secondary_transformer</code></td>
+<td style="text-align:right">1,242 / 56,309 / 74,712</td>
+</tr>
+<tr>
+<td>UKPN operational</td>
+<td><code>ukpn_grid_transformer_flow_hh</code></td>
+<td style="text-align:right">18,574,227</td>
+</tr>
+</tbody>
+</table>
+<h2 id="pipeline-map">Pipeline Map </h2>
+<div class="mermaid">flowchart LR
+    A["raw/simbench"] --&gt; B["SimBench canonicalizer"]
+    C["raw/optimise_prime/ws2"] --&gt; D["Optimise Prime canonicalizer"]
+    E["raw/ukpn"] --&gt; F["UKPN canonicalizer"]
+    B --&gt; G["canonical/simbench/*"]
+    D --&gt; H["canonical/optimise_prime/*"]
+    F --&gt; I["canonical/ukpn/*"]
+    G --&gt; J["schema/canonical_schema.sql"]
+    H --&gt; J
+    I --&gt; J
+    G --&gt; K["erds/canonical_erd_v1.0.dbml"]
+    H --&gt; K
+    I --&gt; K
+    G --&gt; L["reports/canonical_data_quality_v1.0.*"]
+    H --&gt; L
+    I --&gt; L
+</div><h2 id="standards-and-engineering-references">Standards And Engineering References </h2>
+<p>These references matter to Phase 02 because canonicalization is where raw source semantics become engineering semantics.</p>
+<ul>
+<li>UKPN LV supply characteristics: <a href="https://library.ukpowernetworks.co.uk/library/en/Connectionsquotations/worksinformation/4.2-supply-characteristics-LVmetered-unmetered-customers/">https://library.ukpowernetworks.co.uk/library/en/Connectionsquotations/worksinformation/4.2-supply-characteristics-LVmetered-unmetered-customers/</a></li>
+<li>UKPN HV and EHV supply characteristics: <a href="https://library.ukpowernetworks.co.uk/library/en/Connectionsquotations/worksinformation/4.3-supply-characteristics-for-HV-and-EHV-Points-of-supply/">https://library.ukpowernetworks.co.uk/library/en/Connectionsquotations/worksinformation/4.3-supply-characteristics-for-HV-and-EHV-Points-of-supply/</a></li>
+<li>UKPN commercial EV connection guidance: <a href="https://www.ukpowernetworks.co.uk/low-carbon-technology-commercial/electric-vehicles-cost-time-and-whats-involved">https://www.ukpowernetworks.co.uk/low-carbon-technology-commercial/electric-vehicles-cost-time-and-whats-involved</a></li>
+<li>UKPN Open Data Portal: <a href="https://www.ukpowernetworks.co.uk/our-company/open-data-portal">https://www.ukpowernetworks.co.uk/our-company/open-data-portal</a></li>
+<li>SimBench official site: <a href="https://simbench.de/en/">https://simbench.de/en/</a></li>
+<li>SimBench reference paper host: <a href="https://simbench.de/">https://simbench.de/</a></li>
+</ul>
+<p>How they shape Phase 02:</p>
+<ol>
+<li>UKPN voltage classes keep the UKPN canonical tables faithful to actual DNO vocabulary.</li>
+<li>The commercial EV connection guidance matters because it gives a real UKPN boundary around larger demand support, instead of forcing arbitrary claims.</li>
+<li>SimBench remains the benchmark electrical graph, not a UKPN feeder truth claim.</li>
+</ol>
+<h2 id="what-phase-02-produces">What Phase 02 Produces </h2>
+<h3 id="simbench-canonical-family">SimBench canonical family </h3>
+<ul>
+<li>electrical nodes, lines, transformers, substations</li>
+<li>profile headers and long-form profile values</li>
+<li>measurement and external-net support tables</li>
+</ul>
+<h3 id="optimise-prime-canonical-family">Optimise Prime canonical family </h3>
+<ul>
+<li>depot, chargepoint, socket, EV, and EV-type dimensions</li>
+<li>building-site and building-device dimensions</li>
+<li>minute telemetry for building loads and charger telemetry</li>
+<li>profiled connection, TOU, flexibility plan, interval, and dispatch tables</li>
+</ul>
+<h3 id="ukpn-canonical-family">UKPN canonical family </h3>
+<ul>
+<li>grid/primary site anchors</li>
+<li>primary transformer static tables</li>
+<li>secondary site anchors and secondary transformer tables</li>
+<li>LTDS circuit, transformer, fault, and true-peak tables</li>
+<li>smart-meter feeder and substation half-hourly tables</li>
+<li>grid transformer flow time series</li>
+</ul>
+<h2 id="core-algorithms-and-deterministic-rules">Core Algorithms And Deterministic Rules </h2>
+<h3 id="1-table-writing-and-lineage">1. Table writing and lineage </h3>
+<p>Implemented in <code>CanonicalWriter</code>.</p>
+<p>Rules:</p>
+<ul>
+<li>every canonical table is written to its own parquet dataset directory</li>
+<li>every row carries <code>raw_source_file</code></li>
+<li>table stats are accumulated at write time</li>
+</ul>
+<h3 id="2-timestamp-normalization">2. Timestamp normalization </h3>
+<p>Implemented in <code>parse_datetime_utc()</code>.</p>
+<p>Rule:</p>
+<ul>
+<li>timestamps are parsed to UTC using mixed-format parsing</li>
+<li>numeric timestamps are interpreted as epoch milliseconds</li>
+</ul>
+<p>This was tightened so the Phase 02 run no longer emits mixed-format parsing warnings.</p>
+<h3 id="3-simbench-canonicalization">3. SimBench canonicalization </h3>
+<p>Implemented in <code>write_simbench_tables()</code>.</p>
+<p>Role:</p>
+<ul>
+<li>convert source CSVs into solver-friendly entity tables</li>
+<li>preserve SimBench identifiers and topology semantics</li>
+<li>reshape wide profile data into long-form profile-value tables</li>
+</ul>
+<p>This keeps the benchmark electrical graph intact while making it easier for later stages to join and validate.</p>
+<h3 id="4-optimise-prime-event-log-collapse">4. Optimise Prime event-log collapse </h3>
+<p>Implemented through <code>latest_by_key()</code> and the <code>_build_*</code> functions in <code>optimise_prime.py</code>.</p>
+<p>Rules:</p>
+<ul>
+<li>event-log entities are collapsed to latest known state per business key</li>
+<li>ordering uses <code>_raw_event_timestamp_utc</code>, <code>_raw_source_file</code>, and <code>_raw_source_row</code></li>
+<li>dimensions such as depot, chargepoint, EV, and EV type are current-state tables</li>
+</ul>
+<p>This is the main semantic jump from raw events to stable entities.</p>
+<h3 id="5-chargepoint-socket-count-normalization">5. Chargepoint socket count normalization </h3>
+<p>Implemented in <code>_build_chargepoint_type_dimension()</code>.</p>
+<p>Rules:</p>
+<ul>
+<li>numeric socket text is extracted when present</li>
+<li>named values like <code>One</code>, <code>Two</code>, and <code>Three</code> are mapped deterministically</li>
+<li>result is stored as nullable integer</li>
+</ul>
+<h3 id="6-optimise-prime-telemetry-chunking">6. Optimise Prime telemetry chunking </h3>
+<p>Implemented in:</p>
+<ul>
+<li><code>_write_building_load_measurements()</code></li>
+<li><code>_write_cp_measurements()</code></li>
+<li>Arrow CSV readers for large tables</li>
+</ul>
+<p>Rules:</p>
+<ul>
+<li>large telemetry files are processed in chunks</li>
+<li>parquet parts are appended incrementally</li>
+<li>write-time lineage stays attached to each emitted part</li>
+</ul>
+<p>That is why the Phase 02 pipeline can materialize billion-row telemetry tables without pretending they are small in-memory tables.</p>
+<h3 id="7-stable-surrogate-ids">7. Stable surrogate IDs </h3>
+<p>Implemented in <code>stable_positive_int()</code>.</p>
+<p>Algorithm:</p>
+<ul>
+<li>concatenate input values with <code>|</code></li>
+<li>SHA256 hash the payload</li>
+<li>take the first 15 hex characters</li>
+<li>convert to a positive integer</li>
+</ul>
+<p>Used in:</p>
+<ul>
+<li>profiled connection plan IDs</li>
+<li>profiled connection interval IDs</li>
+<li>flexibility dispatch row IDs</li>
+</ul>
+<h3 id="8-building-world-to-depot-world-linkage">8. Building world to depot world linkage </h3>
+<p>Implemented in <code>_build_building_site_dimension()</code>.</p>
+<p>Rule:</p>
+<ul>
+<li>join <code>op_depot.power_meter_id</code> to building-catalog <code>site_id</code></li>
+</ul>
+<p>Important limitation:</p>
+<ul>
+<li>this is a depot-to-building-world link</li>
+<li>it is not a depot-to-UKPN-electrical-node link</li>
+</ul>
+<h3 id="9-ukpn-geopoint-normalization">9. UKPN geopoint normalization </h3>
+<p>Implemented in <code>_normalize_geopoint_value()</code>.</p>
+<p>Rules:</p>
+<ul>
+<li>if UKPN geopoints arrive as WKB-like point bytes, decode them</li>
+<li>normalize to <code>latitude,longitude</code> text</li>
+<li>split into numeric latitude and longitude where applicable</li>
+</ul>
+<h3 id="10-ukpn-primary-site-supplementation">10. UKPN primary-site supplementation </h3>
+<p>Implemented in <code>_supplement_primary_sites()</code>.</p>
+<p>Rule:</p>
+<ul>
+<li>when LTDS tables reference a primary site not present in the primary-transformer export, create an explicit placeholder row</li>
+</ul>
+<p>This is better than silently dropping LTDS references.</p>
+<h3 id="11-companion-artifact-generation">11. Companion artifact generation </h3>
+<p>Implemented in <code>write_companion_artifacts()</code>.</p>
+<p>Outputs:</p>
+<ul>
+<li>SQL schema DDL</li>
+<li>DBML ERD</li>
+<li>canonical entity dictionary</li>
+<li>units and timestamp spec JSON</li>
+</ul>
+<h3 id="12-data-quality-validation">12. Data-quality validation </h3>
+<p>Implemented in <code>write_quality_reports()</code>.</p>
+<p>Important fixed number:</p>
+<ul>
+<li><code>FULL_SCAN_ROW_THRESHOLD = 1_000_000</code></li>
+</ul>
+<p>Meaning:</p>
+<ul>
+<li>tables at or below one million rows get full PK/FK scans</li>
+<li>larger tables keep structural checks but skip full expensive FK scans</li>
+</ul>
+<p>This is an explicit engineering tradeoff between completeness and run cost.</p>
+<h2 id="fixed-numbers-choices-and-assumptions">Fixed Numbers, Choices, And Assumptions </h2>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Quality full-scan threshold</td>
+<td>1,000,000 rows</td>
+<td>Above this, large tables skip full FK scans</td>
+</tr>
+<tr>
+<td>Canonical time standard</td>
+<td>UTC</td>
+<td>All timestamp-bearing tables are normalized to UTC</td>
+</tr>
+<tr>
+<td>Time-resolution policy</td>
+<td>30-minute canonical, 1-minute raw preserved</td>
+<td>Defined in config and honored by design</td>
+</tr>
+<tr>
+<td>UKPN secondary voltage evidence in data</td>
+<td>mostly 11 kV to 433 V</td>
+<td>Visible in <code>ukpn_secondary_transformer</code></td>
+</tr>
+<tr>
+<td>UKPN primary evidence in data</td>
+<td>mostly 33/11 kV and 66/11 kV, plus some 132/11 kV</td>
+<td>Visible in <code>ukpn_grid_transformer_static</code></td>
+</tr>
+<tr>
+<td>Current depot count</td>
+<td>10</td>
+<td>Measured in <code>op_depot</code></td>
+</tr>
+<tr>
+<td>Current chargepoint count</td>
+<td>130</td>
+<td>Measured in <code>op_chargepoint</code></td>
+</tr>
+<tr>
+<td>Current vehicle count</td>
+<td>703</td>
+<td>Measured in <code>op_vehicle</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="what-phase-02-explicitly-does-not-do">What Phase 02 Explicitly Does Not Do </h2>
+<ol>
+<li>It does not build the depot-to-UKPN candidate bridge.</li>
+<li>It does not assign depots onto exact UKPN feeder nodes.</li>
+<li>It does not run power flow or OPF.</li>
+<li>It does not introduce the Phase 03 matching heuristics yet.</li>
+</ol>
+<h2 id="important-limitations-surfaced-by-phase-02">Important Limitations Surfaced By Phase 02 </h2>
+<ol>
+<li><code>op_depot.dno_region</code> is still null in the current public Optimise Prime ingest.</li>
+<li>Exact depot geolocation is not present in the current ingested depot dimension.</li>
+<li><code>power_meter_id</code> links to the building/Panoramic side, not directly to UKPN electrical nodes.</li>
+<li>The project remains a Level 2 representative twin at this stage.</li>
+</ol>
+<h2 id="function-glossary">Function Glossary </h2>
+<h3 id="user-facing-scripts">User-facing scripts </h3>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Function</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>jobs/canonicalize_all_sources.py</code></td>
+<td><code>main()</code></td>
+<td>Original Phase 02 job runner</td>
+</tr>
+<tr>
+<td><code>scripts/03_run_phase2.py</code></td>
+<td><code>main()</code></td>
+<td>Compact Phase 02 CLI summary</td>
+</tr>
+<tr>
+<td><code>rootbox/phase_02_canonicalization/run_phase_02.py</code></td>
+<td><code>main()</code></td>
+<td>Friendly entrypoint for daily use</td>
+</tr>
+</tbody>
+</table>
+<h3 id="orchestration-layer">Orchestration layer </h3>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Function</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>src/orchestration/phase2.py</code></td>
+<td><code>run_phase2()</code></td>
+<td>Executes full canonicalization</td>
+</tr>
+<tr>
+<td><code>src/orchestration/phase2.py</code></td>
+<td><code>load_phase2_summary()</code></td>
+<td>Loads latest reports for notebooks</td>
+</tr>
+</tbody>
+</table>
+<h3 id="canonical-core">Canonical core </h3>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Function / Class</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>src/canonical/common.py</code></td>
+<td><code>CanonicalWriter</code></td>
+<td>Writes parquet datasets and accumulates stats</td>
+</tr>
+<tr>
+<td><code>src/canonical/common.py</code></td>
+<td><code>parse_datetime_utc()</code></td>
+<td>Normalizes timestamps to UTC</td>
+</tr>
+<tr>
+<td><code>src/canonical/common.py</code></td>
+<td><code>latest_by_key()</code></td>
+<td>Collapses event streams to latest state</td>
+</tr>
+<tr>
+<td><code>src/canonical/common.py</code></td>
+<td><code>stable_positive_int()</code></td>
+<td>Builds deterministic positive surrogate IDs</td>
+</tr>
+</tbody>
+</table>
+<h3 id="simbench-module">SimBench module </h3>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Function</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>src/canonical/simbench.py</code></td>
+<td><code>write_simbench_tables()</code></td>
+<td>Emits canonical SimBench families</td>
+</tr>
+</tbody>
+</table>
+<h3 id="optimise-prime-module">Optimise Prime module </h3>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Function</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>src/canonical/optimise_prime.py</code></td>
+<td><code>write_optimise_prime_tables()</code></td>
+<td>Emits all Optimise Prime canonical tables</td>
+</tr>
+<tr>
+<td><code>src/canonical/optimise_prime.py</code></td>
+<td><code>_build_depot_dimension()</code></td>
+<td>Builds current-state depot table</td>
+</tr>
+<tr>
+<td><code>src/canonical/optimise_prime.py</code></td>
+<td><code>_build_chargepoint_type_dimension()</code></td>
+<td>Normalizes charger-type metadata</td>
+</tr>
+<tr>
+<td><code>src/canonical/optimise_prime.py</code></td>
+<td><code>_build_chargepoint_dimension()</code></td>
+<td>Builds current-state chargepoint table</td>
+</tr>
+<tr>
+<td><code>src/canonical/optimise_prime.py</code></td>
+<td><code>_build_vehicle_dimension()</code></td>
+<td>Builds current-state EV table</td>
+</tr>
+<tr>
+<td><code>src/canonical/optimise_prime.py</code></td>
+<td><code>_build_building_site_dimension()</code></td>
+<td>Links building sites to depots through meter/site keys</td>
+</tr>
+<tr>
+<td><code>src/canonical/optimise_prime.py</code></td>
+<td><code>_write_building_load_measurements()</code></td>
+<td>Writes chunked building telemetry</td>
+</tr>
+<tr>
+<td><code>src/canonical/optimise_prime.py</code></td>
+<td><code>_write_cp_measurements()</code></td>
+<td>Writes chunked charger telemetry</td>
+</tr>
+<tr>
+<td><code>src/canonical/optimise_prime.py</code></td>
+<td><code>_build_profiled_connections_from_files()</code></td>
+<td>Builds profiled connection plan and interval tables</td>
+</tr>
+<tr>
+<td><code>src/canonical/optimise_prime.py</code></td>
+<td><code>_build_tou_tables()</code></td>
+<td>Builds TOU plan and interval tables</td>
+</tr>
+<tr>
+<td><code>src/canonical/optimise_prime.py</code></td>
+<td><code>_build_flex_tables()</code></td>
+<td>Builds planned flexibility headers and intervals</td>
+</tr>
+<tr>
+<td><code>src/canonical/optimise_prime.py</code></td>
+<td><code>_build_flex_dispatch_table()</code></td>
+<td>Builds flexibility dispatch rows</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ukpn-module">UKPN module </h3>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Function</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>src/canonical/ukpn.py</code></td>
+<td><code>write_ukpn_tables()</code></td>
+<td>Emits all UKPN canonical tables</td>
+</tr>
+<tr>
+<td><code>src/canonical/ukpn.py</code></td>
+<td><code>_build_grid_primary_site()</code></td>
+<td>Builds primary/grid anchor sites</td>
+</tr>
+<tr>
+<td><code>src/canonical/ukpn.py</code></td>
+<td><code>_build_secondary_site()</code></td>
+<td>Builds secondary anchor sites with geopoint handling</td>
+</tr>
+<tr>
+<td><code>src/canonical/ukpn.py</code></td>
+<td><code>_build_secondary_transformer()</code></td>
+<td>Builds secondary transformer table</td>
+</tr>
+<tr>
+<td><code>src/canonical/ukpn.py</code></td>
+<td><code>_build_ltds_circuit()</code></td>
+<td>Builds LTDS circuit table</td>
+</tr>
+<tr>
+<td><code>src/canonical/ukpn.py</code></td>
+<td><code>_build_ltds_transformer_2w()</code></td>
+<td>Builds LTDS 2-winding transformer table</td>
+</tr>
+<tr>
+<td><code>src/canonical/ukpn.py</code></td>
+<td><code>_build_ltds_transformer_3w()</code></td>
+<td>Builds LTDS 3-winding transformer table</td>
+</tr>
+<tr>
+<td><code>src/canonical/ukpn.py</code></td>
+<td><code>_build_ltds_true_peak()</code></td>
+<td>Builds LTDS true peak demand table</td>
+</tr>
+<tr>
+<td><code>src/canonical/ukpn.py</code></td>
+<td><code>_build_ltds_fault_level()</code></td>
+<td>Builds LTDS fault level table</td>
+</tr>
+<tr>
+<td><code>src/canonical/ukpn.py</code></td>
+<td><code>_build_transformer_flow()</code></td>
+<td>Builds half-hourly grid transformer flow table</td>
+</tr>
+<tr>
+<td><code>src/canonical/ukpn.py</code></td>
+<td><code>_supplement_primary_sites()</code></td>
+<td>Adds explicit placeholders for LTDS-only primary references</td>
+</tr>
+</tbody>
+</table>
+<h3 id="artifact-and-quality-modules">Artifact and quality modules </h3>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Function</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>src/canonical/artifacts.py</code></td>
+<td><code>write_companion_artifacts()</code></td>
+<td>Writes DDL, DBML, dictionary, and unit specs</td>
+</tr>
+<tr>
+<td><code>src/canonical/quality.py</code></td>
+<td><code>write_quality_reports()</code></td>
+<td>Validates canonical outputs and writes reports</td>
+</tr>
+</tbody>
+</table>
+<h2 id="libraries-used">Libraries Used </h2>
+<table>
+<thead>
+<tr>
+<th>Library</th>
+<th>Why It Is Used</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pandas</code></td>
+<td>Dimension building, normalization, and metadata transforms</td>
+</tr>
+<tr>
+<td><code>pyarrow</code></td>
+<td>High-volume CSV and parquet IO for telemetry tables</td>
+</tr>
+<tr>
+<td><code>json</code></td>
+<td>Quality reports and run summaries</td>
+</tr>
+<tr>
+<td><code>pathlib</code></td>
+<td>Stable output and input path management</td>
+</tr>
+<tr>
+<td><code>hashlib</code></td>
+<td>Deterministic surrogate ID support via shared helper</td>
+</tr>
+</tbody>
+</table>
+<h2 id="how-to-run">How To Run </h2>
+<p>Run Phase 02:</p>
+<pre data-role="codeBlock" data-info="bash" class="language-bash bash"><code>python rootbox/phase_02_canonicalization/run_phase_02.py
+</code></pre><p>Load the latest reports without rerunning:</p>
+<pre data-role="codeBlock" data-info="bash" class="language-bash bash"><code>python rootbox/phase_02_canonicalization/run_phase_02.py --skip-run
+</code></pre><h2 id="primary-outputs-to-inspect">Primary Outputs To Inspect </h2>
+<ol>
+<li><code>reports/canonical_data_quality_v1.0.md</code></li>
+<li><code>reports/canonical_run_summary_v1.0.json</code></li>
+<li><code>schema/canonical_schema.sql</code></li>
+<li><code>erds/canonical_erd_v1.0.dbml</code></li>
+<li><code>data_dictionary/canonical_entities.md</code></li>
+<li><code>canonical/simbench/</code></li>
+<li><code>canonical/optimise_prime/</code></li>
+<li><code>canonical/ukpn/</code></li>
+</ol>
+<h2 id="handoff-to-phase-03">Handoff To Phase 03 </h2>
+<p>Phase 02 is now finished enough to support Phase 03 because the core prerequisite tables are all ready:</p>
+<ul>
+<li><code>sb_node</code></li>
+<li><code>sb_line</code></li>
+<li><code>sb_transformer</code></li>
+<li><code>op_depot</code></li>
+<li><code>op_chargepoint</code></li>
+<li><code>op_vehicle</code></li>
+<li><code>ukpn_secondary_site</code></li>
+<li><code>ukpn_secondary_transformer</code></li>
+</ul>
+<p>That means the next phase can focus on bridge-layer asset matching instead of still cleaning canonical inputs.</p>
+
+      </div>
+
+
+
+
+    <script type="module">
+// TODO: If ZenUML gets integrated into mermaid in the future,
+//      we can remove the following lines.
+
+
+var MERMAID_CONFIG = ({"startOnLoad":false});
+if (typeof MERMAID_CONFIG !== 'undefined') {
+  MERMAID_CONFIG.startOnLoad = false
+  MERMAID_CONFIG.cloneCssStyles = false
+  MERMAID_CONFIG.theme = "default"
+}
+
+mermaid.initialize(MERMAID_CONFIG || {})
+if (typeof(window['Reveal']) !== 'undefined') {
+  function mermaidRevealHelper(event) {
+    var currentSlide = event.currentSlide
+    var diagrams = currentSlide.querySelectorAll('div.mermaid')
+    for (var i = 0; i < diagrams.length; i++) {
+      var diagram = diagrams[i]
+      if (!diagram.hasAttribute('data-processed')) {
+        mermaid.init(null, diagram, ()=> {
+          Reveal.slide(event.indexh, event.indexv)
+        })
+      }
+    }
+  }
+  Reveal.addEventListener('slidetransitionend', mermaidRevealHelper)
+  Reveal.addEventListener('ready', mermaidRevealHelper)
+  await mermaid.run({
+    nodes: document.querySelectorAll('div.mermaid')
+  })
+} else {
+  await mermaid.run({
+    nodes: document.querySelectorAll('div.mermaid')
+  })
+}
+</script>
+
+
+
+
+    </body></html>
