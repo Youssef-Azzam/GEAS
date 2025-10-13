@@ -1063,3 +1063,528 @@ def place_depots_on_nodes_v3(ukpn_context: pd.DataFrame, simbench_candidates: pd
     candidates["final_rank"] = candidates.groupby("depot_name").cumcount() + 1
     final = candidates[candidates["final_rank"] == 1].copy()
     return candidates, final
+
+
+def place_depots_on_nodes(ukpn_context: pd.DataFrame, simbench_final: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    context = ukpn_context.merge(
+        simbench_final[
+            [
+                "ukpn_context_id",
+                "simbench_network_id",
+                "similarity_score",
+                "review_status",
+            ]
+        ].rename(columns={"review_status": "simbench_review_status"}),
+        on="ukpn_context_id",
+        how="left",
+    )
+    network_cache: dict[str, Any] = {}
+    bus_cache: dict[str, pd.DataFrame] = {}
+    headroom_cache: dict[tuple[str, int], tuple[float, dict[str, Any]]] = {}
+    candidate_rows: list[dict[str, Any]] = []
+
+    for _, row in context.sort_values(["depot_max_capacity_kva", "depot_name"], ascending=[False, True]).iterrows():
+        network_id = row["simbench_network_id"]
+        if pd.isna(network_id):
+            continue
+        if network_id not in network_cache:
+            network_cache[network_id] = build_net_for_network(str(network_id))
+            bus_cache[network_id] = build_bus_features(network_cache[network_id][0])
+        net, _, source_mode, _ = network_cache[network_id]
+        buses = bus_cache[network_id].copy()
+        if row["target_voltage_class"] == "LV":
+            buses = buses[(~buses["is_ext_grid_bus"]) & (buses["vn_kv"] <= 1.0)].copy()
+        else:
+            buses = buses[(~buses["is_ext_grid_bus"]) & (buses["vn_kv"] <= 35.0)].copy()
+        if buses.empty:
+            buses = bus_cache[network_id][~bus_cache[network_id]["is_ext_grid_bus"]].copy()
+        shortlist = buses.sort_values(["structural_fit", "node_rated_capacity_kva", "connected_load_kva"], ascending=[False, False, False]).head(max(TOP_K_BUSES * 2, 8))
+        for _, bus in shortlist.iterrows():
+            cache_key = (str(network_id), int(bus["bus_idx"]))
+            if cache_key not in headroom_cache:
+                headroom_cache[cache_key] = estimate_headroom_kw(net, int(bus["bus_idx"]), max(4000.0, float(row["depot_max_capacity_kva"]) * 1.5))
+            headroom_kw, baseline = headroom_cache[cache_key]
+            available_kva = headroom_kw / DEFAULT_PF
+            capacity_status, ratio = classify_capacity(available_kva, float(row["depot_max_capacity_kva"]))
+            headroom_pct = (available_kva - float(row["depot_max_capacity_kva"])) / max(float(row["depot_max_capacity_kva"]), 1.0) * 100.0
+            headroom_score = min(max(ratio, 0.0), 1.25) / 1.25
+            volt_score = voltage_preference(float(row["depot_max_capacity_kva"]), float(bus["vn_kv"]))
+            placement_score = 0.55 * headroom_score + 0.25 * volt_score + 0.20 * float(bus["structural_fit"])
+            confidence = 0.30 * float(row["confidence"]) + 0.35 * float(row["similarity_score"]) + 0.35 * placement_score
+            review_status = "manual_review" if (capacity_status in {"risky", "exceeds"}) or (confidence < 0.72) or (not baseline.get("baseline_ok", False)) else "accepted"
+            candidate_rows.append(
+                {
+                    "depot_name": row["depot_name"],
+                    "depot_id": row["depot_id"],
+                    "power_meter_site_id": row["power_meter_site_id"],
+                    "ukpn_context_id": row["ukpn_context_id"],
+                    "simbench_network_id": network_id,
+                    "candidate_node": bus["name"],
+                    "bus_idx": int(bus["bus_idx"]),
+                    "node_rated_capacity_kva": float(bus["node_rated_capacity_kva"]),
+                    "available_headroom_kva": available_kva,
+                    "depot_max_capacity_kva": float(row["depot_max_capacity_kva"]),
+                    "capacity_headroom_percent": headroom_pct,
+                    "capacity_plausibility_status": capacity_status,
+                    "placement_score": placement_score,
+                    "rank": 0,
+                    "confidence": confidence,
+                    "review_status": review_status,
+                    "notes": f"SimBench node candidate from {source_mode}; available headroom {available_kva:.1f} kVA vs depot demand {float(row['depot_max_capacity_kva']):.1f} kVA",
+                }
+            )
+    candidates = pd.DataFrame(candidate_rows).sort_values(["depot_name", "placement_score", "confidence", "available_headroom_kva"], ascending=[True, False, False, False]).reset_index(drop=True)
+    if not candidates.empty:
+        candidates["rank"] = candidates.groupby("depot_name").cumcount() + 1
+    final = candidates[candidates["rank"] == 1].copy()
+    final = final.rename(columns={"candidate_node": "primary_injection_node"})
+    return candidates, final
+
+
+def build_final_archetype_v3(simbench_candidates: pd.DataFrame, node_final: pd.DataFrame) -> pd.DataFrame:
+    final = simbench_candidates.merge(
+        node_final[
+            [
+                "depot_name",
+                "depot_id",
+                "simbench_network_id",
+                "network_selection_rank",
+                "capacity_plausibility_status",
+                "review_status",
+            ]
+        ],
+        on=["depot_name", "depot_id", "simbench_network_id"],
+        how="inner",
+        suffixes=("", "_node"),
+    ).copy()
+    final["selection_reason"] = np.where(
+        final["selection_rank"] == 1,
+        "top_rank_survived_headroom_screen",
+        "placement_informed_override_from_topk",
+    )
+    final["notes"] = final.apply(
+        lambda row: (
+            f"v3 final surrogate for {row['depot_name']} chosen after matching plus placement screen; "
+            f"node status {row['capacity_plausibility_status']}"
+        ),
+        axis=1,
+    )
+    final["review_status"] = np.where(
+        (final["review_status_node"] == "manual_review")
+        | (final["selection_top_margin"].fillna(0.0) < 0.03)
+        | (final["network_selection_rank"] > 1),
+        "manual_review",
+        "accepted",
+    )
+    cols = [
+        "ukpn_context_id",
+        "depot_name",
+        "depot_id",
+        "power_meter_site_id",
+        "ukpn_site_id",
+        "ukpn_class",
+        "simbench_network_id",
+        "family_bucket",
+        "rank",
+        "selection_rank",
+        "network_selection_rank",
+        "similarity_score",
+        "base_similarity_score",
+        "selection_score",
+        "raw_top_margin",
+        "selection_top_margin",
+        "voltage_class",
+        "transformer_capacity_total_kva",
+        "connected_load_total_kw",
+        "topology_size_proxy",
+        "matching_method",
+        "selection_reason",
+        "review_status",
+        "notes",
+    ]
+    return final[cols].sort_values("depot_name").reset_index(drop=True)
+
+
+def write_phase3_reports(
+    ukpn_context: pd.DataFrame,
+    simbench_features: pd.DataFrame,
+    simbench_final: pd.DataFrame,
+    node_final: pd.DataFrame,
+) -> None:
+    report_1 = "\n".join(
+        [
+            "# UKPN to SimBench Bridge Report v2",
+            "",
+            "This is a representative surrogate bridge from the repaired depot-to-UKPN mapping into executable SimBench archetypes. It is not exact feeder truth.",
+            "",
+            "## Final UKPN -> SimBench picks",
+            "",
+            markdown_table(
+                simbench_final[
+                    [
+                        "depot_name",
+                        "ukpn_site_id",
+                        "simbench_network_id",
+                        "similarity_score",
+                        "raw_top_margin",
+                        "review_status",
+                    ]
+                ].round(3)
+            ),
+            "",
+            "## Context summary",
+            "",
+            f"- UKPN contexts: `{len(ukpn_context)}`",
+            f"- SimBench candidate networks considered: `{simbench_features['simbench_network_id'].nunique()}`",
+        ]
+    )
+    write_text(REPO_ROOT / "reports" / "ukpn_to_simbench_bridge_report_v2.md", report_1)
+
+    report_2 = "\n".join(
+        [
+            "# Depot to SimBench Node Report v2",
+            "",
+            "Each row below is the selected surrogate injection node for a depot inside the chosen SimBench network.",
+            "",
+            markdown_table(
+                node_final[
+                    [
+                        "depot_name",
+                        "simbench_network_id",
+                        "primary_injection_node",
+                        "node_rated_capacity_kva",
+                        "depot_max_capacity_kva",
+                        "available_headroom_kva",
+                        "capacity_headroom_percent",
+                        "capacity_plausibility_status",
+                        "confidence",
+                        "review_status",
+                    ]
+                ].round(3)
+            ),
+        ]
+    )
+    write_text(REPO_ROOT / "reports" / "depot_to_simbench_node_report_v2.md", report_2)
+
+    report_3 = "\n".join(
+        [
+            "# Phase 3 Completion Status v2",
+            "",
+            "Phase 3 is now complete under the representative hybrid twin scope.",
+            "",
+            "## What is complete",
+            "",
+            "- repaired depot identity crosswalk",
+            "- repaired depot -> UKPN bridge",
+            "- UKPN -> SimBench surrogate archetype mapping",
+            "- depot -> SimBench node placement with power-flow-based headroom checks",
+            "",
+            "## What remains approximate",
+            "",
+            "- SimBench remains a surrogate executable network, not exact UKPN feeder truth",
+            "- low-margin dense urban matches remain reviewable even when physically plausible",
+            "",
+            "## Final counts",
+            "",
+            f"- final archetype rows: `{len(simbench_final)}`",
+            f"- final node placement rows: `{len(node_final)}`",
+            f"- node placements needing review: `{int((node_final['review_status'] == 'manual_review').sum())}`",
+        ]
+    )
+    write_text(REPO_ROOT / "reports" / "phase3_completion_status_v2.md", report_3)
+
+
+def write_phase3_notebooks() -> None:
+    nb1 = nbf.v4.new_notebook()
+    nb1.cells = [
+        nbf.v4.new_markdown_cell("# UKPN to SimBench Bridge v2"),
+        nbf.v4.new_code_cell(
+            "from pathlib import Path\nimport pandas as pd\nroot = Path.cwd()\nif not (root/'bridge').exists() and (root.parent/'bridge').exists(): root = root.parent\n"
+            "simbench_features = pd.read_csv(root/'canonical'/'simbench'/'simbench_network_features_v2.csv')\n"
+            "ukpn_context = pd.read_csv(root/'bridge'/'ukpn_context_features_v2.csv')\n"
+            "candidates = pd.read_csv(root/'bridge'/'ukpn_to_simbench_archetype_candidates_v2.csv')\n"
+            "final = pd.read_csv(root/'bridge'/'ukpn_to_simbench_archetype_final_v2.csv')\n"
+            "display(ukpn_context)\n"
+            "display(simbench_features.head(20))\n"
+            "display(candidates)\n"
+            "display(final)"
+        ),
+    ]
+    write_text(REPO_ROOT / "notebooks" / "06_ukpn_to_simbench_bridge_v2.ipynb", nbf.writes(nb1))
+
+    nb2 = nbf.v4.new_notebook()
+    nb2.cells = [
+        nbf.v4.new_markdown_cell("# Phase 3 SimBench Visualization v2"),
+        nbf.v4.new_code_cell(
+            "from pathlib import Path\nimport pandas as pd\nimport matplotlib.pyplot as plt\nroot = Path.cwd()\nif not (root/'bridge').exists() and (root.parent/'bridge').exists(): root = root.parent\n"
+            "ukpn = pd.read_csv(root/'bridge'/'depot_to_ukpn_final_v2.csv')\n"
+            "node = pd.read_csv(root/'bridge'/'depot_to_simbench_node_final_v2.csv')\n"
+            "summary = ukpn.merge(node, on=['depot_name','depot_id','power_meter_site_id'], how='left')\n"
+            "display(summary[['depot_name','chosen_ukpn_candidate','simbench_network_id','primary_injection_node','review_status_x','review_status_y']])\n"
+            "coords = ukpn['candidate_geo_text'].str.split(',', expand=True)\n"
+            "ukpn['ukpn_lat'] = coords[0].astype(float)\n"
+            "ukpn['ukpn_lon'] = coords[1].astype(float)\n"
+            "fig, ax = plt.subplots(figsize=(7,7))\n"
+            "ax.scatter(ukpn['lon'], ukpn['lat'], c='tab:red', label='Depot')\n"
+            "ax.scatter(ukpn['ukpn_lon'], ukpn['ukpn_lat'], c='tab:blue', label='UKPN anchor')\n"
+            "for _, row in ukpn.iterrows():\n"
+            "    ax.plot([row['lon'], row['ukpn_lon']], [row['lat'], row['ukpn_lat']], color='gray', alpha=0.5)\n"
+            "    ax.text(row['lon'], row['lat'], row['depot_name'], fontsize=8)\n"
+            "ax.legend()\n"
+            "ax.set_title('Depot to UKPN anchor')\n"
+            "plt.show()"
+        ),
+        nbf.v4.new_markdown_cell(
+            "## Phase 3 Completion Status\n\n"
+            "- What is now complete: the repaired bridge now reaches SimBench archetypes and explicit injection nodes.\n"
+            "- What remains approximate: the selected SimBench feeder is still a surrogate archetype.\n"
+            "- Why this is surrogate only: UKPN public data gives anchor context, not exact public feeder topology."
+        ),
+    ]
+    write_text(REPO_ROOT / "notebooks" / "07_phase3_simbench_visualization_v2.ipynb", nbf.writes(nb2))
+
+
+def write_phase3_reports_v3(
+    ukpn_context: pd.DataFrame,
+    simbench_features: pd.DataFrame,
+    simbench_candidates: pd.DataFrame,
+    simbench_final: pd.DataFrame,
+    node_final: pd.DataFrame,
+) -> None:
+    weak_networks = node_final[node_final["capacity_plausibility_status"] == "exceeds"][
+        ["depot_name", "simbench_network_id", "available_headroom_kva", "depot_max_capacity_kva", "capacity_plausibility_status"]
+    ].round(2)
+    report_0 = "\n".join(
+        [
+            "# SimBench Realization Failure Analysis v1",
+            "",
+            "The v2 realization was under-sized for presentation quality and engineering plausibility.",
+            "",
+            "## Root causes found in the v2 outputs",
+            "",
+            "- repeated selection of tiny LV surrogate families (`LV4`, `LV6`) caused sparse and repetitive visual graphs",
+            "- UKPN -> SimBench top margins were effectively zero for almost every depot, so tie-breaking rather than engineering richness drove the final archetypes",
+            "- seven of nine v2 depot placements landed in `exceeds`, meaning the chosen injection bus could not plausibly host the depot demand",
+            "- the Phase 4 v2 batch produced only `safe` and `near` scenarios, so the dashboard never showed a true overload case",
+            "",
+            "## Under-sized v2 placements",
+            "",
+            markdown_table(weak_networks if not weak_networks.empty else pd.DataFrame(columns=["depot_name", "simbench_network_id", "available_headroom_kva", "depot_max_capacity_kva", "capacity_plausibility_status"])),
+            "",
+            "## Why the visuals looked too small",
+            "",
+            "- the dashboard already exported the full chosen surrogate geometry, but the chosen networks themselves were often tiny LV archetypes",
+            "- repeated use of the same small families made multiple depots render as near-duplicate mini-feeders",
+            "",
+            "## Why the v2 scenario mix was too soft",
+            "",
+            "- v2 ran 100 scenarios with no true violations",
+            "- that made the presentation look sanitized even when the bridge itself was still reviewable",
+        ]
+    )
+    write_text(REPO_ROOT / "reports" / "simbench_realization_failure_analysis_v1.md", report_0)
+
+    report_1 = "\n".join(
+        [
+            "# UKPN to SimBench Bridge Report v3",
+            "",
+            "This v3 realization uses the full mixed-all SimBench candidate pool and adds explicit engineering penalties for under-sized LV surrogates, weak transformer support, low topology richness, and duplicate tiny families.",
+            "",
+            "## Final UKPN -> SimBench picks",
+            "",
+            markdown_table(
+                simbench_final[
+                    [
+                        "depot_name",
+                        "ukpn_site_id",
+                        "simbench_network_id",
+                        "family_bucket",
+                        "selection_rank",
+                        "network_selection_rank",
+                        "similarity_score",
+                        "selection_top_margin",
+                        "selection_reason",
+                        "review_status",
+                    ]
+                ].round(3)
+            ),
+            "",
+            "## Feature pool summary",
+            "",
+            f"- total SimBench candidates scored: `{len(simbench_features)}`",
+            f"- UKPN contexts matched: `{len(ukpn_context)}`",
+            f"- raw candidate rows kept: `{len(simbench_candidates)}`",
+            "",
+            "## Engineering rules added in v3",
+            "",
+            "- voltage compatibility is still preserved, but larger MV surrogates are allowed to win for bigger LV depots when they are much more plausible",
+            "- topology richness is scored explicitly so tiny networks stop winning dense urban cases by accident",
+            "- transformer capacity and headroom proxy both matter before node placement begins",
+            "- global consistency penalties reduce repeated collapse into the same small family",
+            "",
+            "## Notes",
+            "",
+            "- this remains a representative hybrid twin bridge, not exact feeder truth",
+            "- if a final surrogate came from a placement-informed override instead of raw rank 1, that is recorded explicitly",
+        ]
+    )
+    write_text(REPO_ROOT / "reports" / "ukpn_to_simbench_bridge_report_v3.md", report_1)
+
+    report_2 = "\n".join(
+        [
+            "# Depot to SimBench Node Report v3",
+            "",
+            "v3 node placement is stricter than v2. It evaluates multiple top-k surrogate networks, screens candidate buses with headroom checks, and allows explicit two-node surrogate composition when that is more plausible than forcing a bad single-bus placement.",
+            "",
+            "## Final depot -> node placements",
+            "",
+            markdown_table(
+                node_final[
+                    [
+                        "depot_name",
+                        "simbench_network_id",
+                        "primary_injection_node",
+                        "secondary_injection_node",
+                        "candidate_mode",
+                        "available_headroom_kva",
+                        "depot_max_capacity_kva",
+                        "capacity_headroom_percent",
+                        "capacity_plausibility_status",
+                        "confidence",
+                        "review_status",
+                    ]
+                ].round(2)
+            ),
+            "",
+            "## Counts",
+            "",
+            f"- final node rows: `{len(node_final)}`",
+            f"- accepted rows: `{int((node_final['review_status'] == 'accepted').sum())}`",
+            f"- manual review rows: `{int((node_final['review_status'] == 'manual_review').sum())}`",
+            f"- explicit composed placements: `{int(node_final['composition_used'].fillna(False).sum())}`",
+            f"- remaining `exceeds`: `{int((node_final['capacity_plausibility_status'] == 'exceeds').sum())}`",
+            "",
+            "## Notes",
+            "",
+            "- any composed pair is marked explicitly as surrogate composition for presentation honesty",
+            "- review status is preserved whenever capacity is only tight/risky or when the surrogate remains approximate",
+        ]
+    )
+    write_text(REPO_ROOT / "reports" / "depot_to_simbench_node_report_v3.md", report_2)
+
+    report_3 = "\n".join(
+        [
+            "# Phase 3 Completion Status v3",
+            "",
+            "Phase 3 is complete for the representative hybrid twin scope, including the corrected realization pass for presentation.",
+            "",
+            "## What is complete now",
+            "",
+            "- repaired depot identity crosswalk (baseline v2 retained)",
+            "- repaired depot -> UKPN bridge (baseline v2 retained)",
+            "- stronger UKPN -> SimBench surrogate selection using the full mixed-all SimBench pool",
+            "- stricter depot -> SimBench placement with single-node and composed-pair screening",
+            "- richer full-feeder geometry available for dashboard presentation",
+            "",
+            "## What remains approximate",
+            "",
+            "- the chosen SimBench feeder is still a surrogate network anchored to UKPN context",
+            "- some depots remain manual-review cases because representative plausibility is not the same as exact feeder truth",
+            "",
+            "## Final counts",
+            "",
+            f"- final archetype rows: `{len(simbench_final)}`",
+            f"- final node placement rows: `{len(node_final)}`",
+            f"- remaining `exceeds` placements: `{int((node_final['capacity_plausibility_status'] == 'exceeds').sum())}`",
+            f"- composed surrogate placements: `{int(node_final['composition_used'].fillna(False).sum())}`",
+        ]
+    )
+    write_text(REPO_ROOT / "reports" / "phase3_completion_status_v3.md", report_3)
+
+
+def write_phase3_notebooks_v3() -> None:
+    nb1 = nbf.v4.new_notebook()
+    nb1.cells = [
+        nbf.v4.new_markdown_cell("# UKPN to SimBench Bridge v3"),
+        nbf.v4.new_code_cell(
+            "from pathlib import Path\nimport pandas as pd\nroot = Path.cwd()\nif not (root/'bridge').exists() and (root.parent/'bridge').exists(): root = root.parent\n"
+            "candidates = pd.read_csv(root/'bridge'/'ukpn_to_simbench_archetype_candidates_v3.csv')\n"
+            "final = pd.read_csv(root/'bridge'/'ukpn_to_simbench_archetype_final_v3.csv')\n"
+            "display(candidates.head(20))\n"
+            "display(final)"
+        ),
+        nbf.v4.new_code_cell(
+            "display(candidates[['depot_name','simbench_network_id','family_bucket','selection_rank','similarity_score','selection_top_margin']].sort_values(['depot_name','selection_rank']).head(30))"
+        ),
+    ]
+    write_text(REPO_ROOT / "notebooks" / "06_ukpn_to_simbench_bridge_v3.ipynb", nbf.writes(nb1))
+
+    nb2 = nbf.v4.new_notebook()
+    nb2.cells = [
+        nbf.v4.new_markdown_cell("# Phase 3 SimBench Visualization v3"),
+        nbf.v4.new_code_cell(
+            "from pathlib import Path\nimport pandas as pd\nimport matplotlib.pyplot as plt\nroot = Path.cwd()\nif not (root/'bridge').exists() and (root.parent/'bridge').exists(): root = root.parent\n"
+            "ukpn = pd.read_csv(root/'bridge'/'depot_to_ukpn_final_v2.csv')\n"
+            "node = pd.read_csv(root/'bridge'/'depot_to_simbench_node_final_v3.csv')\n"
+            "summary = ukpn.merge(node, on=['depot_name','depot_id','power_meter_site_id'], how='left')\n"
+            "display(summary[['depot_name','chosen_ukpn_candidate','simbench_network_id','primary_injection_node','secondary_injection_node','candidate_mode','capacity_plausibility_status']])\n"
+            "coords = ukpn['candidate_geo_text'].str.split(',', expand=True)\n"
+            "ukpn['ukpn_lat'] = coords[0].astype(float)\n"
+            "ukpn['ukpn_lon'] = coords[1].astype(float)\n"
+            "fig, ax = plt.subplots(figsize=(7,7))\n"
+            "ax.scatter(ukpn['lon'], ukpn['lat'], c='tab:red', label='Depot')\n"
+            "ax.scatter(ukpn['ukpn_lon'], ukpn['ukpn_lat'], c='tab:orange', label='UKPN anchor')\n"
+            "for _, row in ukpn.iterrows():\n"
+            "    ax.plot([row['lon'], row['ukpn_lon']], [row['lat'], row['ukpn_lat']], color='gray', alpha=0.5)\n"
+            "    ax.text(row['lon'], row['lat'], row['depot_name'], fontsize=8)\n"
+            "ax.legend()\n"
+            "ax.set_title('Depot to UKPN anchor (v3 realization context)')\n"
+            "plt.show()"
+        ),
+        nbf.v4.new_markdown_cell(
+            "## Phase 3 Completion Status\n\n"
+            "- What is now complete: the corrected realization selects richer surrogate feeders and stricter injection placements.\n"
+            "- What remains approximate: the feeder is still a SimBench surrogate anchored to UKPN public context.\n"
+            "- Why this is surrogate only: the public bridge still does not expose exact underground feeder truth."
+        ),
+    ]
+    write_text(REPO_ROOT / "notebooks" / "07_phase3_simbench_visualization_v3.ipynb", nbf.writes(nb2))
+
+
+def main() -> None:
+    simbench_features = build_simbench_network_features()
+    ukpn_context = build_ukpn_context_features()
+    simbench_candidates, _ = score_ukpn_to_simbench_v3(ukpn_context, simbench_features)
+    node_candidates, node_final = place_depots_on_nodes_v3(ukpn_context, simbench_candidates)
+    simbench_final = build_final_archetype_v3(simbench_candidates, node_final)
+
+    simbench_candidates = simbench_candidates.sort_values(["depot_name", "selection_rank", "rank", "simbench_network_id"]).reset_index(drop=True)
+    node_candidates = node_candidates.sort_values(["depot_name", "final_rank", "network_selection_rank", "rank"]).reset_index(drop=True)
+    node_final = node_final.sort_values("depot_name").reset_index(drop=True)
+
+    simbench_candidates.to_csv(REPO_ROOT / "bridge" / "ukpn_to_simbench_archetype_candidates_v3.csv", index=False)
+    simbench_final.to_csv(REPO_ROOT / "bridge" / "ukpn_to_simbench_archetype_final_v3.csv", index=False)
+    node_candidates.to_csv(REPO_ROOT / "bridge" / "depot_to_simbench_node_candidates_v3.csv", index=False)
+    node_final.to_csv(REPO_ROOT / "bridge" / "depot_to_simbench_node_final_v3.csv", index=False)
+
+    write_phase3_reports_v3(ukpn_context, simbench_features, simbench_candidates, simbench_final, node_final)
+    write_phase3_notebooks_v3()
+
+    print(
+        json.dumps(
+            {
+                "ukpn_context_count": int(len(ukpn_context)),
+                "simbench_candidate_rows": int(len(simbench_candidates)),
+                "simbench_final_rows": int(len(simbench_final)),
+                "node_candidate_rows": int(len(node_candidates)),
+                "node_final_rows": int(len(node_final)),
+                "remaining_exceeds": int((node_final["capacity_plausibility_status"] == "exceeds").sum()),
+                "composed_pairs": int(node_final["composition_used"].fillna(False).sum()),
+            },
+            indent=2,
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()
