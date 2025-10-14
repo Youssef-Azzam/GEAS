@@ -1,0 +1,331 @@
+{
+  "defaults": {
+    "power": {
+      "preferred_unit": "kW",
+      "notes": "Some canonical tables retain solver-aligned or source-native columns where the integrated model contract already encodes units in the column name."
+    },
+    "energy": {
+      "preferred_unit": "kWh",
+      "notes": "Source-native Wh/MWh fields are retained when required for contract compatibility."
+    },
+    "reactive_power": {
+      "preferred_unit": "kvar"
+    },
+    "timestamps": {
+      "timezone": "UTC",
+      "storage_format": "timezone-aware ISO8601 timestamps in Parquet"
+    }
+  },
+  "tables": {
+    "sb_substation": {
+      "family": "simbench",
+      "time_columns": [],
+      "units": {}
+    },
+    "sb_coordinates": {
+      "family": "simbench",
+      "time_columns": [],
+      "units": {}
+    },
+    "sb_node": {
+      "family": "simbench",
+      "time_columns": [],
+      "units": {}
+    },
+    "sb_line_type": {
+      "family": "simbench",
+      "time_columns": [],
+      "units": {}
+    },
+    "sb_line": {
+      "family": "simbench",
+      "time_columns": [],
+      "units": {}
+    },
+    "sb_transformer_type": {
+      "family": "simbench",
+      "time_columns": [],
+      "units": {}
+    },
+    "sb_transformer": {
+      "family": "simbench",
+      "time_columns": [],
+      "units": {}
+    },
+    "sb_load": {
+      "family": "simbench",
+      "time_columns": [],
+      "units": {}
+    },
+    "sb_power_plant": {
+      "family": "simbench",
+      "time_columns": [],
+      "units": {}
+    },
+    "sb_res": {
+      "family": "simbench",
+      "time_columns": [],
+      "units": {}
+    },
+    "sb_measurement": {
+      "family": "simbench",
+      "time_columns": [],
+      "units": {}
+    },
+    "sb_external_net": {
+      "family": "simbench",
+      "time_columns": [],
+      "units": {}
+    },
+    "sb_load_profile": {
+      "family": "simbench",
+      "time_columns": [],
+      "units": {}
+    },
+    "sb_load_profile_value": {
+      "family": "simbench",
+      "time_columns": [
+        "ts"
+      ],
+      "units": {}
+    },
+    "sb_powerplant_profile": {
+      "family": "simbench",
+      "time_columns": [],
+      "units": {}
+    },
+    "sb_powerplant_profile_value": {
+      "family": "simbench",
+      "time_columns": [
+        "ts"
+      ],
+      "units": {}
+    },
+    "sb_res_profile": {
+      "family": "simbench",
+      "time_columns": [],
+      "units": {}
+    },
+    "sb_res_profile_value": {
+      "family": "simbench",
+      "time_columns": [
+        "ts"
+      ],
+      "units": {}
+    },
+    "op_depot": {
+      "family": "optimise_prime",
+      "time_columns": [
+        "op_timestamp_utc",
+        "deleted_timestamp_utc",
+        "created_timestamp_utc",
+        "updated_timestamp_utc"
+      ],
+      "units": {}
+    },
+    "op_chargepoint_type": {
+      "family": "optimise_prime",
+      "time_columns": [
+        "op_timestamp_utc",
+        "deleted_timestamp_utc",
+        "created_timestamp_utc",
+        "updated_timestamp_utc"
+      ],
+      "units": {}
+    },
+    "op_chargepoint": {
+      "family": "optimise_prime",
+      "time_columns": [
+        "deleted_timestamp_utc",
+        "created_timestamp_utc",
+        "updated_timestamp_utc"
+      ],
+      "units": {}
+    },
+    "op_chargepoint_socket": {
+      "family": "optimise_prime",
+      "time_columns": [],
+      "units": {}
+    },
+    "op_ev_type": {
+      "family": "optimise_prime",
+      "time_columns": [
+        "deleted_timestamp_utc",
+        "created_timestamp_utc",
+        "updated_timestamp_utc"
+      ],
+      "units": {}
+    },
+    "op_vehicle": {
+      "family": "optimise_prime",
+      "time_columns": [
+        "deleted_timestamp_utc",
+        "created_timestamp_utc",
+        "updated_timestamp_utc"
+      ],
+      "units": {}
+    },
+    "op_site_vehicle_summary": {
+      "family": "optimise_prime",
+      "time_columns": [],
+      "units": {}
+    },
+    "op_site_cp_summary": {
+      "family": "optimise_prime",
+      "time_columns": [],
+      "units": {}
+    },
+    "op_site_load_profile_summary": {
+      "family": "optimise_prime",
+      "time_columns": [
+        "timestamp_utc"
+      ],
+      "units": {}
+    },
+    "op_building_site": {
+      "family": "optimise_prime",
+      "time_columns": [],
+      "units": {}
+    },
+    "op_building_device": {
+      "family": "optimise_prime",
+      "time_columns": [
+        "valid_from",
+        "valid_to",
+        "created_date",
+        "updated_date"
+      ],
+      "units": {}
+    },
+    "op_building_load_measurement": {
+      "family": "optimise_prime",
+      "time_columns": [
+        "measurement_time_utc"
+      ],
+      "units": {}
+    },
+    "op_cp_measurement": {
+      "family": "optimise_prime",
+      "time_columns": [
+        "measure_timestamp_utc",
+        "received_timestamp_utc"
+      ],
+      "units": {}
+    },
+    "op_profiled_connection_plan": {
+      "family": "optimise_prime",
+      "time_columns": [],
+      "units": {}
+    },
+    "op_profiled_connection_interval": {
+      "family": "optimise_prime",
+      "time_columns": [
+        "op_timestamp_utc"
+      ],
+      "units": {}
+    },
+    "op_tou_tariff_plan": {
+      "family": "optimise_prime",
+      "time_columns": [],
+      "units": {}
+    },
+    "op_tou_throttle_interval": {
+      "family": "optimise_prime",
+      "time_columns": [
+        "op_timestamp_utc"
+      ],
+      "units": {}
+    },
+    "op_flex_plan": {
+      "family": "optimise_prime",
+      "time_columns": [
+        "op_timestamp_utc"
+      ],
+      "units": {}
+    },
+    "op_flex_interval": {
+      "family": "optimise_prime",
+      "time_columns": [],
+      "units": {}
+    },
+    "op_flex_dispatch": {
+      "family": "optimise_prime",
+      "time_columns": [
+        "dispatch_start_timestamp_utc",
+        "dispatch_end_timestamp_utc",
+        "created_timestamp_utc"
+      ],
+      "units": {}
+    },
+    "ukpn_grid_primary_site": {
+      "family": "ukpn",
+      "time_columns": [],
+      "units": {}
+    },
+    "ukpn_grid_transformer_static": {
+      "family": "ukpn",
+      "time_columns": [],
+      "units": {}
+    },
+    "ukpn_secondary_site": {
+      "family": "ukpn",
+      "time_columns": [],
+      "units": {}
+    },
+    "ukpn_secondary_transformer": {
+      "family": "ukpn",
+      "time_columns": [],
+      "units": {}
+    },
+    "ukpn_ltds_circuit": {
+      "family": "ukpn",
+      "time_columns": [],
+      "units": {}
+    },
+    "ukpn_ltds_transformer_2w": {
+      "family": "ukpn",
+      "time_columns": [],
+      "units": {}
+    },
+    "ukpn_ltds_transformer_3w": {
+      "family": "ukpn",
+      "time_columns": [],
+      "units": {}
+    },
+    "ukpn_ltds_true_peak_demand": {
+      "family": "ukpn",
+      "time_columns": [],
+      "units": {}
+    },
+    "ukpn_ltds_fault_level_3ph": {
+      "family": "ukpn",
+      "time_columns": [],
+      "units": {}
+    },
+    "ukpn_smart_meter_lv_feeder_hh": {
+      "family": "ukpn",
+      "time_columns": [
+        "data_collection_log_timestamp",
+        "insert_time",
+        "last_modified_time"
+      ],
+      "units": {}
+    },
+    "ukpn_smart_meter_substation_hh": {
+      "family": "ukpn",
+      "time_columns": [
+        "data_collection_log_timestamp",
+        "insert_time",
+        "last_modified_time"
+      ],
+      "units": {}
+    },
+    "ukpn_grid_transformer_flow_hh": {
+      "family": "ukpn",
+      "time_columns": [
+        "timestamp"
+      ],
+      "units": {}
+    }
+  }
+}

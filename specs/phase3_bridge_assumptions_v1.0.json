@@ -1,0 +1,171 @@
+{
+  "phase": "phase_03_bridge_layer",
+  "digital_twin_target": "representative_hybrid_twin_bridge",
+  "mandatory_mapping_level": "depot",
+  "optional_mapping_level": "socket_only_if_confident",
+  "known_phase2_exception_strategy": "carry_forward_and_quarantine_cp_serials",
+  "bridge_constants": {
+    "assumed_power_factor": 0.95,
+    "derived_lv_boundary_kva": 300.0,
+    "data_driven_strong_secondary_kva": 1000.0,
+    "primary_only_kva": 5000.0,
+    "manual_review_confidence_threshold": 0.58,
+    "manual_review_margin_threshold": 0.05,
+    "auto_socket_confidence_threshold": 0.68,
+    "auto_socket_max_chargepoints": 12,
+    "telemetry_serial_quarantine": [
+      "Hitachi2",
+      "gp10977",
+      "gp109856",
+      "gp10988",
+      "gpsec10027",
+      "hitachi2"
+    ]
+  },
+  "assumptions": [
+    "UKPN open data provide representative context, not exact feeder truth for each depot.",
+    "SimBench is the executable electrical surrogate graph.",
+    "Missing depot geography forces a confidence-scored non-geographic bridge.",
+    "Background-load bridging reuses linked building-site telemetry when power_meter_id -> site_id exists.",
+    "Socket mappings inherit the depot node only when the depot assignment is strong enough."
+  ],
+  "measured_depot_feature_summary": [
+    {
+      "depot_id": 1,
+      "estimated_required_kva": 49.91484210526316,
+      "chargepoint_count": 3,
+      "peak_building_kw": 25.519099999999998,
+      "building_site_count": 1
+    },
+    {
+      "depot_id": 2,
+      "estimated_required_kva": 250.0,
+      "chargepoint_count": 12,
+      "peak_building_kw": 129.8039,
+      "building_site_count": 1
+    },
+    {
+      "depot_id": 3,
+      "estimated_required_kva": 140.0,
+      "chargepoint_count": 14,
+      "peak_building_kw": 28.433,
+      "building_site_count": 1
+    },
+    {
+      "depot_id": 4,
+      "estimated_required_kva": 2800.0,
+      "chargepoint_count": 47,
+      "peak_building_kw": 103.985,
+      "building_site_count": 1
+    },
+    {
+      "depot_id": 5,
+      "estimated_required_kva": 73.0121052631579,
+      "chargepoint_count": 3,
+      "peak_building_kw": 47.4615,
+      "building_site_count": 1
+    },
+    {
+      "depot_id": 6,
+      "estimated_required_kva": 258.5998947368421,
+      "chargepoint_count": 27,
+      "peak_building_kw": 48.569900000000004,
+      "building_site_count": 1
+    },
+    {
+      "depot_id": 7,
+      "estimated_required_kva": 245.0,
+      "chargepoint_count": 18,
+      "peak_building_kw": 59.0125,
+      "building_site_count": 1
+    },
+    {
+      "depot_id": 8,
+      "estimated_required_kva": 163.9782105263158,
+      "chargepoint_count": 3,
+      "peak_building_kw": 133.8793,
+      "building_site_count": 1
+    },
+    {
+      "depot_id": 9,
+      "estimated_required_kva": 245.0,
+      "chargepoint_count": 3,
+      "peak_building_kw": 119.0993,
+      "building_site_count": 1
+    }
+  ],
+  "assignment_summary_preview": [
+    {
+      "depot_id": 1,
+      "candidate_class": "secondary",
+      "secondary_site_id": "EPN-S0000007U2594",
+      "primary_site_id": NaN,
+      "confidence_score": 0.742126603430802,
+      "review_required": true
+    },
+    {
+      "depot_id": 2,
+      "candidate_class": "secondary",
+      "secondary_site_id": "LPN-S000000040228",
+      "primary_site_id": NaN,
+      "confidence_score": 0.8399402219462299,
+      "review_required": true
+    },
+    {
+      "depot_id": 3,
+      "candidate_class": "secondary",
+      "secondary_site_id": "LPN-S000000064006",
+      "primary_site_id": NaN,
+      "confidence_score": 0.804489300631115,
+      "review_required": true
+    },
+    {
+      "depot_id": 4,
+      "candidate_class": "primary",
+      "secondary_site_id": NaN,
+      "primary_site_id": "EPN-S0000000H4063",
+      "confidence_score": 0.6425,
+      "review_required": true
+    },
+    {
+      "depot_id": 5,
+      "candidate_class": "secondary",
+      "secondary_site_id": "LPN-S000000021361",
+      "primary_site_id": NaN,
+      "confidence_score": 0.7818706927550659,
+      "review_required": true
+    },
+    {
+      "depot_id": 6,
+      "candidate_class": "secondary",
+      "secondary_site_id": "LPN-S000000082428",
+      "primary_site_id": NaN,
+      "confidence_score": 0.8341836003864811,
+      "review_required": true
+    },
+    {
+      "depot_id": 7,
+      "candidate_class": "secondary",
+      "secondary_site_id": "LPN-S000000031537",
+      "primary_site_id": NaN,
+      "confidence_score": 0.8346739901837644,
+      "review_required": true
+    },
+    {
+      "depot_id": 8,
+      "candidate_class": "secondary",
+      "secondary_site_id": "LPN-S000000085788",
+      "primary_site_id": NaN,
+      "confidence_score": 0.804862518019027,
+      "review_required": true
+    },
+    {
+      "depot_id": 9,
+      "candidate_class": "secondary",
+      "secondary_site_id": "LPN-S000000073436",
+      "primary_site_id": NaN,
+      "confidence_score": 0.8373233351499954,
+      "review_required": true
+    }
+  ]
+}
