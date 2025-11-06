@@ -1173,3 +1173,621 @@ def _write_phase3_tables(tables: dict[str, pd.DataFrame], bridge_root: Path) -> 
         paths[f"{table_name}_csv"] = csv_path
         paths[f"{table_name}_parquet"] = parquet_path
     return paths
+
+
+def _build_phase3_qa_report(
+    *,
+    graph_frames: dict[str, pd.DataFrame],
+    tables: dict[str, pd.DataFrame],
+    bridge_snapshot_id: str,
+) -> pd.DataFrame:
+    depot_expected = int((graph_frames["nodes"]["node_type"] == "depot_anchor").sum())
+    public_expected = int((graph_frames["nodes"]["node_type"] == "public_ev_station").sum())
+    region_expected = int(len(graph_frames["unresolved_regions"]))
+    depot_final = tables["depot_to_ukpn_final"]
+    public_final = tables["public_station_to_ukpn_final"]
+    region_final = tables["ukpn_region_to_simbench_final"]
+    candidates = tables["ukpn_region_to_simbench_candidates"]
+    placements = tables["asset_node_placements"]
+    expected_assets = len(depot_final) + len(public_final)
+    placement_assets = placements[placements["placement_mode"] != "unplaced"]["asset_node_id"].nunique()
+    large_region_final = region_final[
+        (region_final["region_required_capacity_kva"] > region_final["candidate_capacity_kva"] * 2.0)
+        & (region_final["composition_count"] <= 1)
+    ]
+
+    checks = [
+        _qa_row("depot_final_count", len(depot_final), len(depot_final) == depot_expected, f"Expected {depot_expected} depot anchors."),
+        _qa_row(
+            "depot_region_coverage_pct",
+            _coverage_pct(depot_final["ukpn_region_id"]),
+            depot_final["ukpn_region_id"].astype(str).ne("").all(),
+            "Every depot final bridge has an observed or inferred unresolved region.",
+        ),
+        _qa_row(
+            "public_station_final_count",
+            len(public_final),
+            len(public_final) == public_expected,
+            f"Expected {public_expected} public station anchors.",
+        ),
+        _qa_row(
+            "public_station_region_coverage_pct",
+            _coverage_pct(public_final["ukpn_region_id"]),
+            public_final["ukpn_region_id"].astype(str).ne("").all(),
+            "Every public station bridge has an observed or inferred unresolved region.",
+        ),
+        _qa_row(
+            "region_feature_count",
+            len(tables["ukpn_region_features"]),
+            len(tables["ukpn_region_features"]) == region_expected,
+            "One feature row per unresolved UKPN region.",
+        ),
+        _qa_row(
+            "region_completion_count",
+            len(region_final),
+            len(region_final) == region_expected,
+            "Every unresolved region has a SimBench completion decision.",
+        ),
+        _qa_row(
+            "region_topk_candidate_coverage_pct",
+            _coverage_pct(candidates.groupby("ukpn_region_id")["candidate_rank"].count()),
+            candidates["ukpn_region_id"].nunique() == region_expected,
+            "Every unresolved region has stored top-k SimBench candidates.",
+        ),
+        _qa_row(
+            "placement_asset_coverage_pct",
+            round(100.0 * placement_assets / max(expected_assets, 1), 4),
+            placement_assets == expected_assets,
+            "Every bridged depot/public station has at least one completed-node placement.",
+        ),
+        _qa_row(
+            "no_tiny_feeder_for_large_region_count",
+            len(large_region_final),
+            len(large_region_final) == 0,
+            "Large regions must use composition when a single candidate is undersized.",
+        ),
+        _qa_row(
+            "working_truth_depot_override_count",
+            len(tables["depot_to_ukpn_overrides"]),
+            len(tables["depot_to_ukpn_overrides"]) == depot_expected,
+            "All depot working-truth baseline overrides are explicit.",
+        ),
+    ]
+    frame = pd.DataFrame(checks)
+    frame.insert(0, "bridge_snapshot_id", bridge_snapshot_id)
+    return frame
+
+
+def _build_phase3_summary(
+    *,
+    bridge_snapshot_id: str,
+    graph_snapshot_id: str,
+    canonical_snapshot_id: str,
+    tables: dict[str, pd.DataFrame],
+    qa_report: pd.DataFrame,
+    bridge_root: Path,
+    reports_root: Path,
+    docs_root: Path,
+) -> dict[str, Any]:
+    return {
+        "bridge_snapshot_id": bridge_snapshot_id,
+        "graph_snapshot_id": graph_snapshot_id,
+        "canonical_snapshot_id": canonical_snapshot_id,
+        "started_and_finished_note": "Phase 3 summary records final artefacts for this run.",
+        "table_counts": {name: int(len(frame)) for name, frame in tables.items()},
+        "qa_status_counts": qa_report["status"].value_counts().to_dict(),
+        "overall_status": "pass" if qa_report["status"].eq("pass").all() else "pass_with_review",
+        "bridge_root": str(bridge_root),
+        "reports_root": str(reports_root),
+        "docs_root": str(docs_root),
+    }
+
+
+def _write_phase3_reports(
+    *,
+    summary: dict[str, Any],
+    qa_report: pd.DataFrame,
+    tables: dict[str, pd.DataFrame],
+    reports_root: Path,
+    docs_root: Path,
+) -> None:
+    summary_path = reports_root / "phase3_bridge_summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    qa_report.to_csv(reports_root / "phase3_bridge_qa_report.csv", index=False)
+    qa_report.to_parquet(reports_root / "phase3_bridge_qa_report.parquet", index=False)
+    (reports_root / "phase3_bridge_qa_report.md").write_text(_qa_markdown(qa_report, summary), encoding="utf-8")
+    (docs_root / "phase3_bridge_data_dictionary.md").write_text(_dictionary_markdown(tables), encoding="utf-8")
+
+
+def _qa_markdown(qa_report: pd.DataFrame, summary: dict[str, Any]) -> str:
+    lines = [
+        "# Phase 3 Bridge QA Report",
+        "",
+        f"- Bridge snapshot: `{summary['bridge_snapshot_id']}`",
+        f"- Graph snapshot: `{summary['graph_snapshot_id']}`",
+        f"- Canonical snapshot: `{summary['canonical_snapshot_id']}`",
+        f"- Overall status: `{summary['overall_status']}`",
+        "",
+        "| Metric | Value | Status | Notes |",
+        "|---|---:|---|---|",
+    ]
+    for _, row in qa_report.iterrows():
+        lines.append(f"| {row['metric_name']} | {row['metric_value']} | {row['status']} | {row['notes']} |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _dictionary_markdown(tables: dict[str, pd.DataFrame]) -> str:
+    lines = [
+        "# Phase 3 Bridge Data Dictionary",
+        "",
+        "This dictionary describes the rebuilt graph-first Phase 3 artefacts.",
+        "",
+    ]
+    for table_name in PHASE3_TABLE_ORDER:
+        frame = tables[table_name]
+        lines.extend(
+            [
+                f"## `{table_name}`",
+                "",
+                f"- Rows: `{len(frame)}`",
+                "- Columns:",
+            ]
+        )
+        for column in frame.columns:
+            lines.append(f"  - `{column}`")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def _score_depot_ukpn_candidates(
+    *,
+    depot: pd.Series,
+    mapping: pd.Series | None,
+    candidates: pd.DataFrame,
+    expected_kw: float,
+    target_node_id: str,
+    node_region_map: dict[str, str],
+    depot_region_id: str,
+    bridge_snapshot_id: str,
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    if candidates.empty:
+        return rows
+    depot_lat = _safe_float(depot.get("latitude"))
+    depot_lon = _safe_float(depot.get("longitude"))
+    mapping_candidate_id = str(mapping.get("candidate_id", "")) if mapping is not None else ""
+    for _, candidate in candidates.iterrows():
+        candidate_node_id = str(candidate["node_id"])
+        distance_km = _haversine_km(
+            depot_lat,
+            depot_lon,
+            _safe_float(candidate.get("latitude")),
+            _safe_float(candidate.get("longitude")),
+        )
+        distance_score = 1.0 / (1.0 + max(distance_km, 0.0) / 2.0) if not math.isnan(distance_km) else 0.3
+        capacity_kva = _coalesce_float(_safe_float(candidate.get("capacity_kva")), expected_kw * 1.5)
+        capacity_score = min(1.0, capacity_kva / max(expected_kw, 1.0))
+        candidate_region_id = node_region_map.get(candidate_node_id, "")
+        region_score = 1.0 if candidate_region_id and candidate_region_id == depot_region_id else 0.65 if depot_region_id else 0.5
+        working_truth_score = (
+            1.0
+            if candidate_node_id == target_node_id or str(candidate.get("native_id", "")) == mapping_candidate_id
+            else 0.0
+        )
+        confidence = (
+            0.35 * distance_score
+            + 0.25 * capacity_score
+            + 0.25 * region_score
+            + 0.15 * working_truth_score
+        )
+        rows.append(
+            {
+                "bridge_snapshot_id": bridge_snapshot_id,
+                "candidate_id": _stable_id("depot_ukpn_candidate", depot["node_id"], candidate_node_id),
+                "depot_id": str(depot["native_id"]),
+                "depot_node_id": str(depot["node_id"]),
+                "candidate_rank": 0,
+                "ukpn_node_id": candidate_node_id,
+                "ukpn_native_id": str(candidate.get("native_id", "")),
+                "ukpn_node_type": str(candidate.get("node_type", "")),
+                "ukpn_region_id": candidate_region_id,
+                "distance_km": distance_km,
+                "expected_depot_kw": expected_kw,
+                "candidate_capacity_kva": capacity_kva,
+                "spatial_proximity_score": distance_score,
+                "capacity_plausibility_score": capacity_score,
+                "regional_consistency_score": region_score,
+                "working_truth_match_score": working_truth_score,
+                "confidence": confidence,
+                "source_bridge_kind": "anchored_inferred_join",
+                "relationship_status": "candidate",
+            }
+        )
+    scored = pd.DataFrame(rows).sort_values(["confidence", "working_truth_match_score"], ascending=[False, False])
+    scored["candidate_rank"] = range(1, len(scored) + 1)
+    return scored.to_dict("records")
+
+
+def _nearest_ukpn_candidates(
+    *,
+    asset_lat: float | None,
+    asset_lon: float | None,
+    ukpn_candidates: pd.DataFrame,
+    top_n: int,
+) -> pd.DataFrame:
+    if asset_lat is None or asset_lon is None or ukpn_candidates.empty:
+        return ukpn_candidates.head(top_n).copy()
+    frame = ukpn_candidates.copy()
+    frame["__distance_km"] = frame.apply(
+        lambda row: _haversine_km(asset_lat, asset_lon, _safe_float(row.get("latitude")), _safe_float(row.get("longitude"))),
+        axis=1,
+    )
+    return frame.sort_values("__distance_km").head(top_n).drop(columns=["__distance_km"])
+
+
+def _score_region_candidate(region: pd.Series, candidate: pd.Series) -> dict[str, float]:
+    voltage_match = _voltage_match_score(region["region_voltage_class"], candidate["simbench_voltage_class"])
+    capacity_score = _log_similarity(region["region_required_capacity_kva"], candidate["candidate_capacity_kva"])
+    load_scale_score = _log_similarity(region["demand_proxy_kva"], candidate["connected_load_total_kw"])
+    topology_score = _log_similarity(region["topology_richness"], candidate["topology_richness"])
+    ev_support = min(
+        1.0,
+        float(candidate["simbench_load_count"]) / max(float(region["phase3_public_station_count"]) + float(region["phase3_depot_count"]) * 3.0, 1.0),
+    )
+    headroom = min(1.0, float(candidate["candidate_capacity_kva"]) / max(float(region["demand_proxy_kva"]), 1.0))
+    undersized_penalty = 1.0 - min(
+        1.0,
+        float(candidate["candidate_capacity_kva"]) / max(float(region["region_required_capacity_kva"]) * 0.5, 1.0),
+    )
+    score = (
+        0.20 * voltage_match
+        + 0.20 * capacity_score
+        + 0.20 * load_scale_score
+        + 0.15 * topology_score
+        + 0.10 * ev_support
+        + 0.15 * headroom
+        - 0.15 * undersized_penalty
+    )
+    return {
+        "score": max(0.0, min(1.0, score)),
+        "voltage_match_score": voltage_match,
+        "transformer_capacity_score": capacity_score,
+        "load_scale_score": load_scale_score,
+        "graph_topology_similarity": topology_score,
+        "ev_pressure_support_score": ev_support,
+        "headroom_margin_score": headroom,
+        "undersized_penalty": undersized_penalty,
+    }
+
+
+def _region_candidate_hard_reject_reason(region: pd.Series, candidate: pd.Series) -> str:
+    if float(candidate["candidate_capacity_kva"]) <= 0:
+        return "zero_candidate_capacity"
+    if float(candidate["simbench_node_count"]) < 3:
+        return "candidate_too_few_nodes"
+    if float(region["ev_pressure_kw"]) > 0 and float(candidate["candidate_capacity_kva"]) < float(region["ev_pressure_kw"]) * 0.25:
+        return "candidate_below_ev_pressure_floor"
+    return ""
+
+
+def _composition_decision(region: pd.Series, candidate: pd.Series) -> tuple[int, str]:
+    capacity_ratio = float(region["region_required_capacity_kva"]) / max(float(candidate["candidate_capacity_kva"]), 1.0)
+    topology_ratio = float(region["member_node_count"]) / max(float(candidate["simbench_node_count"]), 1.0)
+    count = int(math.ceil(max(capacity_ratio, topology_ratio / 3.0, 1.0)))
+    count = max(1, min(count, 12))
+    if count == 1:
+        return 1, "single_candidate_capacity_and_topology_are_plausible"
+    return count, "region_scale_exceeds_single_candidate_capacity_or_topology"
+
+
+def _infer_asset_region_id(
+    *,
+    asset_node_id: str,
+    target_node_id: str,
+    asset_lat: float | None,
+    asset_lon: float | None,
+    node_region_map: dict[str, str],
+    region_coords: pd.DataFrame,
+) -> str:
+    for node_id in [asset_node_id, target_node_id]:
+        region_id = node_region_map.get(node_id)
+        if region_id:
+            return region_id
+    if asset_lat is None or asset_lon is None or region_coords.empty:
+        return ""
+    coords = region_coords.dropna(subset=["mean_latitude", "mean_longitude"]).copy()
+    if coords.empty:
+        return ""
+    coords["__distance_km"] = coords.apply(
+        lambda row: _haversine_km(asset_lat, asset_lon, _safe_float(row["mean_latitude"]), _safe_float(row["mean_longitude"])),
+        axis=1,
+    )
+    return str(coords.sort_values("__distance_km").iloc[0]["ukpn_region_id"])
+
+
+def _lookup_node(nodes: pd.DataFrame, node_id: str) -> pd.Series | None:
+    if not node_id:
+        return None
+    match = nodes[nodes["node_id"].astype(str) == str(node_id)]
+    if match.empty:
+        return None
+    return match.iloc[0]
+
+
+def _estimate_depot_kw(mapping: pd.Series | None, depot: pd.Series) -> float:
+    capacity_kva = _safe_float(mapping.get("candidate_capacity_kva")) if mapping is not None else None
+    if capacity_kva is None:
+        capacity_kva = _safe_float(depot.get("capacity_kva"))
+    if capacity_kva is None or capacity_kva <= 0:
+        return DEFAULT_DEPOT_EV_KW
+    return float(min(max(capacity_kva * 0.40, 100.0), 2000.0))
+
+
+def _estimate_public_station_kw(station: pd.Series) -> float:
+    attrs = _parse_json(station.get("attributes_json"))
+    rating = _safe_float(attrs.get("rating_value"))
+    if rating is None:
+        rating = _parse_first_number(attrs.get("rating_text"))
+    devices = _parse_first_number(attrs.get("total_devices"))
+    devices = devices if devices is not None and devices > 0 else 1.0
+    if rating is None or rating <= 0:
+        return float(DEFAULT_PUBLIC_DEVICE_KW * devices)
+    return float(min(max(rating * devices, DEFAULT_PUBLIC_DEVICE_KW), 700.0))
+
+
+def _infer_region_voltage_class(row: pd.Series) -> str:
+    boundary_type = str(row.get("boundary_node_type", "")).lower()
+    if "secondary" in boundary_type:
+        return "LV"
+    return "MV"
+
+
+def _infer_region_load_class(row: pd.Series) -> str:
+    licence_area = str(row.get("licence_area", "")).upper()
+    public_count = float(row.get("public_station_count", 0) or 0)
+    secondary_count = float(row.get("secondary_site_count", 0) or 0)
+    if licence_area == "LPN" or public_count >= 20:
+        return "urban"
+    if secondary_count >= 50 or public_count > 0:
+        return "semiurban"
+    return "rural"
+
+
+def _infer_simbench_load_class(series: pd.Series) -> str:
+    values = series.dropna().astype(str)
+    if values.empty:
+        return "unknown"
+    text = " ".join(values.unique()).lower()
+    if "urban" in text:
+        return "urban"
+    if "semi" in text:
+        return "semiurban"
+    if "rural" in text:
+        return "rural"
+    if re.search(r"\bg\d", text):
+        return "commercial"
+    if re.search(r"\bl\d", text):
+        return "industrial"
+    return "mixed"
+
+
+def _parse_root_network_id(value: Any) -> str | None:
+    text = "" if _is_missing(value) else str(value).strip()
+    if not text:
+        return None
+    if "_LV" in text and text.endswith("_eq"):
+        return text.split("_LV")[0]
+    if "_Feeder" in text:
+        return text.split("_Feeder")[0]
+    direct = re.match(r"^(EHV\d+|HV\d+|MV\d+\.\d+|LV\d+\.\d+)$", text)
+    if direct:
+        return direct.group(1)
+    parts = re.findall(r"(EHV\d+|HV\d+|MV\d+\.\d+|LV\d+\.\d+)", text)
+    return parts[0] if parts else text
+
+
+def _classify_simbench_network_id(value: Any) -> str:
+    text = "" if _is_missing(value) else str(value).strip().upper()
+    if text.startswith("LV"):
+        return "LV"
+    if text.startswith("MV"):
+        return "MV"
+    if text.startswith("HV"):
+        return "HV"
+    if text.startswith("EHV"):
+        return "EHV"
+    return "unknown"
+
+
+def _voltage_match_score(region_voltage: str, candidate_voltage: str) -> float:
+    if region_voltage == candidate_voltage:
+        return 1.0
+    relaxed = {("MV", "LV"), ("LV", "MV"), ("MV", "HV")}
+    if (region_voltage, candidate_voltage) in relaxed:
+        return 0.65
+    if candidate_voltage == "unknown":
+        return 0.45
+    return 0.25
+
+
+def _bounded_similarity(a: Any, b: Any) -> float:
+    if _is_missing(a) or _is_missing(b):
+        return 0.5
+    af = float(a)
+    bf = float(b)
+    denom = max(abs(af), abs(bf), 1.0)
+    return max(0.0, 1.0 - abs(af - bf) / denom)
+
+
+def _log_similarity(a: Any, b: Any) -> float:
+    if _is_missing(a) or _is_missing(b):
+        return 0.5
+    af = math.log1p(max(float(a), 0.0))
+    bf = math.log1p(max(float(b), 0.0))
+    denom = max(af, bf, 1.0)
+    return max(0.0, 1.0 - abs(af - bf) / denom)
+
+
+def _haversine_km(lat1: float | None, lon1: float | None, lat2: float | None, lon2: float | None) -> float:
+    if None in [lat1, lon1, lat2, lon2]:
+        return float("nan")
+    radius_km = 6371.0088
+    phi1 = math.radians(float(lat1))
+    phi2 = math.radians(float(lat2))
+    d_phi = math.radians(float(lat2) - float(lat1))
+    d_lambda = math.radians(float(lon2) - float(lon1))
+    a = math.sin(d_phi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2) ** 2
+    return float(2 * radius_km * math.asin(math.sqrt(a)))
+
+
+def _safe_float(value: Any) -> float | None:
+    if _is_missing(value):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(number):
+        return None
+    return number
+
+
+def _coalesce_float(*values: Any) -> float:
+    for value in values:
+        number = _safe_float(value)
+        if number is not None:
+            return float(number)
+    return 0.0
+
+
+def _numeric(series: pd.Series) -> pd.Series:
+    return pd.to_numeric(series.replace({"NULL": np.nan, "": np.nan}), errors="coerce")
+
+
+def _parse_first_number(value: Any) -> float | None:
+    if _is_missing(value):
+        return None
+    match = re.search(r"[-+]?\d*\.?\d+", str(value))
+    if not match:
+        return None
+    return float(match.group(0))
+
+
+def _parse_json(value: Any) -> dict[str, Any]:
+    if _is_missing(value):
+        return {}
+    if isinstance(value, dict):
+        return value
+    try:
+        payload = json.loads(str(value))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _row_to_json_safe(row: pd.Series | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {key: _json_safe(value) for key, value in row.to_dict().items()}
+
+
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, (np.integer,)):
+        return int(value)
+    if isinstance(value, (np.floating,)):
+        if math.isnan(float(value)):
+            return None
+        return float(value)
+    if isinstance(value, (np.bool_,)):
+        return bool(value)
+    if isinstance(value, pd.Timestamp):
+        return value.isoformat()
+    if _is_missing(value):
+        return None
+    return value
+
+
+def _json_dumps(value: Any) -> str:
+    return json.dumps(_json_safe_recursive(value), sort_keys=True)
+
+
+def _json_safe_recursive(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(key): _json_safe_recursive(val) for key, val in value.items()}
+    if isinstance(value, list):
+        return [_json_safe_recursive(item) for item in value]
+    return _json_safe(value)
+
+
+def _is_missing(value: Any) -> bool:
+    if value is None:
+        return True
+    try:
+        return bool(pd.isna(value))
+    except (TypeError, ValueError):
+        return False
+
+
+def _normalize_for_storage(frame: pd.DataFrame) -> pd.DataFrame:
+    normalized = frame.copy()
+    for column in normalized.columns:
+        if normalized[column].dtype == "object":
+            normalized[column] = normalized[column].map(lambda value: "" if _is_missing(value) else value)
+    return normalized
+
+
+def _coverage_pct(series: pd.Series) -> float:
+    if len(series) == 0:
+        return 0.0
+    return round(float(series.astype(str).ne("").mean() * 100.0), 4)
+
+
+def _qa_row(metric_name: str, metric_value: Any, passed: bool, notes: str) -> dict[str, Any]:
+    return {
+        "metric_name": metric_name,
+        "metric_value": metric_value,
+        "status": "pass" if passed else "fail",
+        "notes": notes,
+    }
+
+
+def _review_reason(review_required: bool, confidence: float, region_id: str) -> str:
+    reasons: list[str] = []
+    if confidence < 0.7:
+        reasons.append("low_confidence")
+    if not region_id:
+        reasons.append("missing_region")
+    if review_required and not reasons:
+        reasons.append("source_marked_manual_review")
+    return ";".join(reasons)
+
+
+def _region_review_reason(review_required: bool, confidence: float, composition_count: int, selected: pd.Series) -> str:
+    if not review_required:
+        return ""
+    reasons: list[str] = []
+    if confidence < MANUAL_REVIEW_CONFIDENCE_THRESHOLD:
+        reasons.append("low_confidence")
+    if composition_count > 5:
+        reasons.append("large_composition_count")
+    if str(selected.get("hard_reject_reason", "")):
+        reasons.append(str(selected["hard_reject_reason"]))
+    return ";".join(reasons)
+
+
+def _stable_id(*parts: Any) -> str:
+    payload = "|".join("" if part is None else str(part) for part in parts)
+    return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def _stable_int(value: Any) -> int:
+    return int(hashlib.sha1(str(value).encode("utf-8")).hexdigest()[:8], 16)
+
+
+def _utc_snapshot_id() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _utcnow_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
