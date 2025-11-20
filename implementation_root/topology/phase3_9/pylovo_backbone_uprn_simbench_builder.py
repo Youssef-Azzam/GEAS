@@ -680,3 +680,608 @@ def cluster_premises_to_service_terminals(
         return gpd.GeoDataFrame(columns=terminal_columns, geometry="geometry", crs=CRS_BNG)
     terminals = _merge_small_service_terminal_clusters(terminals, cfg)
     return terminals
+
+
+def _ensure_service_terminal_schema(terminals: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    out = terminals.copy()
+    if "geometry" not in out.columns:
+        out = gpd.GeoDataFrame(out, geometry="geometry", crs=CRS_BNG)
+    if out.crs is None:
+        out = out.set_crs(CRS_BNG)
+    defaults: dict[str, Any] = {
+        "cluster": range(len(out)),
+        "parent_cluster": range(len(out)),
+        "service_terminal_id": [f"service_terminal:{idx:03d}" for idx in range(len(out))],
+        "customer_count_proxy": 1,
+        "uprn_count_proxy": 0,
+        "building_count_proxy": 0,
+        "cluster_radius_m": 0.0,
+        "split_from_overlarge_cluster": False,
+        "terminal_weight_source": "clustered_evidence",
+    }
+    for column, default in defaults.items():
+        if column not in out.columns:
+            out[column] = list(default) if isinstance(default, range) else default
+    if "terminal_weight" not in out.columns:
+        evidence_weight = pd.to_numeric(out.get("uprn_count_proxy", 0), errors="coerce").fillna(0.0)
+        building_weight = pd.to_numeric(out.get("building_count_proxy", 0), errors="coerce").fillna(0.0) * 0.20
+        customer_weight = pd.to_numeric(out.get("customer_count_proxy", 1), errors="coerce").fillna(1.0)
+        out["terminal_weight"] = (evidence_weight + building_weight).where(lambda values: values > 0.0, customer_weight)
+        out["terminal_weight_source"] = "reconstructed_from_customer_uprn_building_proxy"
+    out["customer_count_proxy"] = pd.to_numeric(out["customer_count_proxy"], errors="coerce").fillna(1).clip(lower=1)
+    out["terminal_weight"] = pd.to_numeric(out["terminal_weight"], errors="coerce").fillna(out["customer_count_proxy"]).clip(lower=0.001)
+    if "terminal_weight_source" not in out.columns:
+        out["terminal_weight_source"] = "clustered_evidence"
+    return gpd.GeoDataFrame(out, geometry="geometry", crs=CRS_BNG)
+
+
+def _fallback_service_terminal(area_row: pd.Series, polygon: BaseGeometry, transformer: Point) -> gpd.GeoDataFrame:
+    customer_count = max(safe_int(area_row.get("customer_count"), 0), 1)
+    try:
+        point = polygon.representative_point()
+        if point.is_empty:
+            point = transformer
+    except Exception:
+        point = transformer
+    return gpd.GeoDataFrame(
+        [
+            {
+                "cluster": 0,
+                "parent_cluster": 0,
+                "service_terminal_id": "service_terminal:000",
+                "customer_count_proxy": customer_count,
+                "uprn_count_proxy": 0,
+                "building_count_proxy": 0,
+                "terminal_weight": float(customer_count),
+                "cluster_radius_m": 0.0,
+                "split_from_overlarge_cluster": False,
+                "terminal_position_caveat": "fallback_terminal_no_uprn_or_building_evidence",
+                "geometry": point,
+            }
+        ],
+        geometry="geometry",
+        crs=CRS_BNG,
+    )
+
+
+def _merge_small_service_terminal_clusters(terminals: gpd.GeoDataFrame, cfg: BuilderConfig) -> gpd.GeoDataFrame:
+    if terminals.empty:
+        return terminals
+    work = terminals.copy().reset_index(drop=True)
+    min_reasonable = max(10, int(cfg.min_customers_per_terminal * 0.65))
+    max_merge_target = max(cfg.max_customers_per_terminal + 10, 45)
+    guard = 0
+    while len(work) > 3 and safe_float(work["customer_count_proxy"].min()) < min_reasonable and guard < 1000:
+        guard += 1
+        small_idx = int(work["customer_count_proxy"].astype(float).idxmin())
+        small = work.loc[small_idx]
+        candidates = work.drop(index=small_idx).copy()
+        if candidates.empty:
+            break
+        candidates["merge_distance"] = candidates.geometry.distance(small.geometry)
+        preferred = candidates[candidates["customer_count_proxy"].astype(float) + safe_float(small["customer_count_proxy"]) <= max_merge_target]
+        target = (preferred if not preferred.empty else candidates).sort_values("merge_distance").iloc[0]
+        target_idx = int(target.name)
+        total_weight = safe_float(work.at[target_idx, "terminal_weight"], 0.0) + safe_float(small["terminal_weight"], 0.0)
+        if total_weight <= 0:
+            total_weight = 1.0
+        x = (
+            safe_float(work.at[target_idx, "terminal_weight"], 0.0) * work.at[target_idx, "geometry"].x
+            + safe_float(small["terminal_weight"], 0.0) * small.geometry.x
+        ) / total_weight
+        y = (
+            safe_float(work.at[target_idx, "terminal_weight"], 0.0) * work.at[target_idx, "geometry"].y
+            + safe_float(small["terminal_weight"], 0.0) * small.geometry.y
+        ) / total_weight
+        work.at[target_idx, "customer_count_proxy"] = safe_int(work.at[target_idx, "customer_count_proxy"]) + safe_int(small["customer_count_proxy"])
+        work.at[target_idx, "uprn_count_proxy"] = safe_int(work.at[target_idx, "uprn_count_proxy"]) + safe_int(small["uprn_count_proxy"])
+        work.at[target_idx, "building_count_proxy"] = safe_int(work.at[target_idx, "building_count_proxy"]) + safe_int(small["building_count_proxy"])
+        work.at[target_idx, "terminal_weight"] = total_weight
+        work.at[target_idx, "cluster_radius_m"] = max(
+            safe_float(work.at[target_idx, "cluster_radius_m"]),
+            safe_float(small["cluster_radius_m"]),
+            float(work.at[target_idx, "geometry"].distance(small.geometry)),
+        )
+        target_split = bool(work.loc[target_idx].get("split_from_overlarge_cluster", False))
+        work.at[target_idx, "split_from_overlarge_cluster"] = target_split or bool(small.get("split_from_overlarge_cluster", False))
+        work.at[target_idx, "geometry"] = Point(float(x), float(y))
+        work = work.drop(index=small_idx).reset_index(drop=True)
+    work["cluster"] = range(len(work))
+    work["service_terminal_id"] = [f"service_terminal:{idx:03d}" for idx in range(len(work))]
+    return gpd.GeoDataFrame(work, geometry="geometry", crs=CRS_BNG)
+
+
+def build_road_routed_backbone(
+    transformer_point: Point,
+    terminal_points: list[Point],
+    road_graph: nx.Graph,
+    existing_backbone: gpd.GeoDataFrame | None = None,
+) -> tuple[nx.Graph, tuple[float, float], list[tuple[float, float]], dict[str, Any]]:
+    """Build a shared tree from root to terminal attachment road nodes."""
+
+    root_node, _, root_snap_distance = snap_point_to_road_graph(transformer_point, road_graph)
+    terminal_nodes = []
+    terminal_snap_distances = []
+    for point in terminal_points:
+        terminal_node, _, distance = snap_point_to_road_graph(point, road_graph)
+        terminal_nodes.append(terminal_node)
+        terminal_snap_distances.append(distance)
+
+    tree = nx.Graph()
+    tree.add_node(root_node, geometry=_node_point(root_node))
+    reusable_seed_count = int(len(existing_backbone)) if existing_backbone is not None else 0
+    connected_terminal_count = 0
+    for terminal_node in terminal_nodes:
+        tree.add_node(terminal_node, geometry=_node_point(terminal_node))
+        try:
+            path = nx.shortest_path(road_graph, root_node, terminal_node, weight="weight")
+            connected_terminal_count += 1
+        except (nx.NetworkXNoPath, nx.NodeNotFound):
+            # Connect disconnected pockets to the nearest existing tree node, not always to root.
+            if tree.number_of_nodes() == 0:
+                path = [root_node, terminal_node]
+            else:
+                nearest_tree_node = min(tree.nodes, key=lambda node: _node_point(node).distance(_node_point(terminal_node)))
+                path = [nearest_tree_node, terminal_node]
+        if len(path) == 1:
+            tree.add_node(path[0], geometry=_node_point(path[0]))
+        for idx in range(len(path) - 1):
+            a = path[idx]
+            b = path[idx + 1]
+            data = road_graph.get_edge_data(a, b, default={})
+            geom = data.get("geometry") or LineString([a, b])
+            length = max(float(data.get("length_m", geom.length)), 0.001)
+            tree.add_node(a, geometry=_node_point(a))
+            tree.add_node(b, geometry=_node_point(b))
+            if not tree.has_edge(a, b):
+                tree.add_edge(
+                    a,
+                    b,
+                    length_m=length,
+                    geometry=geom,
+                    source_class="os_road_shortest_path_with_pylovo_prior" if reusable_seed_count else "os_road_shortest_path",
+                )
+    metadata = {
+        "root_snap_distance_m": float(root_snap_distance),
+        "terminal_snap_distance_p95_m": float(np.quantile(terminal_snap_distances, 0.95)) if terminal_snap_distances else None,
+        "terminal_snap_distance_max_m": float(max(terminal_snap_distances)) if terminal_snap_distances else None,
+        "terminal_count": len(terminal_nodes),
+        "connected_terminal_count": connected_terminal_count,
+        "existing_pylovo_backbone_edge_count": reusable_seed_count,
+        "pylovo_backbone_used_as_prior": bool(reusable_seed_count),
+    }
+    return tree, root_node, terminal_nodes, metadata
+
+
+def simplify_backbone_tree(tree_graph: nx.Graph) -> nx.Graph:
+    """Keep explicit branch/junction nodes; avoid collapsing away QA depth."""
+
+    simplified = nx.Graph()
+    for node, data in tree_graph.nodes(data=True):
+        simplified.add_node(node, **data)
+    for a, b, data in tree_graph.edges(data=True):
+        simplified.add_edge(a, b, **data)
+    return simplified
+
+
+def _electrical_node_id(candidate_id: str, prefix: str, index: int | str) -> str:
+    return f"{candidate_id}:{prefix}:{index}"
+
+
+def _make_edge(
+    candidate_id: str,
+    area_id: str,
+    edge_id: str,
+    from_node_id: str,
+    to_node_id: str,
+    edge_type: str,
+    geometry: LineString,
+    source_class: str,
+    provenance: str,
+    caveat_flags: list[str] | None = None,
+) -> dict[str, Any]:
+    length_m = max(float(geometry.length), 0.001)
+    params = CABLE_PARAMETERS[edge_type]
+    return {
+        "electrical_edge_id": f"{candidate_id}:edge:{edge_id}",
+        "topology_candidate_id": candidate_id,
+        "secondary_area_id": area_id,
+        "from_node_id": from_node_id,
+        "to_node_id": to_node_id,
+        "edge_type": edge_type,
+        "element_type": edge_type,
+        "vn_kv": 0.4,
+        "from_vn_kv": 0.4,
+        "to_vn_kv": 0.4,
+        "length_m": length_m,
+        "length_km": length_m / 1000.0,
+        "r_ohm_per_km": params["r_ohm_per_km"],
+        "x_ohm_per_km": params["x_ohm_per_km"],
+        "max_i_ka": params["max_i_ka"],
+        "cable_type_id": params["cable_type_id"],
+        "source_class": source_class,
+        "provenance": provenance,
+        "route_truth_status": "representative_road_routed_not_observed_cable_truth",
+        "electrical_truth_status": "synthetic_representative_lv_edge",
+        "caveat_flags": ";".join(caveat_flags or ["default_representative_parameters"]),
+        "geometry": geometry,
+    }
+
+
+def attach_service_terminals_to_backbone(
+    service_terminals: gpd.GeoDataFrame,
+    backbone_graph: nx.Graph,
+) -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame, dict[int, tuple[float, float]]]:
+    candidate_id = str(service_terminals.iloc[0]["topology_candidate_id"])
+    area_id = str(service_terminals.iloc[0]["secondary_area_id"])
+    nodes = []
+    edges = []
+    terminal_attachment: dict[int, tuple[float, float]] = {}
+    backbone_nodes = list(backbone_graph.nodes)
+    for idx, terminal in service_terminals.iterrows():
+        terminal_point = terminal.geometry
+        nearest_backbone_node = min(backbone_nodes, key=lambda node: terminal_point.distance(_node_point(node)))
+        terminal_attachment[int(terminal["cluster"])] = nearest_backbone_node
+        node_id = str(terminal["service_terminal_id"])
+        nodes.append(
+            {
+                "electrical_node_id": node_id,
+                "secondary_area_id": area_id,
+                "topology_candidate_id": candidate_id,
+                "bus_role": "aggregated_service_terminal",
+                "node_type": "service_terminal",
+                "vn_kv": 0.4,
+                "x": float(terminal_point.x),
+                "y": float(terminal_point.y),
+                "p_base_kw": float(terminal["p_base_kw"]),
+                "q_base_kvar": float(terminal["q_base_kvar"]),
+                "p_ev_capacity_kw": 0.0,
+                "customer_count_proxy": int(terminal["customer_count_proxy"]),
+                "uprn_count_proxy": int(terminal["uprn_count_proxy"]),
+                "building_count_proxy": int(terminal["building_count_proxy"]),
+                "source_class": "uprn_cluster_service_terminal",
+                "truth_status": "premises_evidence_load_terminal_not_observed_service_cable",
+                "road_snap_distance_m": float(terminal["road_snap_distance_m"]),
+                "cluster_radius_m": float(terminal["cluster_radius_m"]),
+                "terminal_position_caveat": str(terminal.get("terminal_position_caveat", "")),
+                "geometry": terminal_point,
+            }
+        )
+        edges.append(
+            _make_edge(
+                candidate_id,
+                area_id,
+                f"service_lateral:{int(terminal['cluster']):03d}",
+                str(backbone_graph.nodes[nearest_backbone_node]["electrical_node_id"]),
+                node_id,
+                "service_lateral",
+                LineString([_node_point(nearest_backbone_node), terminal_point]),
+                "uprn_building_short_service_lateral",
+                "UPRN/building evidence terminal to nearest shared road-routed backbone node",
+                ["service_lateral_default_parameters"],
+            )
+        )
+    return (
+        gpd.GeoDataFrame(nodes, geometry="geometry", crs=CRS_BNG),
+        gpd.GeoDataFrame(edges, geometry="geometry", crs=CRS_BNG),
+        terminal_attachment,
+    )
+
+
+def attach_ev_stations_to_network(
+    ev_stations: gpd.GeoDataFrame,
+    nodes: gpd.GeoDataFrame,
+    edges: gpd.GeoDataFrame,
+    area_polygon: Any,
+) -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame]:
+    if ev_stations.empty:
+        return nodes, edges
+    service_or_backbone = nodes[nodes["node_type"].astype(str).isin(["service_terminal", "backbone_node", "branch_node"])]
+    candidate_id = str(nodes.iloc[0]["topology_candidate_id"])
+    area_id = str(nodes.iloc[0]["secondary_area_id"])
+    new_nodes = []
+    new_edges = []
+    for ev_idx, (_, ev) in enumerate(ev_stations.iterrows()):
+        if not ev.geometry.within(area_polygon):
+            continue
+        nearest_idx = int(service_or_backbone.geometry.distance(ev.geometry).idxmin())
+        nearest = service_or_backbone.loc[nearest_idx]
+        ev_id = f"{candidate_id}:public_ev:{ev_idx:03d}"
+        power_kw = safe_float(ev.get("charger_power_kw"), 7.4)
+        new_nodes.append(
+            {
+                "electrical_node_id": ev_id,
+                "secondary_area_id": area_id,
+                "topology_candidate_id": candidate_id,
+                "bus_role": "public_ev_load_terminal",
+                "node_type": "public_ev",
+                "vn_kv": 0.4,
+                "x": float(ev.geometry.x),
+                "y": float(ev.geometry.y),
+                "p_base_kw": 0.0,
+                "q_base_kvar": 0.0,
+                "p_ev_capacity_kw": power_kw,
+                "customer_count_proxy": 0,
+                "uprn_count_proxy": 0,
+                "building_count_proxy": 0,
+                "source_class": "public_ev_station_separate_controllable_load",
+                "truth_status": "ev_load_point_not_base_premises_topology",
+                "station_id": str(ev.get("station_id", ev_idx)),
+                "synthetic_ev": False,
+                "geometry": ev.geometry,
+            }
+        )
+        new_edges.append(
+            _make_edge(
+                candidate_id,
+                area_id,
+                f"public_ev_lateral:{ev_idx:03d}",
+                str(nearest["electrical_node_id"]),
+                ev_id,
+                "public_ev_lateral",
+                LineString([nearest.geometry, ev.geometry]),
+                "public_ev_separate_lateral",
+                "public EV station attached separately to nearest valid network node",
+                ["public_ev_not_base_topology"],
+            )
+        )
+    if new_nodes:
+        nodes = pd.concat([nodes, gpd.GeoDataFrame(new_nodes, geometry="geometry", crs=CRS_BNG)], ignore_index=True)
+        edges = pd.concat([edges, gpd.GeoDataFrame(new_edges, geometry="geometry", crs=CRS_BNG)], ignore_index=True)
+        nodes = gpd.GeoDataFrame(nodes, geometry="geometry", crs=CRS_BNG)
+        edges = gpd.GeoDataFrame(edges, geometry="geometry", crs=CRS_BNG)
+    return nodes, edges
+
+
+def _node_lookup(nodes: pd.DataFrame) -> dict[str, pd.Series]:
+    return {str(row["electrical_node_id"]): row for _, row in nodes.iterrows()}
+
+
+def _root_node_id(nodes: pd.DataFrame) -> str:
+    root = nodes[nodes["node_type"].astype(str).str.contains("transformer", case=False, na=False)]
+    if root.empty:
+        return str(nodes.iloc[0]["electrical_node_id"])
+    return str(root.iloc[0]["electrical_node_id"])
+
+
+def _edge_graph(edges: pd.DataFrame) -> nx.Graph:
+    graph = nx.Graph()
+    for _, edge in edges.iterrows():
+        a = str(edge["from_node_id"])
+        b = str(edge["to_node_id"])
+        length = safe_float(edge.get("length_m"), 1.0)
+        edge_id = str(edge["electrical_edge_id"])
+        graph.add_edge(a, b, weight=max(length, 0.001), edge_id=edge_id)
+    return graph
+
+
+def _descendant_nodes_for_edge(graph: nx.Graph, root_id: str, from_id: str, to_id: str) -> set[str]:
+    if from_id not in graph or to_id not in graph:
+        return set()
+    if not graph.has_edge(from_id, to_id):
+        return set()
+    work = graph.copy()
+    work.remove_edge(from_id, to_id)
+    components = list(nx.connected_components(work))
+    root_component: set[str] = set()
+    for component in components:
+        if root_id in component:
+            root_component = set(component)
+            break
+    if not root_component:
+        return set()
+    to_component = set()
+    from_component = set()
+    for component in components:
+        if to_id in component:
+            to_component = set(component)
+        if from_id in component:
+            from_component = set(component)
+    if from_id in root_component and to_id not in root_component:
+        return to_component
+    if to_id in root_component and from_id not in root_component:
+        return from_component
+    return set()
+
+
+def _edge_downstream_metrics(nodes: pd.DataFrame, edges: pd.DataFrame) -> dict[str, dict[str, Any]]:
+    graph = _edge_graph(edges)
+    root_id = _root_node_id(nodes)
+    metrics: dict[str, dict[str, Any]] = {
+        str(edge["electrical_edge_id"]): {
+            "downstream_service_terminal_count": 0,
+            "downstream_customer_count": 0,
+            "downstream_base_kw": 0.0,
+            "downstream_base_kvar": 0.0,
+            "downstream_base_kva": 0.0,
+            "estimated_current_a": 0.0,
+            "planning_current_a": 0.0,
+        }
+        for _, edge in edges.iterrows()
+    }
+    edge_id_by_pair: dict[tuple[str, str], str] = {}
+    for _, edge in edges.iterrows():
+        a = str(edge["from_node_id"])
+        b = str(edge["to_node_id"])
+        edge_id_by_pair[(a, b)] = str(edge["electrical_edge_id"])
+        edge_id_by_pair[(b, a)] = str(edge["electrical_edge_id"])
+
+    service_nodes = nodes[nodes["node_type"].astype(str).eq("service_terminal")].copy()
+    for _, node in service_nodes.iterrows():
+        node_id = str(node["electrical_node_id"])
+        try:
+            path = nx.shortest_path(graph, root_id, node_id, weight="weight")
+        except (nx.NetworkXNoPath, nx.NodeNotFound):
+            continue
+        p_kw = safe_float(node.get("p_base_kw"), 0.0)
+        q_kvar = safe_float(node.get("q_base_kvar"), 0.0)
+        customers = safe_int(node.get("customer_count_proxy"), 0)
+        for idx in range(len(path) - 1):
+            edge_id = edge_id_by_pair.get((str(path[idx]), str(path[idx + 1])))
+            if edge_id is None:
+                continue
+            metrics[edge_id]["downstream_service_terminal_count"] += 1
+            metrics[edge_id]["downstream_customer_count"] += customers
+            metrics[edge_id]["downstream_base_kw"] += p_kw
+            metrics[edge_id]["downstream_base_kvar"] += q_kvar
+    for edge_id, item in metrics.items():
+        p_kw = float(item["downstream_base_kw"])
+        q_kvar = float(item["downstream_base_kvar"])
+        s_kva = math.sqrt(p_kw * p_kw + q_kvar * q_kvar)
+        current_a = (s_kva * 1000.0) / (math.sqrt(3.0) * 400.0) if s_kva > 0 else 0.0
+        item["downstream_base_kva"] = float(s_kva)
+        item["estimated_current_a"] = float(current_a)
+        item["planning_current_a"] = float(current_a * 1.25)
+
+    # Tree fallback for disconnected or non-shortest dangling edges.
+    by_node = _node_lookup(nodes)
+    for _, edge in edges.iterrows():
+        edge_id = str(edge["electrical_edge_id"])
+        if metrics[edge_id]["downstream_service_terminal_count"] > 0:
+            continue
+        descendants = _descendant_nodes_for_edge(graph, root_id, str(edge["from_node_id"]), str(edge["to_node_id"]))
+        if not descendants:
+            continue
+        p_kw = 0.0
+        q_kvar = 0.0
+        customers = 0
+        terminals = 0
+        for node_id in descendants:
+            node = by_node.get(node_id)
+            if node is None:
+                continue
+            node_type = str(node.get("node_type", ""))
+            if node_type == "public_ev":
+                continue
+            p_kw += safe_float(node.get("p_base_kw"), 0.0)
+            q_kvar += safe_float(node.get("q_base_kvar"), 0.0)
+            customers += safe_int(node.get("customer_count_proxy"), 0)
+            if node_type == "service_terminal":
+                terminals += 1
+        s_kva = math.sqrt(p_kw * p_kw + q_kvar * q_kvar)
+        current_a = (s_kva * 1000.0) / (math.sqrt(3.0) * 400.0) if s_kva > 0 else 0.0
+        metrics[edge_id].update(
+            {
+                "downstream_service_terminal_count": int(terminals),
+                "downstream_customer_count": int(customers),
+                "downstream_base_kw": float(p_kw),
+                "downstream_base_kvar": float(q_kvar),
+                "downstream_base_kva": float(s_kva),
+                "estimated_current_a": float(current_a),
+                "planning_current_a": float(current_a * 1.25),
+            }
+        )
+    return metrics
+
+
+def _select_cable_class(edge_type: str, planning_current_a: float, downstream_customers: int, length_m: float = 0.0) -> dict[str, Any]:
+    current_ka = planning_current_a / 1000.0
+    if edge_type == "transformer_link":
+        return {
+            "cable_class_id": "idealized_transformer_link",
+            "role": "transformer_link",
+            "r_ohm_per_km": 0.001,
+            "x_ohm_per_km": 0.001,
+            "max_i_ka": 0.800,
+            "caveat": "idealized transformer-to-LV-bus link",
+            "source": "representative_lv_catalog",
+        }
+    if edge_type in {"service_lateral", "public_ev_lateral"}:
+        if current_ka > 0.100 or downstream_customers > 35:
+            return CABLE_CATALOG_BY_ID["service_lateral_large"]
+        return CABLE_CATALOG_BY_ID["service_lateral_small"]
+    if edge_type == "lv_backbone_road_segment":
+        if current_ka <= 0.220 and downstream_customers <= 80 and length_m <= 60.0:
+            return CABLE_CATALOG_BY_ID["lv_backbone_medium"]
+        if current_ka <= 0.380 and downstream_customers <= 180:
+            return CABLE_CATALOG_BY_ID["lv_backbone_large"]
+        return CABLE_CATALOG_BY_ID["lv_backbone_extra_large"]
+    if edge_type == "lv_branch_road_segment" and (length_m > 80.0 or downstream_customers > 80):
+        if current_ka <= 0.330 and downstream_customers <= 160:
+            return CABLE_CATALOG_BY_ID["lv_backbone_medium"]
+        if current_ka <= 0.430 and downstream_customers <= 220:
+            return CABLE_CATALOG_BY_ID["lv_backbone_large"]
+        return CABLE_CATALOG_BY_ID["lv_backbone_extra_large"]
+    if edge_type == "lv_branch_road_segment":
+        if current_ka <= 0.240 and downstream_customers <= 70:
+            return CABLE_CATALOG_BY_ID["lv_branch_medium"]
+        if current_ka <= 0.330 and downstream_customers <= 140:
+            return CABLE_CATALOG_BY_ID["lv_backbone_medium"]
+        return CABLE_CATALOG_BY_ID["lv_backbone_large"]
+    if current_ka <= 0.200 and downstream_customers <= 60:
+        return CABLE_CATALOG_BY_ID["lv_branch_small"]
+    if current_ka <= 0.265 and downstream_customers <= 100:
+        return CABLE_CATALOG_BY_ID["lv_branch_medium"]
+    if current_ka <= 0.330 and downstream_customers <= 140:
+        return CABLE_CATALOG_BY_ID["lv_backbone_medium"]
+    if current_ka <= 0.410 and downstream_customers <= 200:
+        return CABLE_CATALOG_BY_ID["lv_backbone_large"]
+    return CABLE_CATALOG_BY_ID["lv_backbone_extra_large"]
+
+
+def apply_downstream_cable_sizing(
+    nodes: gpd.GeoDataFrame,
+    edges: gpd.GeoDataFrame,
+    planning_margin: float = 1.25,
+) -> tuple[gpd.GeoDataFrame, pd.DataFrame]:
+    sized = edges.copy()
+    metrics = _edge_downstream_metrics(nodes, sized)
+    report_rows: list[dict[str, Any]] = []
+    for idx, edge in sized.iterrows():
+        edge_id = str(edge["electrical_edge_id"])
+        item = metrics.get(edge_id, {})
+        planning_current_a = safe_float(item.get("estimated_current_a"), 0.0) * planning_margin
+        item["planning_current_a"] = planning_current_a
+        cable = _select_cable_class(
+            str(edge["edge_type"]),
+            planning_current_a,
+            safe_int(item.get("downstream_customer_count"), 0),
+            safe_float(edge.get("length_m"), 0.0),
+        )
+        for key in ["r_ohm_per_km", "x_ohm_per_km", "max_i_ka"]:
+            sized.at[idx, key] = cable[key]
+        sized.at[idx, "cable_class_id"] = cable["cable_class_id"]
+        sized.at[idx, "cable_type_id"] = cable["cable_class_id"]
+        sized.at[idx, "cable_sizing_source"] = cable["source"]
+        sized.at[idx, "cable_sizing_role"] = cable["role"]
+        sized.at[idx, "planning_margin"] = planning_margin
+        for key, value in item.items():
+            sized.at[idx, key] = value
+        flags = str(sized.at[idx, "caveat_flags"])
+        if "downstream_load_sized" not in flags:
+            flags = flags + ";downstream_load_sized"
+        if str(edge["edge_type"]) in {"lv_backbone_road_segment", "lv_branch_road_segment"} and cable["role"] == "service_lateral":
+            flags = flags + ";shared_edge_service_cable_blocked"
+        sized.at[idx, "caveat_flags"] = flags.strip(";")
+        report_rows.append(
+            {
+                "secondary_area_id": edge["secondary_area_id"],
+                "electrical_edge_id": edge_id,
+                "edge_type": edge["edge_type"],
+                "length_m": safe_float(edge.get("length_m"), 0.0),
+                **item,
+                "planning_margin": planning_margin,
+                "assigned_cable_class_id": cable["cable_class_id"],
+                "assigned_role": cable["role"],
+                "assigned_r_ohm_per_km": cable["r_ohm_per_km"],
+                "assigned_x_ohm_per_km": cable["x_ohm_per_km"],
+                "assigned_max_i_ka": cable["max_i_ka"],
+                "catalog_caveat": cable["caveat"],
+            }
+        )
+    return gpd.GeoDataFrame(sized, geometry="geometry", crs=CRS_BNG), pd.DataFrame(report_rows)
+
+
+def _terminal_angle(transformer: Point, terminal: pd.Series) -> float:
+    geom = terminal.geometry
+    return math.atan2(float(geom.y) - float(transformer.y), float(geom.x) - float(transformer.x))
+
+
+def _decode_attachment_node(value: Any) -> tuple[float, float] | None:
+    try:
+        parsed = json.loads(value) if isinstance(value, str) else value
+        if isinstance(parsed, (list, tuple)) and len(parsed) == 2:
+            return (round(float(parsed[0]), 3), round(float(parsed[1]), 3))
+    except Exception:
+        return None
+    return None
