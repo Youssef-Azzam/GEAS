@@ -1285,3 +1285,675 @@ def _decode_attachment_node(value: Any) -> tuple[float, float] | None:
     except Exception:
         return None
     return None
+
+
+def apply_multi_feeder_root_splitting(
+    nodes: gpd.GeoDataFrame,
+    edges: gpd.GeoDataFrame,
+    service_terminals: gpd.GeoDataFrame,
+    transformer: Point,
+    road_graph: nx.Graph,
+    root_node: tuple[float, float],
+    config: BuilderConfig,
+) -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame, pd.DataFrame]:
+    if not config.enable_multi_feeder_split or len(service_terminals) <= 3:
+        return nodes, edges, pd.DataFrame()
+    total_customers = int(pd.to_numeric(service_terminals["customer_count_proxy"], errors="coerce").fillna(0).sum())
+    feeder_count = int(math.ceil(total_customers / max(config.preferred_customers_per_feeder, 1)))
+    feeder_count = max(config.min_outgoing_feeders, min(config.max_outgoing_feeders, feeder_count, len(service_terminals)))
+    if feeder_count <= 1:
+        return nodes, edges, pd.DataFrame()
+
+    terms = service_terminals.copy().reset_index(drop=True)
+    terms["angle"] = terms.apply(lambda row: _terminal_angle(transformer, row), axis=1)
+    terms = terms.sort_values("angle").reset_index(drop=True)
+    groups = [[] for _ in range(feeder_count)]
+    group_customers = [0 for _ in range(feeder_count)]
+    for _, terminal in terms.iterrows():
+        target_idx = int(np.argmin(group_customers))
+        groups[target_idx].append(terminal)
+        group_customers[target_idx] += safe_int(terminal.get("customer_count_proxy"), 0)
+
+    existing_edge_ids = set(edges["electrical_edge_id"].astype(str))
+    root_bus = _root_node_id(nodes)
+    node_ids = set(nodes["electrical_node_id"].astype(str))
+    candidate_id = str(nodes.iloc[0]["topology_candidate_id"])
+    area_id = str(nodes.iloc[0]["secondary_area_id"])
+    new_edges: list[dict[str, Any]] = []
+    report_rows: list[dict[str, Any]] = []
+    for feeder_idx, group in enumerate(groups):
+        if not group:
+            continue
+        group_frame = gpd.GeoDataFrame(group, geometry="geometry", crs=CRS_BNG)
+        group_frame["distance_from_transformer"] = group_frame.geometry.distance(transformer)
+        head_row = group_frame.sort_values("distance_from_transformer").iloc[0]
+        attachment = _decode_attachment_node(head_row.get("road_attachment_node"))
+        if attachment is None:
+            continue
+        head_node_id = None
+        for _, node in nodes.iterrows():
+            if abs(safe_float(node.get("x")) - attachment[0]) < 0.01 and abs(safe_float(node.get("y")) - attachment[1]) < 0.01:
+                head_node_id = str(node["electrical_node_id"])
+                break
+        if head_node_id is None or head_node_id not in node_ids:
+            continue
+        try:
+            path = nx.shortest_path(road_graph, root_node, attachment, weight="weight")
+        except Exception:
+            path = [root_node, attachment]
+        coords = [(transformer.x, transformer.y)]
+        for node in path:
+            coords.append((float(node[0]), float(node[1])))
+        if coords[-1] != (attachment[0], attachment[1]):
+            coords.append((attachment[0], attachment[1]))
+        geometry = LineString(coords)
+        edge_id = f"{candidate_id}:edge:multi_feeder_source:{feeder_idx:02d}"
+        if edge_id in existing_edge_ids:
+            continue
+        group_kw = float(pd.to_numeric(group_frame["p_base_kw"], errors="coerce").fillna(0.0).sum())
+        group_kvar = float(pd.to_numeric(group_frame["q_base_kvar"], errors="coerce").fillna(0.0).sum())
+        group_kva = math.sqrt(group_kw * group_kw + group_kvar * group_kvar)
+        current_a = (group_kva * 1000.0) / (math.sqrt(3.0) * 400.0) if group_kva > 0 else 0.0
+        edge = _make_edge(
+            candidate_id,
+            area_id,
+            f"multi_feeder_source:{feeder_idx:02d}",
+            root_bus,
+            head_node_id,
+            "lv_backbone_road_segment",
+            geometry,
+            "calibrated_multi_feeder_root_split",
+            "calibrated outgoing feeder source link along road-routed path to reduce artificial single-trunk concentration",
+            ["fix1_multi_feeder_split", "representative_parallel_feeder_not_observed_cable_truth"],
+        )
+        edge["is_feeder_source_link"] = True
+        edge["outgoing_feeder_id"] = f"feeder_{feeder_idx + 1:02d}"
+        new_edges.append(edge)
+        report_rows.append(
+            {
+                "secondary_area_id": area_id,
+                "outgoing_feeder_id": f"feeder_{feeder_idx + 1:02d}",
+                "feeder_head_node_id": head_node_id,
+                "downstream_customers": int(group_customers[feeder_idx]),
+                "downstream_service_terminals": int(len(group_frame)),
+                "downstream_kw": group_kw,
+                "downstream_kvar": group_kvar,
+                "downstream_kva": group_kva,
+                "estimated_current_a": current_a,
+                "source_link_length_m": float(geometry.length),
+                "warning_over_180_customers": bool(group_customers[feeder_idx] > config.warning_customers_per_feeder),
+                "hard_over_250_customers": bool(group_customers[feeder_idx] > config.hard_customers_per_feeder),
+            }
+        )
+    if new_edges:
+        edges = pd.concat([edges, gpd.GeoDataFrame(new_edges, geometry="geometry", crs=CRS_BNG)], ignore_index=True)
+        edges = gpd.GeoDataFrame(edges, geometry="geometry", crs=CRS_BNG)
+    return nodes, edges, pd.DataFrame(report_rows)
+
+
+def assign_edge_electrical_parameters(edges: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    out = edges.copy()
+    for idx, edge in out.iterrows():
+        params = CABLE_PARAMETERS[str(edge["edge_type"])]
+        for key, value in params.items():
+            out.at[idx, key] = value
+        out.at[idx, "length_m"] = max(float(edge.geometry.length), 0.001)
+        out.at[idx, "length_km"] = max(float(edge.geometry.length), 0.001) / 1000.0
+        if str(edge["edge_type"]) == "service_lateral" and float(out.at[idx, "length_m"]) > 150.0:
+            flags = str(out.at[idx, "caveat_flags"])
+            out.at[idx, "caveat_flags"] = flags + ";long_service_lateral_review"
+    return out
+
+
+def validate_hierarchical_lv_topology(nodes: gpd.GeoDataFrame, edges: gpd.GeoDataFrame) -> dict[str, Any]:
+    from implementation_root.topology.phase3_9.pylovo_backbone_uprn_simbench_qa import compute_topology_qa
+
+    return compute_topology_qa(nodes, edges)
+
+
+def _base_load_budget(area_row: pd.Series, customer_count: int, config: BuilderConfig) -> dict[str, Any]:
+    configured_admd = float(config.production_admd_kw_per_customer)
+    uncapped_kw = configured_admd * max(int(customer_count), 1)
+    onan_kva = max(safe_float(area_row.get("onan_kva_total"), 630.0), 1.0)
+    target_utilization = max(min(float(config.production_base_target_transformer_utilization), 1.0), 0.01)
+    cap_kw = onan_kva * 0.95 * target_utilization
+    cap_applied = bool(config.enable_transformer_aware_base_load_cap and uncapped_kw > cap_kw)
+    area_base_kw = cap_kw if cap_applied else uncapped_kw
+    return {
+        "area_base_kw": float(area_base_kw),
+        "uncapped_area_base_kw": float(uncapped_kw),
+        "area_base_cap_kw": float(cap_kw),
+        "base_load_capped_to_transformer": cap_applied,
+        "configured_production_admd_kw_per_customer": configured_admd,
+        "effective_production_admd_kw_per_customer": float(area_base_kw / max(int(customer_count), 1)),
+        "production_base_target_transformer_utilization": target_utilization,
+    }
+
+
+def _base_load_calibration(area_row: pd.Series, service_terminals: gpd.GeoDataFrame, admd_kw_per_customer: float) -> dict[str, Any]:
+    total_p = float(service_terminals["p_base_kw"].sum())
+    onan_kva = max(safe_float(area_row.get("onan_kva_total"), 630.0), 1.0)
+    ratio = total_p / max(onan_kva * 0.95, 1.0)
+    first = service_terminals.iloc[0] if len(service_terminals) else pd.Series(dtype=object)
+    uncapped_kw = safe_float(first.get("uncapped_area_base_kw"), total_p)
+    target_utilization = safe_float(first.get("production_base_target_transformer_utilization"), 0.85)
+    cap_applied = bool(first.get("base_load_capped_to_transformer", False))
+    configured_admd = safe_float(first.get("configured_production_admd_kw_per_customer"), admd_kw_per_customer)
+    effective_admd = safe_float(first.get("effective_production_admd_kw_per_customer"), admd_kw_per_customer)
+    uncapped_ratio = uncapped_kw / max(onan_kva * 0.95, 1.0)
+    return {
+        "secondary_area_id": str(area_row["secondary_area_id"]),
+        "area_base_kw": total_p,
+        "uncapped_area_base_kw": uncapped_kw,
+        "area_base_cap_kw": safe_float(first.get("area_base_cap_kw"), onan_kva * 0.95 * target_utilization),
+        "onan_kva_total": onan_kva,
+        "base_to_transformer_usable_ratio": ratio,
+        "uncapped_base_to_transformer_usable_ratio": uncapped_ratio,
+        "production_base_no_ev_plausible": bool(ratio <= target_utilization),
+        "production_invalid_due_base_overload": bool(ratio >= 1.0),
+        "base_load_capped_to_transformer": cap_applied,
+        "admd_kw_per_customer": effective_admd,
+        "configured_admd_kw_per_customer": configured_admd,
+        "production_base_target_transformer_utilization": target_utilization,
+        "base_formula": (
+            f"area_base_kw = min({configured_admd:.2f} kW/customer * customer_count_proxy, "
+            f"{target_utilization:.0%} of usable transformer kVA); terminal allocation by terminal_weight"
+        ),
+        "caveat": "UK diversified ADMD proxy with transformer-aware production-base cap; not SimBench magnitude.",
+    }
+
+
+def _prepare_service_terminals(
+    area_id: str,
+    area_row: pd.Series,
+    terminals: gpd.GeoDataFrame,
+    road_graph: nx.Graph,
+    terminal_nodes: list[tuple[float, float]],
+    config: BuilderConfig,
+) -> gpd.GeoDataFrame:
+    candidate_id = f"pylovo_backbone_uprn_simbench:{area_id}:{config.area_count}area_{config.snapshot_suffix}"
+    terminals = _ensure_service_terminal_schema(terminals)
+    if "terminal_weight" not in terminals.columns:
+        terminals = _ensure_service_terminal_schema(terminals.assign(terminal_weight=terminals.get("customer_count_proxy", 1)))
+    terminals["customer_count_proxy"] = pd.to_numeric(terminals["customer_count_proxy"], errors="coerce").fillna(1).clip(lower=1)
+    terminals["terminal_weight"] = pd.to_numeric(terminals["terminal_weight"], errors="coerce").fillna(terminals["customer_count_proxy"]).clip(lower=0.001)
+    customer_count = max(
+        safe_int(area_row.get("customer_count"), 0),
+        int(terminals["customer_count_proxy"].sum()) if len(terminals) else 0,
+        1,
+    )
+    total_weight = max(float(terminals["terminal_weight"].sum()), 1.0)
+    base_budget = _base_load_budget(area_row, customer_count, config)
+    area_base_kw = float(base_budget["area_base_kw"])
+    prepared = terminals.copy().reset_index(drop=True)
+    prepared["secondary_area_id"] = area_id
+    prepared["topology_candidate_id"] = candidate_id
+    prepared["service_terminal_id"] = [
+        f"{candidate_id}:service_terminal:{idx:03d}" for idx in range(len(prepared))
+    ]
+    prepared["terminal_weight"] = prepared["terminal_weight"].clip(lower=0.001)
+    prepared["p_base_kw"] = area_base_kw * prepared["terminal_weight"] / total_weight
+    prepared["q_base_kvar"] = prepared["p_base_kw"].map(lambda value: q_from_pf(float(value), config.service_pf))
+    for key, value in base_budget.items():
+        prepared[key] = value
+    snap_distances = []
+    snapped_points = []
+    position_caveats = []
+    for node in terminal_nodes:
+        point = _node_point(node)
+        snapped_points.append(point)
+        row_idx = len(snap_distances)
+        distance = float(point.distance(prepared.iloc[row_idx].geometry))
+        snap_distances.append(distance)
+        if distance > config.terminal_road_snap_max_m:
+            prepared.at[row_idx, "geometry"] = point
+            position_caveats.append("terminal_reprojected_to_road_attachment_due_outlier_snap")
+        else:
+            position_caveats.append("")
+    prepared["road_attachment_node"] = [json.dumps(list(node)) for node in terminal_nodes]
+    prepared["road_snap_distance_m"] = snap_distances
+    prepared["road_attachment_x"] = [point.x for point in snapped_points]
+    prepared["road_attachment_y"] = [point.y for point in snapped_points]
+    prepared["terminal_position_caveat"] = position_caveats
+    return prepared
+
+
+def build_area_topology(area_id: str, output_root: Path = TOPOLOGY_ROOT, config: BuilderConfig | None = None) -> dict[str, Any]:
+    cfg = config or BuilderConfig()
+    area_row = load_area_polygon(area_id)
+    polygon = area_row.get("area_geometry", area_row.get("geometry"))
+    transformer = load_transformer_anchor(area_id)
+    uprn, buildings, evidence = load_uprn_building_evidence(area_id)
+    roads = load_area_roads(area_id)
+    existing_backbone = extract_existing_pylovo_backbone(area_id)
+    ev_stations = load_public_ev_for_area(area_id)
+    raw_terminals = cluster_premises_to_service_terminals(
+        uprn,
+        buildings,
+        max(safe_int(area_row.get("customer_count"), 0), len(uprn), len(buildings), 1),
+        cfg,
+    )
+    raw_terminals = _ensure_service_terminal_schema(raw_terminals)
+    if raw_terminals.empty:
+        raw_terminals = _fallback_service_terminal(area_row, polygon, transformer)
+    road_graph = build_area_road_graph(polygon, roads)
+    backbone, root_node, terminal_nodes, backbone_meta = build_road_routed_backbone(
+        transformer,
+        list(raw_terminals.geometry),
+        road_graph,
+        existing_backbone=existing_backbone,
+    )
+    backbone = simplify_backbone_tree(backbone)
+    service_terminals = _prepare_service_terminals(area_id, area_row, raw_terminals, road_graph, terminal_nodes, cfg)
+    candidate_id = str(service_terminals.iloc[0]["topology_candidate_id"])
+
+    node_rows = [
+        {
+            "electrical_node_id": f"{candidate_id}:lv_transformer_bus",
+            "secondary_area_id": area_id,
+            "topology_candidate_id": candidate_id,
+            "bus_role": "lv_transformer_bus",
+            "node_type": "transformer",
+            "vn_kv": 0.4,
+            "x": float(transformer.x),
+            "y": float(transformer.y),
+            "p_base_kw": 0.0,
+            "q_base_kvar": 0.0,
+            "p_ev_capacity_kw": 0.0,
+            "customer_count_proxy": 0,
+            "uprn_count_proxy": 0,
+            "building_count_proxy": 0,
+            "source_class": "ukpn_secondary_transformer_anchor",
+            "truth_status": "ukpn_anchor_not_hidden_lv_cable_truth",
+            "geometry": transformer,
+        }
+    ]
+    road_node_to_id: dict[tuple[float, float], str] = {}
+    if root_node not in backbone:
+        backbone.add_node(root_node, geometry=_node_point(root_node))
+
+    def _append_backbone_node_row(node: tuple[float, float], node_id: str, degree: int) -> None:
+        point = _node_point(node)
+        node_rows.append(
+            {
+                "electrical_node_id": node_id,
+                "secondary_area_id": area_id,
+                "topology_candidate_id": candidate_id,
+                "bus_role": "lv_backbone_bus" if degree > 2 else "lv_branch_bus",
+                "node_type": "backbone_node" if degree > 2 or node == root_node else "branch_node",
+                "vn_kv": 0.4,
+                "x": float(point.x),
+                "y": float(point.y),
+                "p_base_kw": 0.0,
+                "q_base_kvar": 0.0,
+                "p_ev_capacity_kw": 0.0,
+                "customer_count_proxy": 0,
+                "uprn_count_proxy": 0,
+                "building_count_proxy": 0,
+                "source_class": "os_road_routed_backbone_with_pylovo_prior" if backbone_meta["pylovo_backbone_used_as_prior"] else "os_road_routed_backbone",
+                "truth_status": "representative_road_backbone_not_observed_cable_truth",
+                "geometry": point,
+            }
+        )
+
+    for idx, node in enumerate(backbone.nodes):
+        degree = int(backbone.degree[node])
+        node_id = _electrical_node_id(candidate_id, "road_node", f"{idx:04d}")
+        road_node_to_id[node] = node_id
+        backbone.nodes[node]["electrical_node_id"] = node_id
+        _append_backbone_node_row(node, node_id, degree)
+
+    root_road_node_id = road_node_to_id.get(root_node)
+    if root_road_node_id is None and road_node_to_id:
+        root_point = _node_point(root_node)
+        nearest_root_node = min(road_node_to_id, key=lambda node: _node_point(node).distance(root_point))
+        if _node_point(nearest_root_node).distance(root_point) <= 1.0:
+            root_road_node_id = road_node_to_id[nearest_root_node]
+    if root_road_node_id is None:
+        node_id = _electrical_node_id(candidate_id, "road_node", f"{len(road_node_to_id):04d}")
+        road_node_to_id[root_node] = node_id
+        backbone.add_node(root_node, geometry=_node_point(root_node), electrical_node_id=node_id)
+        root_road_node_id = node_id
+        _append_backbone_node_row(root_node, node_id, int(backbone.degree[root_node]))
+
+    edge_rows = [
+        _make_edge(
+            candidate_id,
+            area_id,
+            "transformer_link",
+            f"{candidate_id}:lv_transformer_bus",
+            root_road_node_id,
+            "transformer_link",
+            LineString([transformer, _node_point(root_node)]),
+            "ukpn_anchor_to_road_backbone",
+            "transformer anchor linked to nearest road-routed LV backbone node",
+            ["not_observed_transformer_tail"],
+        )
+    ]
+    for idx, (a, b, data) in enumerate(backbone.edges(data=True)):
+        degree_max = max(int(backbone.degree[a]), int(backbone.degree[b]))
+        edge_type = "lv_backbone_road_segment" if degree_max > 2 or a == root_node or b == root_node else "lv_branch_road_segment"
+        edge_rows.append(
+            _make_edge(
+                candidate_id,
+                area_id,
+                f"{edge_type}:{idx:04d}",
+                road_node_to_id[a],
+                road_node_to_id[b],
+                edge_type,
+                data.get("geometry") or LineString([a, b]),
+                data.get("source_class", "os_road_shortest_path"),
+                "shared road-routed shortest-path tree from transformer to terminal attachments",
+                ["pylovo_prior_available"] if backbone_meta["pylovo_backbone_used_as_prior"] else ["os_road_prior_only"],
+            )
+        )
+
+    nodes = gpd.GeoDataFrame(node_rows, geometry="geometry", crs=CRS_BNG)
+    edges = gpd.GeoDataFrame(edge_rows, geometry="geometry", crs=CRS_BNG)
+    service_nodes, service_edges, _ = attach_service_terminals_to_backbone(service_terminals, backbone)
+    nodes = pd.concat([nodes, service_nodes], ignore_index=True)
+    edges = pd.concat([edges, service_edges], ignore_index=True)
+    nodes = gpd.GeoDataFrame(nodes, geometry="geometry", crs=CRS_BNG)
+    edges = gpd.GeoDataFrame(edges, geometry="geometry", crs=CRS_BNG)
+    nodes, edges = attach_ev_stations_to_network(ev_stations, nodes, edges, polygon)
+    nodes, edges, feeder_split_report = apply_multi_feeder_root_splitting(
+        nodes,
+        edges,
+        service_terminals,
+        transformer,
+        road_graph,
+        root_node,
+        cfg,
+    )
+    edges = assign_edge_electrical_parameters(gpd.GeoDataFrame(edges, geometry="geometry", crs=CRS_BNG))
+    cable_sizing_report = pd.DataFrame()
+    if cfg.enable_downstream_cable_sizing:
+        edges, cable_sizing_report = apply_downstream_cable_sizing(nodes, edges)
+
+    evidence = evidence.copy()
+    evidence["topology_candidate_id"] = candidate_id
+    service_terminals = service_terminals.copy()
+    service_terminals["area_base_kw"] = float(service_terminals["p_base_kw"].sum())
+    calibration = _base_load_calibration(area_row, service_terminals, cfg.production_admd_kw_per_customer)
+    qa = validate_hierarchical_lv_topology(nodes, edges)
+    candidate = {
+        "topology_candidate_id": candidate_id,
+        "secondary_area_id": area_id,
+        "candidate_type": "pylovo_backbone_uprn_simbench_road_routed",
+        "candidate_rank": 1,
+        "constructor_name": "pylovo_backbone_uprn_simbench_builder",
+        "service_terminal_count": int((nodes["node_type"] == "service_terminal").sum()),
+        "load_bus_count": int(nodes["node_type"].isin(["service_terminal", "public_ev"]).sum()),
+        "edge_count": int(len(edges)),
+        "uprn_count": int(len(uprn)),
+        "building_count": int(len(buildings)),
+        "public_ev_count": int(len(ev_stations)),
+        "customer_count_proxy": int(max(safe_int(area_row.get("customer_count"), 0), len(uprn), len(buildings), 1)),
+        "area_base_kw": calibration["area_base_kw"],
+        "uncapped_area_base_kw": calibration["uncapped_area_base_kw"],
+        "onan_kva_total": calibration["onan_kva_total"],
+        "base_to_transformer_usable_ratio": calibration["base_to_transformer_usable_ratio"],
+        "uncapped_base_to_transformer_usable_ratio": calibration["uncapped_base_to_transformer_usable_ratio"],
+        "base_load_capped_to_transformer": calibration["base_load_capped_to_transformer"],
+        "production_base_invalid": calibration["production_invalid_due_base_overload"],
+        "production_admd_kw_per_customer": calibration["admd_kw_per_customer"],
+        "configured_production_admd_kw_per_customer": calibration["configured_admd_kw_per_customer"],
+        "production_base_target_transformer_utilization": calibration["production_base_target_transformer_utilization"],
+        "outgoing_feeder_count": int(feeder_split_report["outgoing_feeder_id"].nunique()) if not feeder_split_report.empty else 1,
+        "max_downstream_customers_per_feeder": int(feeder_split_report["downstream_customers"].max()) if not feeder_split_report.empty else int(_candidate_downstream_customers := service_terminals["customer_count_proxy"].sum()),
+        "max_downstream_kw_per_feeder": float(feeder_split_report["downstream_kw"].max()) if not feeder_split_report.empty else float(service_terminals["p_base_kw"].sum()),
+        "downstream_cable_sizing_applied": bool(cfg.enable_downstream_cable_sizing),
+        "pylovo_backbone_used_as_prior": backbone_meta["pylovo_backbone_used_as_prior"],
+        "existing_pylovo_backbone_edge_count": backbone_meta["existing_pylovo_backbone_edge_count"],
+        "source_class": "ukpn_anchor_os_road_uprn_building_pylovo_prior",
+        "truth_status": "representative_synthetic_not_hidden_ukpn_cable_truth",
+        **{f"qa_{key}": value for key, value in qa.items() if isinstance(value, (int, float, bool, str))},
+    }
+
+    write_topology_outputs(area_id, nodes, edges, {"evidence_points": evidence, "service_terminals": service_terminals}, output_root)
+    return {
+        "area_id": area_id,
+        "nodes": nodes,
+        "edges": edges,
+        "evidence": evidence,
+        "service_terminals": service_terminals,
+        "candidate": candidate,
+        "qa": qa,
+        "calibration": calibration,
+        "cable_sizing_report": cable_sizing_report,
+        "feeder_split_report": feeder_split_report,
+        "roads": roads,
+        "uprn": uprn,
+        "buildings": buildings,
+        "ev_stations": ev_stations,
+        "polygon": polygon,
+    }
+
+
+def write_topology_outputs(
+    area_id: str,
+    nodes: gpd.GeoDataFrame,
+    edges: gpd.GeoDataFrame,
+    evidence_layers: dict[str, gpd.GeoDataFrame],
+    output_root: Path = TOPOLOGY_ROOT,
+) -> None:
+    area_dir = output_root / "area_work" / area_slug(area_id)
+    area_dir.mkdir(parents=True, exist_ok=True)
+    nodes.to_parquet(area_dir / "electrical_nodes.parquet", index=False)
+    edges.to_parquet(area_dir / "electrical_edges.parquet", index=False)
+    for name, layer in evidence_layers.items():
+        layer.to_parquet(area_dir / f"{name}.parquet", index=False)
+
+
+def write_cable_parameter_report(output_root: Path = TOPOLOGY_ROOT) -> dict[str, Any]:
+    report = {
+        "artifact": "pylovo_backbone_uprn_simbench_cable_parameter_report",
+        "generated_at_utc": now_utc(),
+        "edge_types": CABLE_PARAMETERS,
+        "rules": [
+            "lv_backbone_road_segment and lv_branch_road_segment use LV main/feeder representative parameters.",
+            "service_lateral and public_ev_lateral use weaker lateral parameters.",
+            "long backbone/branch edges are never typed as service_lateral.",
+            "all defaults are representative parameters and not hidden UKPN cable truth.",
+        ],
+    }
+    write_json(REPORTS / "pylovo_backbone_uprn_simbench_cable_parameter_report.json", report)
+    lines = [
+        "# PyLoVo Backbone UPRN SimBench Cable Parameter Report",
+        "",
+        f"Generated: `{report['generated_at_utc']}`",
+        "",
+        "| Edge type | r ohm/km | x ohm/km | max i kA | Cable type |",
+        "| --- | ---: | ---: | ---: | --- |",
+    ]
+    for edge_type, params in CABLE_PARAMETERS.items():
+        lines.append(
+            f"| `{edge_type}` | {params['r_ohm_per_km']} | {params['x_ohm_per_km']} | {params['max_i_ka']} | `{params['cable_type_id']}` |"
+        )
+    lines += ["", "## Rules", ""]
+    lines += [f"- {item}" for item in report["rules"]]
+    (REPORTS / "pylovo_backbone_uprn_simbench_cable_parameter_report.md").write_text("\n".join(lines), encoding="utf-8")
+    return report
+
+
+def _report_prefix(snapshot_suffix: str, area_count: int = 5) -> str:
+    suffix = str(snapshot_suffix).strip() or "001"
+    base = "pylovo_backbone_uprn_simbench" if suffix == "001" else f"pylovo_backbone_uprn_simbench_{suffix}"
+    return base if int(area_count) == 5 else f"{base}_{int(area_count):03d}"
+
+
+def write_cable_sizing_report(rows: pd.DataFrame, snapshot_suffix: str = "fix1", area_count: int = 5) -> dict[str, Any]:
+    prefix = _report_prefix(snapshot_suffix, area_count)
+    rows = rows.copy()
+    csv_path = REPORTS / f"{prefix}_cable_sizing_report.csv"
+    json_path = REPORTS / f"{prefix}_cable_sizing_report.json"
+    md_path = REPORTS / f"{prefix}_cable_sizing_report.md"
+    rows.to_csv(csv_path, index=False)
+    class_counts = rows["assigned_cable_class_id"].astype(str).value_counts().to_dict() if not rows.empty else {}
+    report = {
+        "artifact": f"{prefix}_cable_sizing_report",
+        "generated_at_utc": now_utc(),
+        "catalog": REPRESENTATIVE_LV_CABLE_CATALOG,
+        "edge_count": int(len(rows)),
+        "assigned_cable_class_distribution": class_counts,
+        "rules": [
+            "downstream service-terminal/customer load is computed from the rooted electrical graph",
+            "three-phase current uses I_A = S_kVA * 1000 / (sqrt(3) * 400)",
+            "planning margin defaults to 1.25",
+            "shared branch/backbone edges are never downgraded to service cable classes",
+            "catalog values are representative LV parameters, not observed UKPN cable truth",
+        ],
+        "rows": rows.to_dict("records"),
+    }
+    write_json(json_path, report)
+    lines = [
+        "# PyLoVo Backbone UPRN SimBench Fix1 Cable Sizing Report",
+        "",
+        f"Generated: `{report['generated_at_utc']}`",
+        "",
+        f"- Edges sized: `{report['edge_count']}`",
+        f"- Cable class distribution: `{class_counts}`",
+        "",
+        "| Cable class | Count |",
+        "| --- | ---: |",
+    ]
+    for key, value in class_counts.items():
+        lines.append(f"| `{key}` | {value} |")
+    lines += ["", "## Rules", ""]
+    lines += [f"- {item}" for item in report["rules"]]
+    md_path.write_text("\n".join(lines), encoding="utf-8")
+    return report
+
+
+def write_feeder_split_report(rows: pd.DataFrame, snapshot_suffix: str = "fix1", area_count: int = 5) -> dict[str, Any]:
+    prefix = _report_prefix(snapshot_suffix, area_count)
+    csv_path = REPORTS / f"{prefix}_feeder_split_report.csv"
+    json_path = REPORTS / f"{prefix}_feeder_split_report.json"
+    md_path = REPORTS / f"{prefix}_feeder_split_report.md"
+    rows = rows.copy()
+    rows.to_csv(csv_path, index=False)
+    summary = []
+    if not rows.empty:
+        for area_id, group in rows.groupby("secondary_area_id"):
+            summary.append(
+                {
+                    "secondary_area_id": area_id,
+                    "outgoing_feeder_count": int(group["outgoing_feeder_id"].nunique()),
+                    "max_downstream_customers": int(group["downstream_customers"].max()),
+                    "max_downstream_kw": float(group["downstream_kw"].max()),
+                    "max_feeder_current_a": float(group["estimated_current_a"].max()),
+                    "hard_over_250_count": int(group["hard_over_250_customers"].sum()),
+                }
+            )
+    report = {
+        "artifact": f"{prefix}_feeder_split_report",
+        "generated_at_utc": now_utc(),
+        "summary": summary,
+        "rows": rows.to_dict("records"),
+        "caveat": "Feeder split is a representative electrical calibration using road-routed feeder source links, not observed UKPN feeder truth.",
+    }
+    write_json(json_path, report)
+    lines = [
+        "# PyLoVo Backbone UPRN SimBench Fix1 Feeder Split Report",
+        "",
+        f"Generated: `{report['generated_at_utc']}`",
+        "",
+        "| Area | Feeders | Max customers/feed | Max kW/feed | Max current A | Hard >250 |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for item in summary:
+        lines.append(
+            f"| `{item['secondary_area_id']}` | {item['outgoing_feeder_count']} | "
+            f"{item['max_downstream_customers']} | {item['max_downstream_kw']:.2f} | "
+            f"{item['max_feeder_current_a']:.1f} | {item['hard_over_250_count']} |"
+        )
+    lines += ["", report["caveat"]]
+    md_path.write_text("\n".join(lines), encoding="utf-8")
+    return report
+
+
+def build_many_topologies(
+    area_ids: list[str],
+    output_root: Path = TOPOLOGY_ROOT,
+    config: BuilderConfig | None = None,
+    scenario_root: Path | None = None,
+) -> dict[str, Any]:
+    output_root.mkdir(parents=True, exist_ok=True)
+    cfg = config or BuilderConfig()
+    scenario_root = scenario_root or scenario_root_for_suffix(cfg.snapshot_suffix, cfg.area_count)
+    all_nodes: list[gpd.GeoDataFrame] = []
+    all_edges: list[gpd.GeoDataFrame] = []
+    all_evidence: list[gpd.GeoDataFrame] = []
+    all_terminals: list[gpd.GeoDataFrame] = []
+    candidates: list[dict[str, Any]] = []
+    qa_rows: list[dict[str, Any]] = []
+    calibration_rows: list[dict[str, Any]] = []
+    cable_sizing_rows: list[pd.DataFrame] = []
+    feeder_split_rows: list[pd.DataFrame] = []
+    area_payloads = []
+    build_start = time.perf_counter()
+    _progress_log(f"topology build starting for {len(area_ids)} areas -> {output_root}")
+    for area_index, area_id in enumerate(area_ids, start=1):
+        area_start = time.perf_counter()
+        _progress_log(f"topology area {area_index}/{len(area_ids)} start: {area_id}")
+        payload = build_area_topology(area_id, output_root=output_root, config=cfg)
+        area_payloads.append(payload)
+        all_nodes.append(payload["nodes"])
+        all_edges.append(payload["edges"])
+        all_evidence.append(payload["evidence"])
+        all_terminals.append(payload["service_terminals"])
+        candidates.append(payload["candidate"])
+        qa_rows.append({"secondary_area_id": area_id, **payload["qa"]})
+        calibration_rows.append(payload["calibration"])
+        if not payload["cable_sizing_report"].empty:
+            cable_sizing_rows.append(payload["cable_sizing_report"])
+        if not payload["feeder_split_report"].empty:
+            feeder_split_rows.append(payload["feeder_split_report"])
+        _progress_log(
+            "topology area "
+            f"{area_index}/{len(area_ids)} done in {_format_duration(time.perf_counter() - area_start)}; "
+            f"nodes={len(payload['nodes'])}, edges={len(payload['edges'])}, terminals={len(payload['service_terminals'])}; "
+            f"{_eta_text(build_start, area_index, len(area_ids))}"
+        )
+
+    _progress_log("writing combined topology parquet outputs")
+    nodes = gpd.GeoDataFrame(pd.concat(all_nodes, ignore_index=True), geometry="geometry", crs=CRS_BNG)
+    edges = gpd.GeoDataFrame(pd.concat(all_edges, ignore_index=True), geometry="geometry", crs=CRS_BNG)
+    evidence = gpd.GeoDataFrame(pd.concat(all_evidence, ignore_index=True), geometry="geometry", crs=CRS_BNG)
+    terminals = gpd.GeoDataFrame(pd.concat(all_terminals, ignore_index=True), geometry="geometry", crs=CRS_BNG)
+    candidates_df = pd.DataFrame(candidates)
+    qa_df = pd.DataFrame(qa_rows)
+    calibration_df = pd.DataFrame(calibration_rows)
+
+    nodes.to_parquet(output_root / "electrical_nodes.parquet", index=False)
+    edges.to_parquet(output_root / "electrical_edges.parquet", index=False)
+    evidence.to_parquet(output_root / "evidence_points.parquet", index=False)
+    terminals.to_parquet(output_root / "service_terminals.parquet", index=False)
+    candidates_df.to_parquet(output_root / "topology_candidates.parquet", index=False)
+    qa_df.to_parquet(output_root / "topology_qa.parquet", index=False)
+    scenario_root.mkdir(parents=True, exist_ok=True)
+    calibration_df.to_parquet(scenario_root / "base_load_calibration.parquet", index=False)
+    write_cable_parameter_report(output_root)
+    cable_report = None
+    feeder_report = None
+    if cable_sizing_rows:
+        cable_df = pd.concat(cable_sizing_rows, ignore_index=True)
+        cable_df.to_parquet(output_root / "cable_sizing.parquet", index=False)
+        cable_report = write_cable_sizing_report(cable_df, cfg.snapshot_suffix, cfg.area_count)
+    if feeder_split_rows:
+        feeder_df = pd.concat(feeder_split_rows, ignore_index=True)
+        feeder_df.to_parquet(output_root / "feeder_split.parquet", index=False)
+        feeder_report = write_feeder_split_report(feeder_df, cfg.snapshot_suffix, cfg.area_count)
+    _progress_log(f"topology build complete in {_format_duration(time.perf_counter() - build_start)}")
+    return {
+        "nodes": nodes,
+        "edges": edges,
+        "evidence": evidence,
+        "service_terminals": terminals,
+        "candidates": candidates_df,
+        "qa": qa_df,
+        "calibration": calibration_df,
+        "cable_sizing_report": cable_report,
+        "feeder_split_report": feeder_report,
+        "area_payloads": area_payloads,
+    }
