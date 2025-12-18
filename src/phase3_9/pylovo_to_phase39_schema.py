@@ -1022,3 +1022,511 @@ def downstream_load_by_node(
         q_kvar = sum(load_by_node.get(item, {}).get("q_kvar", 0.0) for item in component)
         out[node_id] = {"p_kw": p_kw, "q_kvar": q_kvar}
     return out
+
+
+def required_current_ka(p_kw: Any, q_kvar: Any) -> float:
+    p_value = _float(p_kw) or 0.0
+    q_value = _float(q_kvar) or 0.0
+    s_kva = math.hypot(p_value, q_value)
+    if s_kva <= 0:
+        return 0.0
+    return s_kva / (math.sqrt(3.0) * LV_NOMINAL_KV * 1000.0)
+
+
+def select_connector_cable(
+    required_ka: Any,
+    *,
+    default_std_type: str,
+    allow_parallel: bool,
+    force_busbar: bool,
+) -> dict[str, Any]:
+    required = _float(required_ka) or 0.0
+    if force_busbar:
+        cable = BUSBAR_EQUIVALENT.copy()
+        return {
+            "cable": cable,
+            "parallel_count": 1,
+            "ampacity_margin": ampacity_margin(cable["max_i_ka"], required),
+        }
+    default = cable_for_std_type(default_std_type or "NYY_4_70")
+    if required <= 0:
+        return {
+            "cable": default.copy(),
+            "parallel_count": 1,
+            "ampacity_margin": 0.0,
+        }
+
+    for cable in sorted(PYLOVO_CABLES.values(), key=lambda item: item["max_i_ka"]):
+        if cable["max_i_ka"] >= required * CONNECTOR_CURRENT_MARGIN:
+            return {
+                "cable": cable.copy(),
+                "parallel_count": 1,
+                "ampacity_margin": ampacity_margin(cable["max_i_ka"], required),
+            }
+
+    if allow_parallel:
+        base = PYLOVO_CABLES[LV_MAIN_BASE_CABLE_ID]
+        parallel = max(2, int(math.ceil(required * CONNECTOR_CURRENT_MARGIN / base["max_i_ka"])))
+        cable = {
+            "cable_type_id": f"{base['cable_type_id']}_parallel_{parallel}x",
+            "r_ohm_per_km": base["r_ohm_per_km"] / parallel,
+            "x_ohm_per_km": base["x_ohm_per_km"] / parallel,
+            "max_i_ka": base["max_i_ka"] * parallel,
+        }
+        return {
+            "cable": cable,
+            "parallel_count": parallel,
+            "ampacity_margin": ampacity_margin(cable["max_i_ka"], required),
+        }
+
+    largest = max(PYLOVO_CABLES.values(), key=lambda item: item["max_i_ka"])
+    return {
+        "cable": largest.copy(),
+        "parallel_count": 1,
+        "ampacity_margin": ampacity_margin(largest["max_i_ka"], required),
+    }
+
+
+def ampacity_margin(max_i_ka: Any, required_ka: Any) -> float | None:
+    required = _float(required_ka) or 0.0
+    max_i = _float(max_i_ka) or 0.0
+    if required <= 0:
+        return 0.0
+    return (max_i - required) / required
+
+
+def transformer_connector_model(length_m: float, target: dict[str, Any], *, force_busbar: bool) -> str:
+    if force_busbar or length_m <= 5.0:
+        return "busbar_equivalent"
+    if str(target.get("bus_role")) == "load_bus":
+        return "review_required"
+    return "lv_main_cable"
+
+
+def voltage_drop_estimate_pu(
+    *,
+    required_current_ka: Any,
+    p_kw: Any,
+    q_kvar: Any,
+    length_km: float,
+    cable: dict[str, Any],
+) -> float | None:
+    current = _float(required_current_ka) or 0.0
+    if current <= 0 or length_km <= 0:
+        return 0.0
+    p_value = _float(p_kw) or 0.0
+    q_value = _float(q_kvar) or 0.0
+    apparent = math.hypot(p_value, q_value)
+    if apparent <= 0:
+        return 0.0
+    cos_phi = p_value / apparent
+    sin_phi = q_value / apparent
+    impedance = (float(cable["r_ohm_per_km"]) * cos_phi + float(cable["x_ohm_per_km"]) * sin_phi) * length_km
+    return math.sqrt(3.0) * current * impedance / LV_NOMINAL_KV
+
+
+def load_demand_evidence(area_id: str, services: pd.DataFrame, transformer_point: Point) -> list[dict[str, Any]]:
+    pilot_routing = PILOT_AREA_WORK / f"phase3_9_secondary_area_{area_id}" / "routing"
+    source_routing = SOURCE_AREA_WORK / f"phase3_9_secondary_area_{area_id}" / "routing"
+    routing = pilot_routing if pilot_routing.exists() else source_routing
+    clusters = read_parquet_or_empty(routing / "feeder_clusters.parquet")
+    snaps = read_parquet_or_empty(routing / "road_snap_points.parquet")
+    service_by_demand = {
+        str(row["linked_demand_point_id"]): row
+        for row in services.to_dict(orient="records")
+        if none_if_nan(row.get("linked_demand_point_id"))
+    }
+    snap_by_demand = {
+        str(row["demand_point_id"]): row
+        for row in snaps.to_dict(orient="records")
+        if none_if_nan(row.get("demand_point_id"))
+    }
+    rows: list[dict[str, Any]] = []
+    for cluster in clusters.to_dict(orient="records"):
+        demand_id = str(cluster["demand_point_id"])
+        service = service_by_demand.get(demand_id, {})
+        snap = snap_by_demand.get(demand_id, {})
+        demand_point = demand_point_from_service_or_snap(service, snap)
+        service_length_m = _float(service.get("geometry_length_m"))
+        missing_service_connector = demand_id not in service_by_demand
+        long_service_connector = bool(service_length_m is not None and service_length_m > MAX_PRODUCTION_SERVICE_CONNECTOR_M)
+        review_required = (
+            bool(cluster.get("review_required"))
+            or bool(snap.get("review_required"))
+            or missing_service_connector
+            or long_service_connector
+        )
+        rows.append(
+            {
+                "source_asset_id": demand_id,
+                "demand_point_id": demand_id,
+                "secondary_area_id": secondary_area_id(area_id),
+                "area_id": area_id,
+                "demand_type": str(cluster.get("demand_type") or ""),
+                "assignment_method": str(cluster.get("cluster_method") or snap.get("snap_method") or "phase39_area_work_reconstruction"),
+                "assigned_area_source": str(cluster.get("assignment_source") or "phase3_9_area_work_feeder_clusters"),
+                "distance_to_area_boundary_m": math.nan,
+                "distance_to_transformer_m": float(transformer_point.distance(demand_point)) if demand_point else math.nan,
+                "nearest_road_snap_distance_m": _float(snap.get("snap_distance_m")),
+                "nearest_pylovo_branch_distance_m": service_length_m,
+                "is_boundary_near": "boundary" in str(cluster.get("review_reason") or "").lower(),
+                "is_outside_area": "outside_secondary_area" in str(cluster.get("review_reason") or "").lower(),
+                "public_ev_capacity_kw": math.nan,
+                "p_base_kw": _float(cluster.get("estimated_p_kw")) or 0.0,
+                "q_base_kvar": _float(cluster.get("estimated_q_kvar")) or 0.0,
+                "feeder_index": _int(cluster.get("feeder_index")),
+                "review_required": review_required,
+                "review_reason": ";".join(
+                    part
+                    for part in [
+                        str(cluster.get("review_reason") or ""),
+                        str(snap.get("review_reason") or ""),
+                        "missing_pylovo_service_connector" if missing_service_connector else "",
+                        "long_service_connector_review" if long_service_connector else "",
+                        "public_ev_capacity_missing_from_area_work_reconstruction"
+                        if str(cluster.get("demand_type") or "") == "public_ev"
+                        else "",
+                    ]
+                    if part
+                ),
+                "source_class": str(cluster.get("source_class") or "phase3_9_area_work_feeder_cluster"),
+                "truth_status": str(cluster.get("truth_status") or ELECTRICAL_TRUTH_STATUS),
+                "geometry": demand_point.wkb if demand_point else None,
+                "x": float(demand_point.x) if demand_point else math.nan,
+                "y": float(demand_point.y) if demand_point else math.nan,
+            }
+        )
+
+    if rows:
+        return rows
+
+    for demand_id, service in service_by_demand.items():
+        point = demand_point_from_service_or_snap(service, {})
+        rows.append(
+            {
+                "source_asset_id": demand_id,
+                "demand_point_id": demand_id,
+                "secondary_area_id": secondary_area_id(area_id),
+                "area_id": area_id,
+                "demand_type": "unknown",
+                "assignment_method": "pylovo_service_connector_without_feeder_cluster",
+                "assigned_area_source": "pylovo_service_connectors",
+                "distance_to_area_boundary_m": math.nan,
+                "distance_to_transformer_m": float(transformer_point.distance(point)) if point else math.nan,
+                "nearest_road_snap_distance_m": math.nan,
+                "nearest_pylovo_branch_distance_m": _float(service.get("geometry_length_m")),
+                "is_boundary_near": False,
+                "is_outside_area": False,
+                "public_ev_capacity_kw": math.nan,
+                "p_base_kw": 0.0,
+                "q_base_kvar": 0.0,
+                "feeder_index": -1,
+                "review_required": True,
+                "review_reason": "missing_feeder_cluster_load_evidence",
+                "source_class": "pylovo_service_connector",
+                "truth_status": ELECTRICAL_TRUTH_STATUS,
+                "geometry": point.wkb if point else None,
+                "x": float(point.x) if point else math.nan,
+                "y": float(point.y) if point else math.nan,
+            }
+        )
+    return rows
+
+
+def demand_point_from_service_or_snap(service: dict[str, Any], snap: dict[str, Any]) -> Point | None:
+    geom = line_from_wkb(service.get("geometry"))
+    if geom and not geom.is_empty:
+        coords = list(geom.coords)
+        if coords:
+            return Point(coords[-1])
+    point = point_from_wkb(snap.get("geometry"))
+    return point
+
+
+def pilot_area_dirs() -> list[Path]:
+    if not PILOT_AREA_WORK.exists():
+        return []
+    return sorted(path for path in PILOT_AREA_WORK.iterdir() if path.is_dir() and path.name.startswith("phase3_9_secondary_area_"))
+
+
+def area_id_from_dir(area_dir: Path) -> str:
+    return area_dir.name.replace("phase3_9_secondary_area_", "")
+
+
+def secondary_area_id(area_id: str) -> str:
+    return f"phase3_9_secondary_area:{area_id}"
+
+
+def topology_candidate_id(area_id: str) -> str:
+    return f"phase3_9_topology:{secondary_area_id(area_id)}:{CANDIDATE_TYPE}"
+
+
+def read_parquet_or_empty(path: Path) -> pd.DataFrame:
+    if not path.exists():
+        return pd.DataFrame()
+    return pd.read_parquet(path)
+
+
+def load_json(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json(path: Path, value: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(json_safe(value), indent=2), encoding="utf-8")
+
+
+def json_safe(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(key): json_safe(val) for key, val in value.items()}
+    if isinstance(value, list):
+        return [json_safe(item) for item in value]
+    if isinstance(value, tuple):
+        return [json_safe(item) for item in value]
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, bytes):
+        return f"<{len(value)} bytes>"
+    if isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
+        return None
+    if pd.isna(value) if not isinstance(value, (list, tuple, dict, bytes, str)) else False:
+        return None
+    if hasattr(value, "item"):
+        try:
+            return json_safe(value.item())
+        except Exception:
+            return str(value)
+    return value
+
+
+def nested_get(value: dict[str, Any], keys: list[str], default: Any = None) -> Any:
+    current: Any = value
+    for key in keys:
+        if not isinstance(current, dict) or key not in current:
+            return default
+        current = current[key]
+    return current
+
+
+def first_value(df: pd.DataFrame, column: str, default: Any = None) -> Any:
+    if df.empty or column not in df.columns:
+        return default
+    value = df.iloc[0][column]
+    return none_if_nan(value)
+
+
+def none_if_nan(value: Any) -> Any:
+    if value is None:
+        return None
+    try:
+        if pd.isna(value):
+            return None
+    except Exception:
+        return value
+    return value
+
+
+def _float(value: Any) -> float | None:
+    value = none_if_nan(value)
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except Exception:
+        return None
+
+
+def _int(value: Any) -> int:
+    value = none_if_nan(value)
+    if value is None:
+        return 0
+    try:
+        return int(value)
+    except Exception:
+        return 0
+
+
+def point_from_xy(x: Any, y: Any) -> Point:
+    return Point(float(x), float(y))
+
+
+def point_from_wkb(value: Any) -> Point | None:
+    if value is None:
+        return None
+    try:
+        geom = wkb.loads(value)
+    except Exception:
+        return None
+    if isinstance(geom, Point) and not geom.is_empty:
+        return geom
+    return None
+
+
+def line_from_wkb(value: Any) -> LineString | None:
+    if value is None:
+        return None
+    try:
+        geom = wkb.loads(value)
+    except Exception:
+        return None
+    if isinstance(geom, LineString) and not geom.is_empty:
+        return geom
+    return None
+
+
+def point_from_line_endpoint(line: LineString | None, coord_index: int) -> Point:
+    if line is None or line.is_empty:
+        return Point(0.0, 0.0)
+    coords = list(line.coords)
+    return Point(coords[coord_index])
+
+
+def geometry_length_m(line: LineString | None) -> float:
+    if line is None or line.is_empty:
+        return 0.0
+    return float(line.length)
+
+
+def geometry_length_km(line: LineString | None, fallback: Any) -> float:
+    length_m = geometry_length_m(line)
+    if length_m > 0:
+        return length_m / 1000.0
+    fallback_value = _float(fallback)
+    return fallback_value if fallback_value and fallback_value > 0 else 0.001
+
+
+def transformer_anchor_row(nodes: pd.DataFrame, transformer_links: pd.DataFrame) -> dict[str, Any]:
+    anchors = nodes[nodes["node_role"].astype(str).eq("transformer_anchor_snapped_road_node")]
+    if not anchors.empty:
+        return anchors.iloc[0].to_dict()
+    if not transformer_links.empty:
+        from_id = int(transformer_links.iloc[0]["from_node_id"])
+        matched = nodes[nodes["pylovo_node_id"].astype(int).eq(from_id)]
+        if not matched.empty:
+            return matched.iloc[0].to_dict()
+    if not nodes.empty:
+        return nodes.iloc[0].to_dict()
+    raise ValueError("Cannot infer PyLoVo transformer anchor from empty node table")
+
+
+def cable_for_std_type(std_type: str) -> dict[str, Any]:
+    if std_type in PYLOVO_CABLES:
+        return PYLOVO_CABLES[std_type]
+    fallback = PYLOVO_CABLES["NYY_4_70"].copy()
+    fallback["cable_type_id"] = f"pylovo_adapter_unknown_{std_type or 'missing'}"
+    return fallback
+
+
+def geometry_source_for_edge(edge_group: str, geom: LineString | None, directness: float | None) -> str:
+    if edge_group == "service":
+        return "straight_service_pcc_approximation"
+    if edge_group == "transformer_to_feeder":
+        if is_straight_line(geom, directness):
+            return "synthetic_transformer_to_feeder_connector"
+        return "pylovo_backed_road_graph_polyline"
+    return "pylovo_backed_road_graph_polyline"
+
+
+def review_reasons_for_edge(edge_group: str, geom: LineString | None, directness: float | None, row: dict[str, Any]) -> list[str]:
+    reasons: list[str] = []
+    length_m = geometry_length_m(geom)
+    if edge_group == "service":
+        reasons.append("straight_service_pcc_approximation")
+        if length_m > 100:
+            reasons.append("long_service_connector_review")
+    if edge_group == "transformer_to_feeder" and is_straight_line(geom, directness):
+        reasons.append("synthetic_transformer_to_feeder_connector")
+    if edge_group == "feeder" and is_straight_line(geom, directness) and length_m > 250:
+        reasons.append("long_straight_pylovo_road_segment_review_not_hidden_cable_truth")
+    reported_km = _float(row.get("length_km"))
+    if reported_km and length_m > 0:
+        diff_ratio = abs((length_m / 1000.0) - reported_km) / max(reported_km, length_m / 1000.0)
+        if diff_ratio > 0.20:
+            reasons.append("pylovo_reported_length_differs_from_geometry_length")
+    return reasons
+
+
+def is_straight_line(geom: LineString | None, directness: float | None) -> bool:
+    if geom is None or geom.is_empty:
+        return False
+    return len(geom.coords) <= 2 and directness is not None and directness >= 0.98
+
+
+def infer_geometry_source(*tables: pd.DataFrame) -> str:
+    values = []
+    for table in tables:
+        if "route_truth_status" in table.columns:
+            values.extend(table["route_truth_status"].dropna().astype(str).unique().tolist())
+    if not values:
+        return "unknown_missing_route_truth_status"
+    if any("pylovo_backed_road_graph_route" in value for value in values):
+        return "pylovo_backed_road_graph_route_and_straight_service_connectors"
+    return ",".join(sorted(set(values)))
+
+
+def infer_coordinate_system(nodes: pd.DataFrame) -> str:
+    if {"x", "y", "lon", "lat"}.issubset(nodes.columns):
+        return "EPSG:27700 British National Grid x/y with EPSG:4326 lon/lat sidecar"
+    if {"x", "y"}.issubset(nodes.columns):
+        return "EPSG:27700 British National Grid inferred"
+    return "unknown"
+
+
+def required_pylovo_columns_present(*tables: pd.DataFrame) -> bool:
+    required_by_kind = (
+        {"pylovo_node_id", "node_role", "x", "y", "geometry"},
+        {"pylovo_edge_id", "from_node_id", "to_node_id", "edge_category", "length_km", "geometry"},
+        {"pylovo_edge_id", "from_node_id", "to_node_id", "edge_category", "length_km", "geometry", "linked_demand_point_id"},
+        {"pylovo_edge_id", "from_node_id", "to_node_id", "edge_category", "length_km", "geometry"},
+    )
+    return all(required.issubset(set(table.columns)) for required, table in zip(required_by_kind, tables))
+
+
+def render_schema_completeness_md(report: dict[str, Any]) -> str:
+    aggregate = report["aggregate"]
+    lines = [
+        "# PyLoVo-Backed Schema Completeness Report",
+        "",
+        "Scope: bounded 20-area PyLoVo-backed Phase 3.9 pilot only.",
+        "",
+        "## Summary",
+        "",
+        f"- Area count: {aggregate['area_count']}",
+        f"- Convertible areas: {aggregate['convertible_area_count']}",
+        f"- Areas with missing files: {aggregate['missing_file_area_count']}",
+        f"- Areas with malformed files: {aggregate['malformed_file_area_count']}",
+        f"- Demand terminals connected/total: {aggregate['total_demand_terminals_connected']}/{aggregate['total_demand_terminals']}",
+        f"- Service connectors: {aggregate['total_service_connectors']}",
+        f"- Feeder/backbone edges: {aggregate['total_feeder_backbone_edges']}",
+        f"- Transformer-to-feeder links: {aggregate['total_transformer_links']}",
+        "",
+        "## Area Status",
+        "",
+        "| Area | Status | Missing | Malformed | Connected | Service | Feeder | Transformer links | Convert |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for row in report["areas"]:
+        lines.append(
+            "| {area} | {status} | {missing} | {malformed} | {connected}/{total} | {service} | {feeder} | {transformer} | {convert} |".format(
+                area=row["area_id"],
+                status=row["status"],
+                missing=len(row["missing_files"]),
+                malformed=len(row["malformed_files"]),
+                connected=row["demand_terminals_connected"],
+                total=row["demand_terminals_total"],
+                service=row["service_connectors_count"],
+                feeder=row["feeder_backbone_count"],
+                transformer=row["transformer_link_count"],
+                convert=row["can_convert_to_phase39_electrical_schema"],
+            )
+        )
+    lines.extend(
+        [
+            "",
+            "All converted geometry remains labelled as synthetic representative PyLoVo-backed road-prior topology, not observed hidden UKPN LV cable truth.",
+            "",
+        ]
+    )
+    return "\n".join(lines)
