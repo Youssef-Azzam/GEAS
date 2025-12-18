@@ -504,3 +504,521 @@ def edge_rows_from_pylovo_table(
             }
         )
     return rows
+
+
+def fallback_transformer_to_feeder_edges(
+    *,
+    area_id: str,
+    area_sid: str,
+    candidate_id: str,
+    lv_node_id: str,
+    converted_nodes: list[dict[str, Any]],
+    lv_edges: list[dict[str, Any]],
+    downstream_by_node: dict[str, dict[str, float]],
+) -> list[dict[str, Any]]:
+    """Add missing LV transformer-to-feeder connectors when PyLoVo omits them."""
+
+    node_by_id = {str(row["electrical_node_id"]): row for row in converted_nodes}
+    lv_node = node_by_id.get(lv_node_id)
+    if lv_node is None:
+        return []
+
+    targets = fallback_transformer_connector_targets(lv_node, converted_nodes, lv_edges)
+    if not targets:
+        return []
+
+    from_point = point_from_xy(lv_node["x"], lv_node["y"])
+    rows: list[dict[str, Any]] = []
+    for ordinal, target in enumerate(targets):
+        target_id = str(target["electrical_node_id"])
+        to_point = point_from_xy(target["x"], target["y"])
+        geom = LineString([from_point, to_point])
+        length_m = max(geometry_length_m(geom), 1.0)
+        downstream = downstream_by_node.get(target_id, {"p_kw": 0.0, "q_kvar": 0.0})
+        required_current = required_current_ka(downstream["p_kw"], downstream["q_kvar"])
+        connector_model = transformer_connector_model(length_m, target, force_busbar=False)
+        selected = select_connector_cable(
+            required_current,
+            default_std_type=LV_MAIN_BASE_CABLE_ID,
+            allow_parallel=True,
+            force_busbar=connector_model == "busbar_equivalent",
+        )
+        cable = selected["cable"]
+        electrical_edge_id = (
+            f"{candidate_id}:edge:transformer_to_feeder:fallback"
+            if len(targets) == 1
+            else f"{candidate_id}:edge:transformer_to_feeder:fallback:{ordinal:04d}"
+        )
+        review_reasons = ["fallback_missing_pylovo_transformer_to_feeder_connector"]
+        if str(target.get("bus_role")) == "load_bus":
+            review_reasons.append("fallback_connector_targets_load_bus_review")
+        if length_m > 100.0:
+            review_reasons.append("long_transformer_to_feeder_connector_review")
+        if connector_model == "review_required":
+            review_reasons.append("fallback_connector_route_requires_manual_review")
+
+        rows.append(
+            {
+                "electrical_edge_id": electrical_edge_id,
+                "topology_candidate_id": candidate_id,
+                "secondary_area_id": area_sid,
+                "from_node_id": lv_node_id,
+                "to_node_id": target_id,
+                "element_type": "line",
+                "vn_kv": LV_NOMINAL_KV,
+                "from_vn_kv": LV_NOMINAL_KV,
+                "to_vn_kv": LV_NOMINAL_KV,
+                "length_km": 0.001 if connector_model == "busbar_equivalent" else length_m / 1000.0,
+                "geometry": geom.wkb,
+                "r_ohm_per_km": cable["r_ohm_per_km"],
+                "x_ohm_per_km": cable["x_ohm_per_km"],
+                "max_i_ka": cable["max_i_ka"],
+                "cable_type_id": cable["cable_type_id"],
+                "selected_cable_type_id": cable["cable_type_id"],
+                "parallel_count": selected["parallel_count"],
+                "connector_model": connector_model,
+                "downstream_p_kw": downstream["p_kw"],
+                "downstream_q_kvar": downstream["q_kvar"],
+                "required_current_ka": required_current,
+                "ampacity_margin": selected["ampacity_margin"],
+                "connected_load_kw": math.nan,
+                "connected_ev_kw": math.nan,
+                "service_connector_length_m": math.nan,
+                "service_connector_class": None,
+                "voltage_drop_estimate_pu": voltage_drop_estimate_pu(
+                    required_current_ka=required_current,
+                    p_kw=downstream["p_kw"],
+                    q_kvar=downstream["q_kvar"],
+                    length_km=length_m / 1000.0,
+                    cable=cable,
+                ),
+                "transformer_type_id": None,
+                "transformer_parallel_count": math.nan,
+                "transformer_rating_source": None,
+                "installation_type": "substation_busbar" if connector_model == "busbar_equivalent" else "underground_pylovo_adapter_assumption",
+                "source_class": "pylovo_backed_transformer_to_feeder_lv_connector",
+                "route_truth_status": ROUTE_TRUTH_STATUS,
+                "electrical_truth_status": ELECTRICAL_TRUTH_STATUS,
+                "geometry_source": "fallback_nearest_reachable_transformer_to_feeder_connector",
+                "candidate_type": CANDIDATE_TYPE,
+                "review_required": True,
+                "review_reason": ";".join(review_reasons),
+                "pylovo_source_id": area_id,
+                "pylovo_source_category": "transformer_to_feeder",
+                "pylovo_std_type": cable["cable_type_id"],
+                "pylovo_reported_length_km": length_m / 1000.0,
+                "geometry_length_m": length_m,
+                "edge_directness": 1.0,
+                "linked_demand_point_id": None,
+                "generation_stage": f"{SNAPSHOT_LABEL}_conversion",
+                "full_scope_truth_status": ELECTRICAL_TRUTH_STATUS,
+                "snapshot": SNAPSHOT_LABEL,
+            }
+        )
+    return rows
+
+
+def nearest_transformer_connector_target(
+    lv_node: dict[str, Any],
+    converted_nodes: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    preferred_roles = ("lv_feeder_bus", "load_bus")
+    candidates = [
+        row
+        for row in converted_nodes
+        if str(row.get("electrical_node_id")) != str(lv_node.get("electrical_node_id"))
+        and str(row.get("bus_role")) in preferred_roles
+        and _float(row.get("x")) is not None
+        and _float(row.get("y")) is not None
+    ]
+    if not candidates:
+        return None
+
+    lv_point = point_from_xy(lv_node["x"], lv_node["y"])
+
+    def rank(row: dict[str, Any]) -> tuple[int, float, str]:
+        role_penalty = 0 if str(row.get("bus_role")) == "lv_feeder_bus" else 1
+        point = point_from_xy(row["x"], row["y"])
+        return role_penalty, float(lv_point.distance(point)), str(row["electrical_node_id"])
+
+    return min(candidates, key=rank)
+
+
+def fallback_transformer_connector_targets(
+    lv_node: dict[str, Any],
+    converted_nodes: list[dict[str, Any]],
+    lv_edges: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Return one target per disconnected LV feeder/service island."""
+
+    node_by_id = {str(row["electrical_node_id"]): row for row in converted_nodes}
+    adjacency: dict[str, set[str]] = {}
+    for edge in lv_edges:
+        from_id = str(edge.get("from_node_id") or "")
+        to_id = str(edge.get("to_node_id") or "")
+        if not from_id or not to_id:
+            continue
+        adjacency.setdefault(from_id, set()).add(to_id)
+        adjacency.setdefault(to_id, set()).add(from_id)
+
+    candidates = [
+        row
+        for row in converted_nodes
+        if str(row.get("electrical_node_id")) != str(lv_node.get("electrical_node_id"))
+        and str(row.get("bus_role")) in {"lv_feeder_bus", "load_bus"}
+        and _float(row.get("x")) is not None
+        and _float(row.get("y")) is not None
+    ]
+    if not candidates:
+        return []
+
+    seen: set[str] = set()
+    targets: list[dict[str, Any]] = []
+    for candidate in candidates:
+        node_id = str(candidate["electrical_node_id"])
+        if node_id in seen:
+            continue
+        component = connected_node_component(adjacency, node_id)
+        seen.update(component)
+        component_nodes = [node_by_id[item] for item in component if item in node_by_id]
+        if not component_nodes:
+            component_nodes = [candidate]
+        targets.append(nearest_transformer_connector_target(lv_node, component_nodes) or candidate)
+
+    return sorted(
+        targets,
+        key=lambda row: float(point_from_xy(lv_node["x"], lv_node["y"]).distance(point_from_xy(row["x"], row["y"]))),
+    )
+
+
+def connected_node_component(adjacency: dict[str, set[str]], start: str) -> set[str]:
+    if start not in adjacency:
+        return {start}
+    seen = {start}
+    stack = [start]
+    while stack:
+        current = stack.pop()
+        for neighbour in adjacency.get(current, set()):
+            if neighbour in seen:
+                continue
+            seen.add(neighbour)
+            stack.append(neighbour)
+    return seen
+
+
+def transformer_edge_row(area_id: str, area_sid: str, candidate_id: str, mv_node_id: str, lv_node_id: str) -> dict[str, Any]:
+    return {
+        "electrical_edge_id": f"{candidate_id}:edge:transformer",
+        "topology_candidate_id": candidate_id,
+        "secondary_area_id": area_sid,
+        "from_node_id": mv_node_id,
+        "to_node_id": lv_node_id,
+        "element_type": "transformer",
+        "vn_kv": math.nan,
+        "from_vn_kv": 11.0,
+        "to_vn_kv": 0.4,
+        "length_km": 0.0,
+        "geometry": LineString().wkb,
+        "r_ohm_per_km": math.nan,
+        "x_ohm_per_km": math.nan,
+        "max_i_ka": math.nan,
+        "cable_type_id": None,
+        "transformer_type_id": TRANSFORMER_TYPE_ID,
+        "transformer_parallel_count": 1,
+        "transformer_rating_source": "pylovo_adapter_single_630kva_assumption",
+        "installation_type": "substation_transformer",
+        "source_class": "ukpn_anchor_with_pylovo_adapter_catalogue_transformer_candidate",
+        "route_truth_status": "not_routed_transformer_transition",
+        "electrical_truth_status": "synthetic_transformer_metadata_at_phase39_secondary_anchor_not_hidden_ukpn_truth",
+        "geometry_source": "phase39_secondary_anchor_transformer_transition",
+        "candidate_type": CANDIDATE_TYPE,
+        "review_required": True,
+        "review_reason": "transformer_rating_from_pylovo_adapter_default_630kva_requires_asset_review",
+        "pylovo_source_id": area_id,
+        "pylovo_source_category": "transformer",
+        "pylovo_std_type": None,
+        "pylovo_reported_length_km": 0.0,
+        "geometry_length_m": 0.0,
+        "edge_directness": None,
+        "linked_demand_point_id": None,
+        "generation_stage": f"{SNAPSHOT_LABEL}_conversion",
+        "full_scope_truth_status": ELECTRICAL_TRUTH_STATUS,
+        "snapshot": SNAPSHOT_LABEL,
+    }
+
+
+def electrical_node_row(
+    *,
+    node_id: str,
+    area_sid: str,
+    candidate_id: str,
+    bus_role: str,
+    vn_kv: float,
+    point: Point,
+    source_class: str,
+    truth_status: str,
+    linked_asset_id: str | None,
+    linked_demand_point_id: str | None,
+    geometry_source: str,
+    pylovo_source_id: str | None,
+) -> dict[str, Any]:
+    return {
+        "electrical_node_id": node_id,
+        "secondary_area_id": area_sid,
+        "topology_candidate_id": candidate_id,
+        "bus_role": bus_role,
+        "vn_kv": vn_kv,
+        "x": float(point.x),
+        "y": float(point.y),
+        "geometry": point.wkb,
+        "source_class": source_class,
+        "truth_status": truth_status,
+        "linked_asset_id": linked_asset_id,
+        "linked_demand_point_id": linked_demand_point_id,
+        "geometry_source": geometry_source,
+        "pylovo_source_id": pylovo_source_id,
+        "generation_stage": f"{SNAPSHOT_LABEL}_conversion",
+        "full_scope_truth_status": ELECTRICAL_TRUTH_STATUS,
+        "snapshot": SNAPSHOT_LABEL,
+    }
+
+
+def ensure_endpoint_nodes(
+    *,
+    converted_nodes: list[dict[str, Any]],
+    node_lookup: dict[int, str],
+    edge_tables: tuple[pd.DataFrame, ...],
+    area_sid: str,
+    candidate_id: str,
+) -> None:
+    existing = set(node_lookup)
+    for table in edge_tables:
+        for row in table.to_dict(orient="records"):
+            geom = line_from_wkb(row.get("geometry"))
+            for endpoint_key, coord_index in (("from_node_id", 0), ("to_node_id", -1)):
+                pylovo_id = int(row[endpoint_key])
+                if pylovo_id in existing:
+                    continue
+                point = point_from_line_endpoint(geom, coord_index)
+                node_id = f"{candidate_id}:pylovo_node:{pylovo_id}:reconstructed"
+                node_lookup[pylovo_id] = node_id
+                existing.add(pylovo_id)
+                converted_nodes.append(
+                    electrical_node_row(
+                        node_id=node_id,
+                        area_sid=area_sid,
+                        candidate_id=candidate_id,
+                        bus_role="load_bus" if pylovo_id >= 1_000_000 else "lv_feeder_bus",
+                        vn_kv=0.4,
+                        point=point,
+                        source_class="pylovo_backed_reconstructed_endpoint_node",
+                        truth_status=NODE_TRUTH_STATUS,
+                        linked_asset_id=None,
+                        linked_demand_point_id=none_if_nan(row.get("linked_demand_point_id")),
+                        geometry_source="pylovo_edge_endpoint_reconstruction",
+                        pylovo_source_id=str(pylovo_id),
+                    )
+                )
+
+
+def topology_candidate_row(
+    *,
+    area_id: str,
+    area_sid: str,
+    candidate_id: str,
+    summary: pd.DataFrame,
+    report: dict[str, Any],
+    converted_nodes: list[dict[str, Any]],
+    converted_edges: list[dict[str, Any]],
+    demand_evidence: list[dict[str, Any]],
+) -> dict[str, Any]:
+    demand_count = len(demand_evidence)
+    public_ev_count = sum(1 for row in demand_evidence if row.get("demand_type") == "public_ev")
+    total_p = sum(_float(row.get("p_base_kw")) or 0.0 for row in demand_evidence)
+    total_q = sum(_float(row.get("q_base_kvar")) or 0.0 for row in demand_evidence)
+    edge_df = pd.DataFrame(converted_edges)
+    return {
+        "topology_candidate_id": candidate_id,
+        "secondary_area_id": area_sid,
+        "candidate_type": CANDIDATE_TYPE,
+        "candidate_rank": 1,
+        "constructor_name": "phase3_9_pylovo_backed_generator",
+        "base_feeder_count": int((edge_df.get("pylovo_source_category", pd.Series(dtype=str)) == "feeder").sum()),
+        "candidate_feeder_count": int((edge_df.get("pylovo_source_category", pd.Series(dtype=str)) == "feeder").sum()),
+        "demand_point_count": demand_count,
+        "estimated_p_kw": total_p,
+        "estimated_q_kvar": total_q,
+        "public_ev_count": public_ev_count,
+        "onan_kva_total": 630.0,
+        "feeder_backbone_count": int((edge_df.get("pylovo_source_category", pd.Series(dtype=str)) == "feeder").sum()),
+        "service_connector_count": int((edge_df.get("pylovo_source_category", pd.Series(dtype=str)) == "service").sum()),
+        "transformer_link_count": int((edge_df.get("pylovo_source_category", pd.Series(dtype=str)) == "transformer_to_feeder").sum()),
+        "production_label_allowed": False,
+        "dashboard_comparison_label_allowed": True,
+        "baseline_existing_grid_candidate": False,
+        "review_only": True,
+        "description": "PyLoVo-backed road-routed representative LV geometry candidate for bounded Phase 3.9 electrical QA.",
+        "source_class": "phase3_9_pylovo_backed_candidate_profile",
+        "route_truth_status": ROUTE_TRUTH_STATUS,
+        "electrical_truth_status": ELECTRICAL_TRUTH_STATUS,
+        "geometry_source": "original_pylovo_install_cables_phase39_adapter",
+        "review_required": True,
+        "review_reason": "bounded_pilot_not_production;not_observed_ukpn_hidden_cable_truth;transformer_and_cable_metadata_require_electrical_qa",
+        "can_convert_to_phase39_electrical_schema": True,
+        "pylovo_pandapower_converged": first_value(summary, "pylovo_pandapower_converged", nested_get(report, ["pylovo", "pandapower_converged"])),
+        "pylovo_min_voltage_pu": first_value(summary, "pylovo_min_voltage_pu", nested_get(report, ["pylovo", "min_voltage_pu"])),
+        "pylovo_max_voltage_pu": first_value(summary, "pylovo_max_voltage_pu", nested_get(report, ["pylovo", "max_voltage_pu"])),
+        "pylovo_max_line_loading_percent": first_value(summary, "pylovo_max_line_loading_percent", nested_get(report, ["pylovo", "max_line_loading_percent"])),
+        "pylovo_max_transformer_loading_percent": first_value(summary, "pylovo_max_transformer_loading_percent", nested_get(report, ["pylovo", "max_transformer_loading_percent"])),
+        "rnm_candidate_path": first_value(summary, "rnm_candidate_path", nested_get(report, ["rnm_lite", "candidate_path"])),
+        "rnm_pandapower_converged": first_value(summary, "rnm_pandapower_converged", nested_get(report, ["rnm_lite", "pandapower_converged"])),
+        "rnm_min_voltage_pu": first_value(summary, "rnm_min_voltage_pu", nested_get(report, ["rnm_lite", "min_voltage_pu"])),
+        "rnm_max_voltage_pu": first_value(summary, "rnm_max_voltage_pu", nested_get(report, ["rnm_lite", "max_voltage_pu"])),
+        "rnm_max_line_loading_percent": first_value(summary, "rnm_max_line_loading_percent", nested_get(report, ["rnm_lite", "max_line_loading_percent"])),
+        "rnm_max_transformer_loading_percent": first_value(summary, "rnm_max_transformer_loading_percent", nested_get(report, ["rnm_lite", "max_transformer_loading_percent"])),
+        "generation_stage": f"{SNAPSHOT_LABEL}_conversion",
+        "full_scope_truth_status": ELECTRICAL_TRUTH_STATUS,
+        "snapshot": SNAPSHOT_LABEL,
+    }
+
+
+def demand_summary_by_id(demand_evidence: list[dict[str, Any]]) -> dict[str, dict[str, float | bool]]:
+    summaries: dict[str, dict[str, float | bool]] = {}
+    for row in demand_evidence:
+        demand_id = str(row.get("demand_point_id") or "")
+        if not demand_id:
+            continue
+        p_kw = _float(row.get("p_base_kw")) or 0.0
+        q_kvar = _float(row.get("q_base_kvar")) or 0.0
+        is_public_ev = str(row.get("demand_type") or "") == "public_ev"
+        summaries[demand_id] = {
+            "p_kw": p_kw,
+            "q_kvar": q_kvar,
+            "ev_kw": p_kw if is_public_ev else 0.0,
+            "is_public_ev": is_public_ev,
+            "review_required": bool(row.get("review_required")),
+        }
+    return summaries
+
+
+def service_loads_by_endpoint(
+    services: pd.DataFrame,
+    demand_by_id: dict[str, dict[str, float | bool]],
+) -> dict[tuple[str, str], dict[str, float]]:
+    grouped: dict[tuple[str, str], dict[str, float]] = {}
+    for row in services.to_dict(orient="records"):
+        demand_id = str(none_if_nan(row.get("linked_demand_point_id")) or "")
+        if not demand_id:
+            continue
+        summary = demand_by_id.get(demand_id)
+        if summary is None:
+            continue
+        key = endpoint_key(row.get("from_node_id"), row.get("to_node_id"))
+        out = grouped.setdefault(key, {"p_kw": 0.0, "q_kvar": 0.0, "ev_kw": 0.0})
+        out["p_kw"] += float(summary["p_kw"])
+        out["q_kvar"] += float(summary["q_kvar"])
+        out["ev_kw"] += float(summary["ev_kw"])
+    return grouped
+
+
+def endpoint_key(left: Any, right: Any) -> tuple[str, str]:
+    return tuple(sorted([str(left), str(right)]))
+
+
+def edge_load_context(
+    *,
+    row: dict[str, Any],
+    edge_group: str,
+    from_node: str,
+    to_node: str,
+    demand_by_id: dict[str, dict[str, float | bool]],
+    downstream_by_node: dict[str, dict[str, float]],
+    service_endpoint_loads: dict[tuple[str, str], dict[str, float]],
+) -> dict[str, Any]:
+    length_m = geometry_length_m(line_from_wkb(row.get("geometry")))
+    if edge_group == "service":
+        linked_id = str(none_if_nan(row.get("linked_demand_point_id")) or "")
+        endpoint_load = service_endpoint_loads.get(endpoint_key(row.get("from_node_id"), row.get("to_node_id")), {})
+        own_load = demand_by_id.get(linked_id, {})
+        connected_load_kw = float(endpoint_load.get("p_kw", own_load.get("p_kw", 0.0) or 0.0))
+        connected_q_kvar = float(endpoint_load.get("q_kvar", own_load.get("q_kvar", 0.0) or 0.0))
+        connected_ev_kw = float(endpoint_load.get("ev_kw", own_load.get("ev_kw", 0.0) or 0.0))
+        service_class = "normal_service_pcc_connector"
+        review_reason = ""
+        if length_m > MAX_PRODUCTION_SERVICE_CONNECTOR_M:
+            service_class = "long_service_pcc_review_required"
+            review_reason = "long_service_connector_review"
+        elif connected_ev_kw > 0.0 or len(endpoint_load) > 0:
+            service_class = "sized_service_pcc_connector"
+        return {
+            "connector_model": "service_pcc_connector",
+            "downstream_p_kw": connected_load_kw,
+            "downstream_q_kvar": connected_q_kvar,
+            "required_current_ka": required_current_ka(connected_load_kw, connected_q_kvar),
+            "connected_load_kw": connected_load_kw,
+            "connected_ev_kw": connected_ev_kw,
+            "service_connector_length_m": length_m,
+            "service_connector_class": service_class,
+            "review_reason": review_reason,
+        }
+    if edge_group == "transformer_to_feeder":
+        downstream = downstream_by_node.get(to_node, {"p_kw": 0.0, "q_kvar": 0.0})
+        return {
+            "connector_model": transformer_connector_model(length_m, {}, force_busbar=False),
+            "downstream_p_kw": downstream["p_kw"],
+            "downstream_q_kvar": downstream["q_kvar"],
+            "required_current_ka": required_current_ka(downstream["p_kw"], downstream["q_kvar"]),
+            "connected_load_kw": math.nan,
+            "connected_ev_kw": math.nan,
+            "service_connector_length_m": math.nan,
+            "service_connector_class": None,
+            "review_reason": "transformer_to_feeder_connector_route_review" if length_m > 250.0 else "",
+        }
+    return {
+        "connector_model": None,
+        "downstream_p_kw": math.nan,
+        "downstream_q_kvar": math.nan,
+        "required_current_ka": math.nan,
+        "connected_load_kw": math.nan,
+        "connected_ev_kw": math.nan,
+        "service_connector_length_m": math.nan,
+        "service_connector_class": None,
+        "review_reason": "",
+    }
+
+
+def downstream_load_by_node(
+    nodes: list[dict[str, Any]],
+    edges: list[dict[str, Any]],
+    demand_by_id: dict[str, dict[str, float | bool]],
+) -> dict[str, dict[str, float]]:
+    node_by_id = {str(row["electrical_node_id"]): row for row in nodes}
+    load_by_node: dict[str, dict[str, float]] = {}
+    for node in nodes:
+        demand_id = str(none_if_nan(node.get("linked_demand_point_id")) or "")
+        if not demand_id:
+            continue
+        summary = demand_by_id.get(demand_id)
+        if summary is None or bool(summary.get("review_required")):
+            continue
+        load_by_node[str(node["electrical_node_id"])] = {
+            "p_kw": float(summary["p_kw"]),
+            "q_kvar": float(summary["q_kvar"]),
+        }
+
+    adjacency: dict[str, set[str]] = {}
+    for edge in edges:
+        from_id = str(edge.get("from_node_id") or "")
+        to_id = str(edge.get("to_node_id") or "")
+        if not from_id or not to_id:
+            continue
+        adjacency.setdefault(from_id, set()).add(to_id)
+        adjacency.setdefault(to_id, set()).add(from_id)
+
+    out: dict[str, dict[str, float]] = {}
+    for node_id in node_by_id:
+        component = connected_node_component(adjacency, node_id)
+        p_kw = sum(load_by_node.get(item, {}).get("p_kw", 0.0) for item in component)
+        q_kvar = sum(load_by_node.get(item, {}).get("q_kvar", 0.0) for item in component)
+        out[node_id] = {"p_kw": p_kw, "q_kvar": q_kvar}
+    return out
