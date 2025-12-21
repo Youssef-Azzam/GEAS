@@ -1024,3 +1024,523 @@ def prepare_snapshot_dirs(snapshot_dir: Path, options: FullScopeOptions) -> None
         "pandapower_nets",
     ]:
         (snapshot_dir / folder).mkdir(parents=True, exist_ok=True)
+
+
+def load_source_inputs(source_snapshot_dir: Path) -> dict[str, Any]:
+    required = {
+        "containers": source_snapshot_dir / "secondary_area_containers.parquet",
+        "demand_points": source_snapshot_dir / "lv_demand_points.parquet",
+    }
+    missing = [str(path) for path in required.values() if not path.exists()]
+    if missing:
+        raise FileNotFoundError(f"Missing source Phase 3.9 inputs: {missing}")
+    return {
+        "containers": gpd.read_parquet(required["containers"]),
+        "demand_points": gpd.read_parquet(required["demand_points"]),
+    }
+
+
+def load_inventory(config: Phase39Config) -> dict[str, Any]:
+    path = config.snapshot_root / "full_scope_area_inventory.json"
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Missing {path}. Run scripts/build_phase39_full_scope_inventory.py before full-scope topology generation."
+        )
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def select_scope_areas(areas: list[dict[str, Any]], scope: str) -> list[dict[str, Any]]:
+    if scope == "area_batch_file":
+        return list(areas)
+    if scope == "all_london_lpn_secondary_areas":
+        return list(areas)
+    if scope == "public_ev_boundary_plus_controls":
+        wanted = {
+            "public_ev_boundary_areas",
+            "public_ev_plus_buffer_control_areas",
+            "no_ev_control_sample",
+            "high_ev_reinforcement_areas",
+        }
+        return [area for area in areas if wanted.intersection(set(area.get("scope_buckets", [])))]
+    if scope == "public_ev_boundary_areas":
+        return [area for area in areas if "public_ev_boundary_areas" in area.get("scope_buckets", [])]
+    if scope == "central_dense_review_areas":
+        return [area for area in areas if "central_dense_review_areas" in area.get("scope_buckets", [])]
+    raise ValueError(f"Unsupported scope {scope!r}.")
+
+
+def apply_area_filters(areas: list[dict[str, Any]], options: FullScopeOptions) -> list[dict[str, Any]]:
+    """Apply fast first-pass filters and optional explicit batch selection."""
+
+    filtered = list(areas)
+    batch_ids = read_area_batch_file(options.area_batch_file)
+    if batch_ids:
+        filtered = [area for area in filtered if str(area[AREA_ID_COLUMN]) in batch_ids]
+
+    controls: list[dict[str, Any]] = []
+    if options.public_ev_only:
+        if options.include_control_sample > 0:
+            controls = [
+                area
+                for area in filtered
+                if int(area.get("public_ev_count", 0) or 0) == 0
+                and (
+                    "public_ev_plus_buffer_control_areas" in area.get("scope_buckets", [])
+                    or "no_ev_control_sample" in area.get("scope_buckets", [])
+                )
+            ][: options.include_control_sample]
+        filtered = [area for area in filtered if int(area.get("public_ev_count", 0) or 0) > 0]
+
+    if options.exclude_central_dense_first_pass:
+        filtered = [area for area in filtered if not bool(area.get("central_dense_flag", False))]
+        controls = [area for area in controls if not bool(area.get("central_dense_flag", False))]
+    if options.exclude_high_ev_first_pass:
+        filtered = [
+            area
+            for area in filtered
+            if "high_ev_reinforcement_areas" not in set(area.get("scope_buckets", []))
+        ]
+        controls = [
+            area
+            for area in controls
+            if "high_ev_reinforcement_areas" not in set(area.get("scope_buckets", []))
+        ]
+
+    if controls:
+        seen = {str(area[AREA_ID_COLUMN]) for area in filtered}
+        filtered.extend(area for area in controls if str(area[AREA_ID_COLUMN]) not in seen)
+    if options.mode == "adaptive_fast":
+        filtered = sorted(filtered, key=adaptive_area_sort_key)
+    return filtered
+
+
+def adaptive_area_sort_key(area: dict[str, Any]) -> tuple[Any, ...]:
+    """Prioritize likely fast-pass areas before harder repair lanes."""
+
+    previous = area.get("previous_qa_history", {}) if isinstance(area.get("previous_qa_history"), dict) else {}
+    previous_pass = int(previous.get("qa_pass_count", 0) or 0)
+    public_ev_count = int(area.get("public_ev_count", 0) or 0)
+    customer_count = float(area.get("customer_count") or 0)
+    data_quality = float(area.get("data_quality_score") or 0)
+    review_required = bool(area.get("review_required", False))
+    return (
+        -previous_pass,
+        review_required,
+        public_ev_count,
+        customer_count,
+        -data_quality,
+        str(area.get(AREA_ID_COLUMN, "")),
+    )
+
+
+def read_area_batch_file(path: Path | None) -> set[str]:
+    if path is None:
+        return set()
+    if not path.exists():
+        raise FileNotFoundError(f"Missing area batch file: {path}")
+    text = path.read_text(encoding="utf-8").strip()
+    if not text:
+        return set()
+    if text.startswith("[") or text.startswith("{"):
+        payload = json.loads(text)
+        if isinstance(payload, list):
+            return {str(value) for value in payload}
+        if isinstance(payload, dict):
+            if isinstance(payload.get("selected_secondary_area_ids"), list):
+                return {str(value) for value in payload["selected_secondary_area_ids"]}
+            area_ids: set[str] = set()
+            for key in ("areas", "selected_areas"):
+                for item in payload.get(key, []) or []:
+                    if isinstance(item, dict) and item.get(AREA_ID_COLUMN):
+                        area_ids.add(str(item[AREA_ID_COLUMN]))
+                    elif isinstance(item, str):
+                        area_ids.add(item)
+            return area_ids
+        raise ValueError(f"Unsupported JSON area batch format in {path}")
+    return {line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")}
+
+
+def estimate_runtime(options: FullScopeOptions, selected_areas: list[dict[str, Any]], snapshot_dir: Path) -> dict[str, Any]:
+    area_count = len(selected_areas)
+    central_count = sum(1 for area in selected_areas if bool(area.get("central_dense_flag", False)))
+    high_ev_count = sum(
+        1 for area in selected_areas if "high_ev_reinforcement_areas" in set(area.get("scope_buckets", []))
+    )
+    if options.mode == "adaptive_fast":
+        min_candidates = area_count if options.production_candidates else 0
+        max_candidates = area_count * (
+            (len(PRODUCTION_CANDIDATE_FAMILIES) if options.production_candidates else 0)
+            + (len(FALLBACK_CANDIDATE_FAMILIES) if options.fallback_candidates else 0)
+        )
+        seconds_low = area_count * 8
+        seconds_high = area_count * (22 if central_count == 0 and high_ev_count == 0 else 45)
+    else:
+        min_candidates = area_count * (len(PRODUCTION_CANDIDATE_FAMILIES) if options.production_candidates else 0)
+        max_candidates = min_candidates + area_count * (
+            len(FALLBACK_CANDIDATE_FAMILIES) if options.fallback_candidates else 0
+        )
+        seconds_low = area_count * 25
+        seconds_high = area_count * (90 if central_count or high_ev_count else 45)
+    disk_low_gb = round(max(0.05, min_candidates * 0.0016), 2)
+    disk_high_gb = round(max(0.1, max_candidates * 0.0024), 2)
+    return {
+        "mode": options.mode,
+        "selected_area_count": area_count,
+        "central_dense_count": central_count,
+        "high_ev_count": high_ev_count,
+        "estimated_minimum_candidates": min_candidates,
+        "estimated_maximum_candidates": max_candidates,
+        "expected_disk_size_gb": {"low": disk_low_gb, "high": disk_high_gb},
+        "expected_runtime_hours": {
+            "low": round(seconds_low / 3600, 2),
+            "high": round(seconds_high / 3600, 2),
+        },
+        "checkpoint_path": str(snapshot_dir / "checkpoint_manifest.json"),
+        "resume_command": build_resume_command(options),
+        "large_run_requires_confirm": area_count > 500,
+    }
+
+
+def build_resume_command(options: FullScopeOptions) -> str:
+    pieces = [
+        "python phase3_9_build_legacy_seed_bootstrap.py",
+        f"--scope {options.scope}",
+        f"--snapshot-id {options.snapshot_id}",
+        f"--mode {options.mode}",
+        f"--checkpoint-every-areas {options.checkpoint_every_areas}",
+        "--resume",
+        f"--max-workers {options.max_workers}",
+        "--write-partitions",
+    ]
+    if options.public_ev_only:
+        pieces.append("--public-ev-only")
+    if options.exclude_central_dense_first_pass:
+        pieces.append("--exclude-central-dense-first-pass")
+    if options.exclude_high_ev_first_pass:
+        pieces.append("--exclude-high-ev-first-pass")
+    if options.include_control_sample:
+        pieces.append(f"--include-control-sample {options.include_control_sample}")
+    if options.area_batch_file:
+        pieces.append(f"--area-batch-file {options.area_batch_file}")
+    if options.reuse_compatible_qa_pass:
+        pieces.append("--reuse-compatible-qa-pass")
+    if options.max_areas is not None:
+        pieces.append(f"--max-areas {options.max_areas}")
+    if options.confirm_large_run:
+        pieces.append("--confirm-large-run")
+    return " ".join(pieces)
+
+
+def print_runtime_estimate(estimate: dict[str, Any]) -> None:
+    print("PHASE39_LEGACY_SEED_BOOTSTRAP_RUNTIME_ESTIMATE")
+    print(json.dumps(estimate, indent=2, sort_keys=True, default=str))
+
+
+def build_metadata(
+    config: Phase39Config,
+    options: FullScopeOptions,
+    snapshot_dir: Path,
+    inventory: dict[str, Any],
+    selected_areas: list[dict[str, Any]],
+    preflight: dict[str, Any],
+    current_hashes: dict[str, str],
+    runtime_estimate: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "phase": "3.9_full_scope",
+        "phase3_9_snapshot_id": options.snapshot_id,
+        "snapshot_dir": str(snapshot_dir),
+        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "topology_source": config.topology_source,
+        "route_truth_status": config.route_truth_status,
+        "truth_statement": (
+            "Legacy seed/bootstrap candidate generation; final topology geometry is service-enriched PyLoVo-backed Fix1, "
+            "not exact hidden UKPN LV cable truth."
+        ),
+        "source_snapshot_id": options.source_snapshot_id,
+        "inventory_source_snapshot_id": inventory.get("source_snapshot_id"),
+        "scope": options.scope,
+        "mode": options.mode,
+        "selected_area_count": len(selected_areas),
+        "production_candidate_families": PRODUCTION_CANDIDATE_FAMILIES if options.production_candidates else [],
+        "fallback_candidate_families": FALLBACK_CANDIDATE_FAMILIES if options.fallback_candidates else [],
+        "fallback_policy": "Fallback candidates are generated only when production candidates produce zero QA-pass candidates.",
+        "production_label_policy": "Do not promote reinforcement_only or stress_only candidates into production labels.",
+        "phase4_run": False,
+        "gnn_training_run": False,
+        "checkpoint_every_areas": options.checkpoint_every_areas,
+        "scope_filters": {
+            "exclude_central_dense_first_pass": options.exclude_central_dense_first_pass,
+            "exclude_high_ev_first_pass": options.exclude_high_ev_first_pass,
+            "public_ev_only": options.public_ev_only,
+            "include_control_sample": options.include_control_sample,
+            "area_batch_file": str(options.area_batch_file) if options.area_batch_file else "",
+        },
+        "reuse_compatible_qa_pass": options.reuse_compatible_qa_pass,
+        "config_hash": current_hashes["config_hash"],
+        "data_hash": current_hashes["data_hash"],
+        "hashes": current_hashes,
+        "runtime_estimate": runtime_estimate,
+        "max_workers_requested": options.max_workers,
+        "max_workers_effective": resolve_max_workers(options.max_workers),
+        "preflight": preflight,
+    }
+
+
+def resolve_max_workers(value: str) -> int:
+    if str(value).lower() == "auto":
+        return max(1, min(4, (os.cpu_count() or 2) - 1))
+    try:
+        return max(1, int(value))
+    except ValueError:
+        return 1
+
+
+def build_current_hashes(config: Phase39Config, source_snapshot_dir: Path) -> dict[str, str]:
+    data_paths = [
+        source_snapshot_dir / "secondary_area_containers.parquet",
+        source_snapshot_dir / "lv_demand_points.parquet",
+    ]
+    return {
+        "config_hash": file_sha256(config.config_path),
+        "data_hash": hash_file_fingerprints(data_paths),
+    }
+
+
+def build_compatible_qa_pass_cache(
+    config: Phase39Config,
+    current_hashes: dict[str, str],
+    *,
+    enabled: bool,
+) -> dict[str, dict[str, Any]]:
+    if not enabled:
+        return {}
+    cache: dict[str, dict[str, Any]] = {}
+    for snapshot_dir in sorted(path for path in config.snapshot_root.glob("snapshot=*") if path.is_dir()):
+        metadata_path = snapshot_dir / "metadata.json"
+        candidates_path = snapshot_dir / "topology_candidates.parquet"
+        qa_path = snapshot_dir / "base_powerflow_results.parquet"
+        if not metadata_path.exists() or not candidates_path.exists() or not qa_path.exists():
+            continue
+        metadata = read_json(metadata_path)
+        metadata_hashes = metadata.get("hashes", {}) if isinstance(metadata.get("hashes", {}), dict) else {}
+        metadata_config_hash = metadata.get("config_hash") or metadata_hashes.get("config_hash")
+        metadata_data_hash = metadata.get("data_hash") or metadata_hashes.get("data_hash")
+        if metadata_config_hash != current_hashes["config_hash"]:
+            continue
+        if metadata_data_hash != current_hashes["data_hash"]:
+            continue
+        try:
+            candidates = pd.read_parquet(candidates_path)
+            qa_results = pd.read_parquet(qa_path)
+        except Exception:
+            continue
+        if candidates.empty or qa_results.empty or "topology_candidate_id" not in candidates.columns:
+            continue
+        merged = qa_results.merge(
+            candidates[
+                [
+                    col
+                    for col in [
+                        "topology_candidate_id",
+                        AREA_ID_COLUMN,
+                        "candidate_type",
+                        "production_label_allowed",
+                        "reinforcement_study",
+                    ]
+                    if col in candidates.columns
+                ]
+            ],
+            on="topology_candidate_id",
+            how="left",
+            suffixes=("", "_candidate"),
+        )
+        if AREA_ID_COLUMN not in merged.columns and f"{AREA_ID_COLUMN}_candidate" in merged.columns:
+            merged[AREA_ID_COLUMN] = merged[f"{AREA_ID_COLUMN}_candidate"]
+        if "qa_pass" not in merged.columns:
+            continue
+        passable = merged[
+            merged["qa_pass"].fillna(False).astype(bool)
+            & merged.get("production_label_allowed", pd.Series(False, index=merged.index)).fillna(False).astype(bool)
+        ].copy()
+        for row in passable.itertuples(index=False):
+            area_id = str(getattr(row, AREA_ID_COLUMN))
+            cache.setdefault(
+                area_id,
+                {
+                    "source_snapshot_id": snapshot_dir.name.removeprefix("snapshot="),
+                    "topology_candidate_id": str(getattr(row, "topology_candidate_id")),
+                    "candidate_type": str(getattr(row, "candidate_type", "")),
+                },
+            )
+    return cache
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def hash_file_fingerprints(paths: list[Path]) -> str:
+    digest = hashlib.sha256()
+    for path in paths:
+        stat = path.stat()
+        digest.update(str(path.resolve()).encode("utf-8"))
+        digest.update(str(stat.st_size).encode("utf-8"))
+        digest.update(str(int(stat.st_mtime_ns)).encode("utf-8"))
+    return digest.hexdigest()
+
+
+def load_checkpoint_manifest(snapshot_dir: Path) -> dict[str, Any]:
+    path = snapshot_dir / "checkpoint_manifest.json"
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return {"areas": {}, "history": []}
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def update_checkpoint_manifest(
+    snapshot_dir: Path,
+    manifest: dict[str, Any],
+    status: dict[str, Any],
+    options: FullScopeOptions,
+    selected_area_count: int,
+) -> dict[str, Any]:
+    area_id = str(status[AREA_ID_COLUMN])
+    manifest.setdefault("areas", {})[area_id] = {
+        "status_class": status["status_class"],
+        "area_completed": True,
+        "finished_at_utc": status["finished_at_utc"],
+        "qa_pass_candidate_count": status["qa_pass_candidate_count"],
+        "production_qa_pass_candidate_count": status["production_qa_pass_candidate_count"],
+        "fallback_qa_pass_candidate_count": status["fallback_qa_pass_candidate_count"],
+    }
+    manifest["updated_at_utc"] = datetime.now(timezone.utc).isoformat()
+    manifest["snapshot_id"] = options.snapshot_id
+    manifest["scope"] = options.scope
+    manifest["selected_area_count"] = selected_area_count
+    manifest["completed_area_count"] = len(manifest.get("areas", {}))
+    write_json(snapshot_dir / "checkpoint_manifest.json", manifest)
+    return manifest
+
+
+def completed_area_ids_from_manifest(snapshot_dir: Path, manifest: dict[str, Any], *, retry_failed: bool) -> set[str]:
+    completed = {
+        str(area_id)
+        for area_id, info in manifest.get("areas", {}).items()
+        if bool(info.get("area_completed", False)) and (retry_failed or info.get("status_class") != "generation_failed")
+    }
+    if completed:
+        return completed
+    statuses = read_part_frames(snapshot_dir / "area_status_parts")
+    if statuses.empty or AREA_ID_COLUMN not in statuses.columns:
+        return set()
+    mask = statuses.get("area_completed", pd.Series(False, index=statuses.index)).fillna(False).astype(bool)
+    if not retry_failed and "status_class" in statuses.columns:
+        mask &= ~statuses["status_class"].astype(str).eq("generation_failed")
+    return set(statuses.loc[mask, AREA_ID_COLUMN].astype(str).tolist())
+
+
+def read_part_frames(folder: Path) -> pd.DataFrame:
+    if not folder.exists():
+        return pd.DataFrame()
+    frames = []
+    for path in sorted(folder.glob("*.parquet")):
+        try:
+            frames.append(pd.read_parquet(path))
+        except Exception:
+            continue
+    return concat_nonempty_frames(frames)
+
+
+def concat_nonempty_frames(frames: list[pd.DataFrame]) -> pd.DataFrame:
+    usable_frames = []
+    empty_schema = None
+    columns: list[Any] = []
+    for frame in frames:
+        if len(frame.columns) > 0:
+            columns.extend(column for column in frame.columns if column not in columns)
+        if frame.empty or frame.dropna(how="all").empty:
+            if empty_schema is None and len(frame.columns) > 0:
+                empty_schema = frame.iloc[:0].copy()
+            continue
+        frame = frame.dropna(axis=1, how="all")
+        if not frame.empty:
+            usable_frames.append(frame)
+    if usable_frames:
+        combined = pd.concat(usable_frames, ignore_index=True)
+        return combined.reindex(columns=columns)
+    if empty_schema is not None:
+        return empty_schema.reset_index(drop=True)
+    return pd.DataFrame()
+
+
+def failure_reason_counts(statuses: pd.DataFrame, qa_results: pd.DataFrame) -> list[list[Any]]:
+    counter: dict[str, int] = {}
+    if not qa_results.empty and "failure_reason" in qa_results.columns:
+        for reason, count in qa_results["failure_reason"].fillna("").astype(str).value_counts().items():
+            if reason:
+                counter[reason] = counter.get(reason, 0) + int(count)
+    if not statuses.empty and "failure_reasons_json" in statuses.columns:
+        for raw in statuses["failure_reasons_json"].fillna("[]").astype(str):
+            try:
+                reasons = json.loads(raw)
+            except Exception:
+                reasons = []
+            for reason in reasons:
+                counter[str(reason)] = counter.get(str(reason), 0) + 1
+    return [[key, value] for key, value in sorted(counter.items(), key=lambda item: (-item[1], item[0]))[:20]]
+
+
+def status_counts_for_area_set(statuses: pd.DataFrame, area_ids: set[str]) -> dict[str, int]:
+    if statuses.empty or AREA_ID_COLUMN not in statuses.columns or "status_class" not in statuses.columns:
+        return {}
+    subset = statuses[statuses[AREA_ID_COLUMN].astype(str).isin(area_ids)]
+    return subset["status_class"].value_counts(dropna=False).to_dict()
+
+
+def annotate_stage(frame: pd.DataFrame, stage: str) -> pd.DataFrame:
+    result = frame.copy()
+    result["generation_stage"] = stage
+    result["full_scope_truth_status"] = "legacy_seed_bootstrap_not_final_lv_cable_geometry"
+    if "production_label_allowed" in result.columns:
+        result["production_label_allowed"] = result["production_label_allowed"].fillna(False).astype(bool)
+    return result
+
+
+def empty_stage_result(stage: str) -> dict[str, pd.DataFrame]:
+    return {
+        "stage": stage,
+        "candidates": pd.DataFrame(),
+        "nodes": pd.DataFrame(),
+        "edges": pd.DataFrame(),
+        "qa_results": pd.DataFrame(),
+    }
+
+
+def concat_frames(frames: list[pd.DataFrame]) -> pd.DataFrame:
+    return concat_nonempty_frames([frame for frame in frames if frame is not None])
+
+
+def safe_filename(value: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.=-]+", "_", value)[:180]
+
+
+def append_run_log(snapshot_dir: Path, payload: dict[str, Any]) -> None:
+    payload = {"timestamp_utc": datetime.now(timezone.utc).isoformat(), **payload}
+    with (snapshot_dir / "run_log.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(payload, sort_keys=True, default=str) + "\n")
+
+
+def write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, sort_keys=True, default=str), encoding="utf-8")
