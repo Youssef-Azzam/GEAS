@@ -1,0 +1,63 @@
+{
+  "artifact": "phase39_label_bank_readiness",
+  "phase3_9_snapshot_id": "phase39_small_label_bank_020",
+  "phase4_snapshot_id": "phase4_phase39_small_label_bank_001",
+  "verdict": "SMALL_LABEL_BANK_ALLOWED",
+  "small_label_bank_verdict": "SMALL_LABEL_BANK_ALLOWED",
+  "full_label_bank_verdict": "FULL_LABEL_BANK_BLOCKED",
+  "gnn_verdict": "GNN_BLOCKED",
+  "dashboard_verdict": "DASHBOARD_INTERNAL_REVIEW_ONLY",
+  "topology_gate_verdict": "TOPOLOGY_GATE_PASS",
+  "phase4_audit_verdict": "SMALL_LABEL_BANK_PASS_WITH_CAVEATS",
+  "selected_secondary_area_count": 20,
+  "qa_pass_candidate_count": 63,
+  "public_ev_bearing_qa_pass_candidate_count": 48,
+  "used_topology_candidate_count": 20,
+  "used_secondary_area_count": 13,
+  "scenario_count": 80,
+  "clean_label_steps": 3840,
+  "invalid_label_steps": 0,
+  "nonconverged_label_steps": 0,
+  "violating_scenarios": 22,
+  "violating_solver_steps": 214,
+  "active_public_ev_rows": 2688,
+  "active_public_ev_station_count": 14,
+  "public_ev_profile_diversity_pass": true,
+  "base_no_ev_purity_pass": true,
+  "public_ev_ordering_pass": true,
+  "allowed_phase4_families": [
+    "base_no_ev",
+    "current_known_ev",
+    "public_ev_pressure_low",
+    "public_ev_pressure_medium"
+  ],
+  "public_ev_pressure_high_allowed": false,
+  "small_label_bank_allowed_conditions": [
+    "Only qa_pass=True Phase 3.9 candidates were consumed.",
+    "base_no_ev remains EV-clean.",
+    "public_ev_pressure_low is positive and public_ev_pressure_medium exceeds low.",
+    "Nonconverged labels are absent or would be marked invalid/excluded.",
+    "Line loading formula and critical element attribution passed audit.",
+    "topology_candidate_id, candidate_type, secondary_area_id, and scenario_family are preserved in label outputs."
+  ],
+  "full_label_bank_blockers": [
+    "This run covers a capped 20-candidate / 13-secondary-area Phase 4 slice, not London-wide topology diversity.",
+    "High public-EV pressure remains excluded because selected high-EV topology has no QA-passing candidate.",
+    "External validation remains pilot-level; full UKPN/Six UK LV/CIGRE/UKGDS validation is not complete.",
+    "Central dense / meshed LV areas are represented only as limited caveated RNM-lite radial approximations.",
+    "Unbalanced 3ph, harmonics, transformer ageing, protection, fault level, and N-1 limitations remain gated."
+  ],
+  "gnn_blockers": [
+    "The label set is still a small gated expansion, not a serious label bank.",
+    "Topology diversity and high-public-EV stress coverage are insufficient for robust training.",
+    "External validation is incomplete.",
+    "Operational approval dimensions remain caveated and out of scope for regression labels."
+  ],
+  "caveats": [
+    "Small expansion only; not a full label bank.",
+    "High public-EV pressure excluded because no selected high-EV topology passed the gate.",
+    "Representative RNM-lite topology is not exact hidden UKPN LV cable truth.",
+    "External validation is still pilot-level; full UKPN/Six UK LV/CIGRE/UKGDS validation is not complete.",
+    "Unbalanced 3ph, harmonics, transformer ageing, protection, fault level, and N-1 remain gated limitations."
+  ]
+}
