@@ -1,0 +1,1110 @@
+{
+  "artifact": "phase39_small_expansion_topology_gate",
+  "phase3_9_snapshot_id": "phase39_small_label_bank_020",
+  "design_artifact": "implementation_root\\label_bank\\phase39_small_expansion_design.json",
+  "selected_area_count": 20,
+  "generated_candidate_count": 100,
+  "qa_pass_candidate_count": 63,
+  "qa_fail_candidate_count": 37,
+  "qa_pass_secondary_area_count": 13,
+  "public_ev_bearing_qa_pass_candidate_count": 48,
+  "public_ev_bearing_qa_pass_area_count": 10,
+  "central_dense_qa_pass_candidate_count": 5,
+  "central_dense_qa_pass_area_count": 1,
+  "high_public_ev_threshold": 6,
+  "high_public_ev_qa_pass_candidate_count": 0,
+  "allow_public_ev_pressure_high": false,
+  "depot_demand_present": false,
+  "allowed_phase4_families": [
+    "base_no_ev",
+    "current_known_ev",
+    "public_ev_pressure_low",
+    "public_ev_pressure_medium"
+  ],
+  "phase4_topology_candidate_limit": 20,
+  "phase4_target_scenario_count": 80,
+  "pass_gate": true,
+  "verdict": "TOPOLOGY_GATE_PASS",
+  "caveats": [
+    "This is a small gated expansion, not a full label bank.",
+    "Phase 4 may consume qa_pass=True candidates only.",
+    "Phase 3.9 topology remains representative RNM-lite, not hidden UKPN LV cable truth.",
+    "Unbalanced 3ph, harmonics, transformer ageing, protection, fault level, and N-1 remain caveated.",
+    "public_ev_pressure_high excluded: no QA-passing selected candidate has public_ev_count >= 6."
+  ],
+  "selected_topology_candidates": [
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011044:average_brownfield",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011044",
+      "candidate_type": "average_brownfield",
+      "public_ev_count": 0,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9940821418707326,
+      "line_loading_max_percent": 25.85273016515294,
+      "trafo_loading_max_percent": 4.323248818378358
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011044:efficient_short_route",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011044",
+      "candidate_type": "efficient_short_route",
+      "public_ev_count": 0,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9948277500398438,
+      "line_loading_max_percent": 25.833355778966133,
+      "trafo_loading_max_percent": 4.320956197738847
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011044:high_spare_capacity",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011044",
+      "candidate_type": "high_spare_capacity",
+      "public_ev_count": 0,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9942686519559158,
+      "line_loading_max_percent": 25.847881083753155,
+      "trafo_loading_max_percent": 4.322674980835263
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011044:route_uncertainty_longer_paths",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011044",
+      "candidate_type": "route_uncertainty_longer_paths",
+      "public_ev_count": 0,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9924002938543638,
+      "line_loading_max_percent": 25.896537244089384,
+      "trafo_loading_max_percent": 4.328433931290329
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011044:weak_grid_conservative",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011044",
+      "candidate_type": "weak_grid_conservative",
+      "public_ev_count": 0,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9937089051246927,
+      "line_loading_max_percent": 25.862439322226887,
+      "trafo_loading_max_percent": 4.324397861406397
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011570:average_brownfield",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011570",
+      "candidate_type": "average_brownfield",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9790358341542478,
+      "line_loading_max_percent": 26.250053323499582,
+      "trafo_loading_max_percent": 4.407380928302668
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011570:efficient_short_route",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011570",
+      "candidate_type": "efficient_short_route",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.982450904576079,
+      "line_loading_max_percent": 26.158806239083365,
+      "trafo_loading_max_percent": 4.396521931568477
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011570:high_spare_capacity",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011570",
+      "candidate_type": "high_spare_capacity",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9798919358160941,
+      "line_loading_max_percent": 26.227119453523024,
+      "trafo_loading_max_percent": 4.404650950623412
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011570:route_uncertainty_longer_paths",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011570",
+      "candidate_type": "route_uncertainty_longer_paths",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.97125921939123,
+      "line_loading_max_percent": 26.46023053227334,
+      "trafo_loading_max_percent": 4.432421435773681
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011570:weak_grid_conservative",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011570",
+      "candidate_type": "weak_grid_conservative",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9773189119064165,
+      "line_loading_max_percent": 26.296168567950932,
+      "trafo_loading_max_percent": 4.412871759291108
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011742:average_brownfield",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011742",
+      "candidate_type": "average_brownfield",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.953687816008898,
+      "line_loading_max_percent": 58.48500010311852,
+      "trafo_loading_max_percent": 28.767474778893398
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011742:efficient_short_route",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011742",
+      "candidate_type": "efficient_short_route",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9377493369650036,
+      "line_loading_max_percent": 60.34083881051622,
+      "trafo_loading_max_percent": 28.991941541757555
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011742:high_spare_capacity",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011742",
+      "candidate_type": "high_spare_capacity",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9661298534013693,
+      "line_loading_max_percent": 58.087046021348165,
+      "trafo_loading_max_percent": 28.577816402479257
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011742:route_uncertainty_longer_paths",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011742",
+      "candidate_type": "route_uncertainty_longer_paths",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9377638172724083,
+      "line_loading_max_percent": 59.07825350216823,
+      "trafo_loading_max_percent": 29.054504750708894
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011742:weak_grid_conservative",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011742",
+      "candidate_type": "weak_grid_conservative",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9501943228506722,
+      "line_loading_max_percent": 58.613736261102915,
+      "trafo_loading_max_percent": 28.829764958133026
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:average_brownfield",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000022271",
+      "candidate_type": "average_brownfield",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9674526282647069,
+      "line_loading_max_percent": 46.104926290716634,
+      "trafo_loading_max_percent": 6.096234069908901
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:efficient_short_route",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000022271",
+      "candidate_type": "efficient_short_route",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9728702953913256,
+      "line_loading_max_percent": 45.84929171202788,
+      "trafo_loading_max_percent": 6.066270852327282
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:high_spare_capacity",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000022271",
+      "candidate_type": "high_spare_capacity",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.982476324325839,
+      "line_loading_max_percent": 30.024485257294415,
+      "trafo_loading_max_percent": 6.016577760864273
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:route_uncertainty_longer_paths",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000022271",
+      "candidate_type": "route_uncertainty_longer_paths",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9550270292328926,
+      "line_loading_max_percent": 46.702167854164394,
+      "trafo_loading_max_percent": 6.166266308138586
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:weak_grid_conservative",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000022271",
+      "candidate_type": "weak_grid_conservative",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9803134641326157,
+      "line_loading_max_percent": 30.090430249205358,
+      "trafo_loading_max_percent": 6.02861683337926
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000030116:average_brownfield",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000030116",
+      "candidate_type": "average_brownfield",
+      "public_ev_count": 0,
+      "central_dense_caveat": true,
+      "v_min_pu": 0.9581259100898651,
+      "line_loading_max_percent": 54.73092142114714,
+      "trafo_loading_max_percent": 77.8377575103332
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000030116:efficient_short_route",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000030116",
+      "candidate_type": "efficient_short_route",
+      "public_ev_count": 0,
+      "central_dense_caveat": true,
+      "v_min_pu": 0.9615735297427174,
+      "line_loading_max_percent": 54.57570849849254,
+      "trafo_loading_max_percent": 77.65400090343603
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000030116:high_spare_capacity",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000030116",
+      "candidate_type": "high_spare_capacity",
+      "public_ev_count": 0,
+      "central_dense_caveat": true,
+      "v_min_pu": 0.971486929232738,
+      "line_loading_max_percent": 27.064759059123123,
+      "trafo_loading_max_percent": 77.12244848072514
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000030116:route_uncertainty_longer_paths",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000030116",
+      "candidate_type": "route_uncertainty_longer_paths",
+      "public_ev_count": 0,
+      "central_dense_caveat": true,
+      "v_min_pu": 0.9631672443418425,
+      "line_loading_max_percent": 36.04098829640152,
+      "trafo_loading_max_percent": 77.56494043040965
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000030116:weak_grid_conservative",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000030116",
+      "candidate_type": "weak_grid_conservative",
+      "public_ev_count": 0,
+      "central_dense_caveat": true,
+      "v_min_pu": 0.966523360803519,
+      "line_loading_max_percent": 35.9442693130535,
+      "trafo_loading_max_percent": 77.39077075893506
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031727:average_brownfield",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000031727",
+      "candidate_type": "average_brownfield",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9639227365354252,
+      "line_loading_max_percent": 7.0985285942240575,
+      "trafo_loading_max_percent": 1.3689253713839524
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031727:efficient_short_route",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000031727",
+      "candidate_type": "efficient_short_route",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9703046876637368,
+      "line_loading_max_percent": 7.054903502850779,
+      "trafo_loading_max_percent": 1.367355894886656
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031727:high_spare_capacity",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000031727",
+      "candidate_type": "high_spare_capacity",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9655264873671083,
+      "line_loading_max_percent": 7.087512633549976,
+      "trafo_loading_max_percent": 1.368528642356424
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031727:route_uncertainty_longer_paths",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000031727",
+      "candidate_type": "route_uncertainty_longer_paths",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9492295002857072,
+      "line_loading_max_percent": 7.2011538523504175,
+      "trafo_loading_max_percent": 1.37263470865699
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031727:weak_grid_conservative",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000031727",
+      "candidate_type": "weak_grid_conservative",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.960698363202444,
+      "line_loading_max_percent": 7.120785566843277,
+      "trafo_loading_max_percent": 1.369727786131825
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031954:average_brownfield",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000031954",
+      "candidate_type": "average_brownfield",
+      "public_ev_count": 0,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9416682766164656,
+      "line_loading_max_percent": 49.1783338916459,
+      "trafo_loading_max_percent": 12.20331291696726
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031954:efficient_short_route",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000031954",
+      "candidate_type": "efficient_short_route",
+      "public_ev_count": 0,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9516394803656748,
+      "line_loading_max_percent": 48.66304727818298,
+      "trafo_loading_max_percent": 12.106876800625924
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031954:high_spare_capacity",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000031954",
+      "candidate_type": "high_spare_capacity",
+      "public_ev_count": 0,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9688678590785558,
+      "line_loading_max_percent": 31.60817132429594,
+      "trafo_loading_max_percent": 11.946908554778975
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031954:route_uncertainty_longer_paths",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000031954",
+      "candidate_type": "route_uncertainty_longer_paths",
+      "public_ev_count": 0,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9183646717356794,
+      "line_loading_max_percent": 50.42623790535096,
+      "trafo_loading_max_percent": 12.434254968665574
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031954:weak_grid_conservative",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000031954",
+      "candidate_type": "weak_grid_conservative",
+      "public_ev_count": 0,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9649669834184689,
+      "line_loading_max_percent": 31.735947245038105,
+      "trafo_loading_max_percent": 11.984085008408266
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034218:average_brownfield",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000034218",
+      "candidate_type": "average_brownfield",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9262072886543923,
+      "line_loading_max_percent": 23.55511251791754,
+      "trafo_loading_max_percent": 2.2781401228876437
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034218:efficient_short_route",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000034218",
+      "candidate_type": "efficient_short_route",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.939747083327386,
+      "line_loading_max_percent": 23.21990864120963,
+      "trafo_loading_max_percent": 2.2599135380453728
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034218:high_spare_capacity",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000034218",
+      "candidate_type": "high_spare_capacity",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9296331644919342,
+      "line_loading_max_percent": 23.469376552473793,
+      "trafo_loading_max_percent": 2.2734709359364382
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034218:route_uncertainty_longer_paths",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000034218",
+      "candidate_type": "route_uncertainty_longer_paths",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9597339115331996,
+      "line_loading_max_percent": 22.74250562059913,
+      "trafo_loading_max_percent": 2.2378690874024088
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034218:weak_grid_conservative",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000034218",
+      "candidate_type": "weak_grid_conservative",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9192696291408686,
+      "line_loading_max_percent": 23.730689646537396,
+      "trafo_loading_max_percent": 2.287717597425392
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034548:average_brownfield",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000034548",
+      "candidate_type": "average_brownfield",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9803487190165193,
+      "line_loading_max_percent": 6.678556107357138,
+      "trafo_loading_max_percent": 1.637922366448903
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034548:efficient_short_route",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000034548",
+      "candidate_type": "efficient_short_route",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9837183589542233,
+      "line_loading_max_percent": 6.656623215204023,
+      "trafo_loading_max_percent": 1.6368698245807647
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034548:high_spare_capacity",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000034548",
+      "candidate_type": "high_spare_capacity",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9811933886210327,
+      "line_loading_max_percent": 6.673044105242289,
+      "trafo_loading_max_percent": 1.6376576948663748
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034548:route_uncertainty_longer_paths",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000034548",
+      "candidate_type": "route_uncertainty_longer_paths",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9726773083201578,
+      "line_loading_max_percent": 6.729052825005724,
+      "trafo_loading_max_percent": 1.6403519192574434
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034548:weak_grid_conservative",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000034548",
+      "candidate_type": "weak_grid_conservative",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9786548122390913,
+      "line_loading_max_percent": 6.689638435443186,
+      "trafo_loading_max_percent": 1.6384548249056146
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000040167:average_brownfield",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000040167",
+      "candidate_type": "average_brownfield",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9970781396396817,
+      "line_loading_max_percent": 21.59533217044961,
+      "trafo_loading_max_percent": 2.188991660824
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000040167:efficient_short_route",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000040167",
+      "candidate_type": "efficient_short_route",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9974064870614354,
+      "line_loading_max_percent": 21.588223122759583,
+      "trafo_loading_max_percent": 2.1886124751482323
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000040167:high_spare_capacity",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000040167",
+      "candidate_type": "high_spare_capacity",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9971602473331855,
+      "line_loading_max_percent": 21.593554022120003,
+      "trafo_loading_max_percent": 2.1888968135469957
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000040167:route_uncertainty_longer_paths",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000040167",
+      "candidate_type": "route_uncertainty_longer_paths",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9963385439032405,
+      "line_loading_max_percent": 21.61136215402853,
+      "trafo_loading_max_percent": 2.189846815483047
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000040167:weak_grid_conservative",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000040167",
+      "candidate_type": "weak_grid_conservative",
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.996913882534966,
+      "line_loading_max_percent": 21.59889024161612,
+      "trafo_loading_max_percent": 2.1891814571951778
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000050264:average_brownfield",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000050264",
+      "candidate_type": "average_brownfield",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.987826199978253,
+      "line_loading_max_percent": 17.15067614960006,
+      "trafo_loading_max_percent": 3.4751286115910567
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000050264:efficient_short_route",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000050264",
+      "candidate_type": "efficient_short_route",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9897453447747474,
+      "line_loading_max_percent": 17.11742049341451,
+      "trafo_loading_max_percent": 3.471255651242479
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000050264:high_spare_capacity",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000050264",
+      "candidate_type": "high_spare_capacity",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9883067107556758,
+      "line_loading_max_percent": 17.142337559320055,
+      "trafo_loading_max_percent": 3.474157392675411
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000050264:route_uncertainty_longer_paths",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000050264",
+      "candidate_type": "route_uncertainty_longer_paths",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9834795809840048,
+      "line_loading_max_percent": 17.226475847073765,
+      "trafo_loading_max_percent": 3.483960428197256
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000050264:weak_grid_conservative",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000050264",
+      "candidate_type": "weak_grid_conservative",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9867338349975759,
+      "line_loading_max_percent": 17.16966282801718,
+      "trafo_loading_max_percent": 3.4773333341891908
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000061733:average_brownfield",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000061733",
+      "candidate_type": "average_brownfield",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9131854996586918,
+      "line_loading_max_percent": 54.046166300997314,
+      "trafo_loading_max_percent": 10.352105170531082
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000061733:high_spare_capacity",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000061733",
+      "candidate_type": "high_spare_capacity",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9269868273585035,
+      "line_loading_max_percent": 40.339684529701344,
+      "trafo_loading_max_percent": 10.22834360657512
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000061733:weak_grid_conservative",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000061733",
+      "candidate_type": "weak_grid_conservative",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9163403560622903,
+      "line_loading_max_percent": 41.772208535556416,
+      "trafo_loading_max_percent": 10.299386143260394
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000081149:average_brownfield",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000081149",
+      "candidate_type": "average_brownfield",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9723852167761098,
+      "line_loading_max_percent": 42.09802358445156,
+      "trafo_loading_max_percent": 7.377745062226275
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000081149:efficient_short_route",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000081149",
+      "candidate_type": "efficient_short_route",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9768264021654931,
+      "line_loading_max_percent": 41.90890302699574,
+      "trafo_loading_max_percent": 7.348165239266037
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000081149:high_spare_capacity",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000081149",
+      "candidate_type": "high_spare_capacity",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.984973960833007,
+      "line_loading_max_percent": 27.259820191969403,
+      "trafo_loading_max_percent": 7.297178511682204
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000081149:route_uncertainty_longer_paths",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000081149",
+      "candidate_type": "route_uncertainty_longer_paths",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9630757312408491,
+      "line_loading_max_percent": 42.155340910230464,
+      "trafo_loading_max_percent": 7.440780384388725
+    },
+    {
+      "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000081149:weak_grid_conservative",
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000081149",
+      "candidate_type": "weak_grid_conservative",
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "v_min_pu": 0.9762995922182769,
+      "line_loading_max_percent": 41.239545127788496,
+      "trafo_loading_max_percent": 7.352876772697152
+    }
+  ],
+  "area_summary": [
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000010265",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 0,
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [
+        "powerflow_not_converged",
+        "v_min_below_configured_minimum"
+      ],
+      "public_ev_demand_point_count": 2,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 800.0,
+      "utilisation_band": "20-40%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011044",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 5,
+      "public_ev_count": 0,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [],
+      "public_ev_demand_point_count": 0,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 500.0,
+      "utilisation_band": "40-60%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011570",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 5,
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [],
+      "public_ev_demand_point_count": 1,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 500.0,
+      "utilisation_band": "40-60%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011666",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 0,
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [
+        "line_loading_above_base_threshold"
+      ],
+      "public_ev_demand_point_count": 1,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 500.0,
+      "utilisation_band": "40-60%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000011742",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 5,
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [],
+      "public_ev_demand_point_count": 1,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 500.0,
+      "utilisation_band": "20-40%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000022271",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 5,
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [],
+      "public_ev_demand_point_count": 2,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 800.0,
+      "utilisation_band": "0-20%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000030116",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 5,
+      "public_ev_count": 0,
+      "central_dense_caveat": true,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [],
+      "public_ev_demand_point_count": 0,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 750.0,
+      "utilisation_band": "80-100%",
+      "review_required": true
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000031727",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 5,
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [],
+      "public_ev_demand_point_count": 1,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 800.0,
+      "utilisation_band": "40-60%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000031739",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 0,
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [
+        "powerflow_not_converged",
+        "v_min_below_configured_minimum"
+      ],
+      "public_ev_demand_point_count": 1,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 800.0,
+      "utilisation_band": "40-60%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000031954",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 5,
+      "public_ev_count": 0,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [],
+      "public_ev_demand_point_count": 0,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 800.0,
+      "utilisation_band": "40-60%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000032040",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 0,
+      "public_ev_count": 0,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [
+        "line_loading_above_base_threshold;trafo_loading_above_base_threshold"
+      ],
+      "public_ev_demand_point_count": 0,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 1000.0,
+      "utilisation_band": "60-80%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000034218",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 5,
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [],
+      "public_ev_demand_point_count": 1,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 800.0,
+      "utilisation_band": "20-40%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000034548",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 5,
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [],
+      "public_ev_demand_point_count": 1,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 750.0,
+      "utilisation_band": "40-60%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000040167",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 5,
+      "public_ev_count": 1,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [],
+      "public_ev_demand_point_count": 1,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 800.0,
+      "utilisation_band": "20-40%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000050264",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 5,
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [],
+      "public_ev_demand_point_count": 2,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 500.0,
+      "utilisation_band": "60-80%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000060457",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 0,
+      "public_ev_count": 0,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [
+        "powerflow_not_converged",
+        "v_min_below_configured_minimum;line_loading_above_base_threshold;trafo_loading_above_base_threshold"
+      ],
+      "public_ev_demand_point_count": 0,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 800.0,
+      "utilisation_band": "80-100%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000061733",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 3,
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [
+        "v_min_below_configured_minimum"
+      ],
+      "public_ev_demand_point_count": 2,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 800.0,
+      "utilisation_band": "20-40%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000070022",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 0,
+      "public_ev_count": 0,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [
+        "powerflow_not_converged",
+        "v_min_below_configured_minimum;line_loading_above_base_threshold;trafo_loading_above_base_threshold"
+      ],
+      "public_ev_demand_point_count": 0,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 500.0,
+      "utilisation_band": "80-100%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000081149",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 5,
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [],
+      "public_ev_demand_point_count": 2,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 750.0,
+      "utilisation_band": "20-40%",
+      "review_required": false
+    },
+    {
+      "secondary_area_id": "phase3_9_secondary_area:LPN-S000000090708",
+      "candidate_count": 5,
+      "qa_pass_candidate_count": 0,
+      "public_ev_count": 2,
+      "central_dense_caveat": false,
+      "candidate_types": [
+        "average_brownfield",
+        "efficient_short_route",
+        "high_spare_capacity",
+        "route_uncertainty_longer_paths",
+        "weak_grid_conservative"
+      ],
+      "failure_reasons": [
+        "powerflow_not_converged",
+        "v_min_below_configured_minimum"
+      ],
+      "public_ev_demand_point_count": 2,
+      "depot_demand_point_count": 0,
+      "transformer_rating_source": "ukpn_secondary_postcode_area",
+      "onan_kva_total": 500.0,
+      "utilisation_band": "0-20%",
+      "review_required": false
+    }
+  ]
+}
