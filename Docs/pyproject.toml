@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "grid-ev-advisory"
+version = "0.1.0"
+description = "EV Schedule Advisory & Grid Safety Evaluation System"
+readme = "README.md"
+requires-python = ">=3.10.11"
+license = { text = "NONE" }
+
+# These are the core dependencies for Phase 0–1.
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "pydantic>=2.7.0",
+    "python-dotenv>=1.0.0",
+    "pandapower>=2.13.0",
+    "requests"
+]
+
+# This lets Python treat `src/` as the root for imports
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# Optional: tool configs we’ll use later
+[tool.black]
+line-length = 100
+target-version = ["py310"]
+
+[tool.isort]
+profile = "black"
+line_length = 100
+src_paths = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = "test_*.py"
