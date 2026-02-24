@@ -2311,3 +2311,712 @@ def run_pf_scenario(
     }
     event = {**label, "critical_event_kind": "scenario_argmax_stress"}
     return clean(label), steps, clean(event)
+
+
+def create_ev_loads(net: Any, bus_by_node_id: dict[str, int], bus_injections: pd.DataFrame) -> dict[str, int]:
+    indices: dict[str, int] = {}
+    if bus_injections.empty:
+        return indices
+    for bus_id in sorted(set(bus_injections["assigned_bus_id"].dropna().astype(str))):
+        bus_idx = bus_by_node_id.get(bus_id)
+        if bus_idx is None:
+            continue
+        idx = pp.create_load(net, bus=bus_idx, p_mw=0.0, q_mvar=0.0, name=f"synthetic_ev:{bus_id}")
+        net.load.loc[idx, "demand_point_id"] = f"synthetic_public_ev:{bus_id}"
+        net.load.loc[idx, "demand_type"] = "synthetic_public_ev"
+        net.load.loc[idx, "source_class"] = "pylovo_v3_dundee_style_public_ev_synthesis"
+        net.load.loc[idx, "production_eligible"] = True
+        indices[bus_id] = int(idx)
+    return indices
+
+
+def build_injection_lookup(bus_injections: pd.DataFrame) -> dict[int, dict[str, tuple[float, float]]]:
+    lookup: dict[int, dict[str, tuple[float, float]]] = {}
+    if bus_injections.empty:
+        return lookup
+    for row in bus_injections.to_dict(orient="records"):
+        time_index = int(row["time_index"])
+        bus_id = str(row["assigned_bus_id"])
+        lookup.setdefault(time_index, {})[bus_id] = (
+            float(row.get("p_ev_kw") or 0.0) / 1000.0,
+            float(row.get("q_ev_kvar") or 0.0) / 1000.0,
+        )
+    return lookup
+
+
+def apply_base_loads_for_ev_scenario(net: Any, load_meta: pd.DataFrame, scenario_family: str, profiles: dict[str, np.ndarray], time_index: int) -> None:
+    if load_meta.empty:
+        return
+    base_shape = float(profiles["base"][time_index])
+    boost = float(profiles["evening_boost"][time_index])
+    base_scale = BASE_MULTIPLIERS.get(scenario_family, 1.0) * base_shape
+    if scenario_family == "evening_peak_cluster":
+        base_scale *= boost * 1.05
+    for item in load_meta.to_dict(orient="records"):
+        idx = int(item["load_index"])
+        if bool(item.get("is_public_ev")):
+            net.load.loc[idx, "p_mw"] = 0.0
+            net.load.loc[idx, "q_mvar"] = 0.0
+            continue
+        net.load.loc[idx, "p_mw"] = float(item["base_p_mw"]) * base_scale
+        net.load.loc[idx, "q_mvar"] = float(item["base_q_mvar"]) * base_scale
+
+
+def apply_ev_injections(net: Any, ev_load_indices: dict[str, int], injections: dict[str, tuple[float, float]]) -> None:
+    for bus_id, idx in ev_load_indices.items():
+        p_mw, q_mvar = injections.get(bus_id, (0.0, 0.0))
+        net.load.loc[idx, "p_mw"] = p_mw
+        net.load.loc[idx, "q_mvar"] = q_mvar
+
+
+def build_missing_context_label(scenario: dict[str, Any], thresholds: dict[str, float]) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
+    label = {
+        "scenario_id": scenario["scenario_id"],
+        "topology_candidate_id": scenario["topology_candidate_id"],
+        "secondary_area_id": scenario["secondary_area_id"],
+        "topology_snapshot_id": V3_SNAPSHOT_ID,
+        "pf_converged": False,
+        "primary_class": "INFEASIBLE",
+        "subtier": None,
+        "sigma_max": thresholds["SIGMA_FAIL"],
+        "critical_time_index": 0,
+        "critical_constraint_family": "network_build_issue",
+        "critical_asset_id": scenario["topology_candidate_id"],
+        "critical_asset_type": "network",
+        "raw_margin": None,
+        "normalized_stress": thresholds["SIGMA_FAIL"],
+        "v_min_pu": None,
+        "v_max_pu": None,
+        "max_line_loading_percent": None,
+        "max_trafo_loading_percent": None,
+        "label_valid_for_gnn": False,
+        "reason_if_not_valid": "Pandapower network build issue for EV expanded scenario.",
+        "scenario_family": scenario["scenario_family"],
+        "area_functional_location": scenario.get("area_functional_location"),
+        "candidate_class": scenario.get("candidate_class"),
+        "alpha": scenario.get("alpha"),
+        "target_sigma": scenario.get("target_sigma"),
+        "source_scenario_id": scenario.get("source_scenario_id"),
+    }
+    steps = []
+    for time_index in range(TIMESTEPS):
+        steps.append(
+            {
+                "scenario_id": scenario["scenario_id"],
+                "time_index": time_index,
+                "sigma_t": thresholds["SIGMA_FAIL"],
+                "v_min_pu": None,
+                "v_max_pu": None,
+                "max_line_loading_percent": None,
+                "max_trafo_loading_percent": None,
+                "critical_asset_id": scenario["topology_candidate_id"],
+                "critical_asset_type": "network",
+                "critical_constraint_family": "network_build_issue",
+                "pf_converged": False,
+                "solver_error": "network_build_issue",
+                "topology_candidate_id": scenario["topology_candidate_id"],
+                "secondary_area_id": scenario["secondary_area_id"],
+                "scenario_family": scenario["scenario_family"],
+            }
+        )
+    return clean(label), clean(steps), clean({**label, "critical_event_kind": "scenario_argmax_stress"})
+
+
+def eligible_cases(selection: pd.DataFrame, visual_audit: pd.DataFrame) -> pd.DataFrame:
+    visual_ok_ids = set(
+        visual_audit.loc[visual_audit["visual_hard_issue_count"].fillna(0).astype(int).eq(0), "topology_candidate_id"].astype(str)
+    )
+    eligible = selection[
+        selection["label_valid_for_gnn"].fillna(False).astype(bool)
+        & ~selection["candidate_class"].astype(str).isin(BLOCKED_CLASSES)
+        & selection["topology_candidate_id"].astype(str).isin(visual_ok_ids)
+    ].copy()
+    return eligible.sort_values("area_functional_location").reset_index(drop=True)
+
+
+def update_manifest_with_label_results(manifest: pd.DataFrame, labels: pd.DataFrame) -> pd.DataFrame:
+    if manifest.empty or labels.empty:
+        return manifest
+    cols = ["scenario_id", "sigma_max", "primary_class", "subtier", "pf_converged", "label_valid_for_gnn"]
+    merged = manifest.drop(columns=[col for col in ["achieved_sigma", "primary_class", "subtier", "pf_converged", "label_valid_for_gnn"] if col in manifest.columns])
+    label_subset = labels[cols].rename(columns={"sigma_max": "achieved_sigma"})
+    return merged.merge(label_subset, on="scenario_id", how="left")
+
+
+def build_scenario_report(
+    *,
+    selection: pd.DataFrame,
+    eligible: pd.DataFrame,
+    ev_assignment: pd.DataFrame,
+    scenario_manifest: pd.DataFrame,
+    station_profiles: pd.DataFrame,
+    bus_injections: pd.DataFrame,
+    labels: pd.DataFrame,
+    visual_report: dict[str, Any],
+    visual_audit: pd.DataFrame,
+    prior_visual: dict[str, Any],
+    dundee_report: dict[str, Any],
+    classification: pd.DataFrame,
+    thresholds: dict[str, float],
+) -> dict[str, Any]:
+    energy_ok = energy_conservation_ok(station_profiles)
+    visual_hard_by_candidate = visual_hard_candidates(visual_audit)
+    label_visual_leakage = labels[
+        labels["label_valid_for_gnn"].fillna(False).astype(bool)
+        & labels["topology_candidate_id"].astype(str).isin(visual_hard_by_candidate)
+    ] if not labels.empty else pd.DataFrame()
+    no_leakage = no_artifact_no_load_visual_leakage(labels, selection, visual_hard_by_candidate)
+    boundary_near = boundary_near_sigma_count(labels)
+    screenshot_count = int(visual_report.get("summary", {}).get("screenshot_count", 0))
+    expected_initial = int(len(eligible) * len(INITIAL_SCENARIO_FAMILIES))
+    acceptance = {
+        "ev_schedule_synthesis_script_exists": (SCENARIO_FACTORY_ROOT / "pylovo_v3_ev_schedule_synthesis.py").exists(),
+        "visual_ev_topology_qa_script_exists": (SCENARIO_FACTORY_ROOT / "pylovo_v3_visual_ev_topology_qa.py").exists(),
+        "every_area_has_gis_and_schematic_screenshots": bool(visual_report.get("acceptance_gates", {}).get("every_area_has_gis_and_schematic_screenshots")),
+        "no_visual_hard_issue_enters_gnn_labels": label_visual_leakage.empty,
+        "every_ev_production_assignment_polygon_first_or_caveated": polygon_first_assignment_ok(ev_assignment),
+        "energy_conservation_passes_within_tolerance": energy_ok,
+        "expanded_pf_labels_exist": not labels.empty and LABELS_PARQUET.exists(),
+        "boundary_scenarios_exist_near_sigma_1": boundary_near > 0,
+        "no_artefact_no_load_visual_hard_issue_leakage": no_leakage,
+        "labels_exist_for_every_initial_eligible_case_and_scenario": int(len(scenario_manifest[scenario_manifest["scenario_family"].isin(INITIAL_SCENARIO_FAMILIES)])) == expected_initial and expected_initial > 0,
+    }
+    blockers = exact_blockers(acceptance, dundee_report)
+    if all(acceptance.values()) and dundee_report.get("dundee_dataset_present"):
+        verdict = "V3_EV_SYNTHESIS_VISUAL_QA_LABEL_EXPANSION_PASS"
+    elif labels.empty or not PUBLIC_EV_ASSIGNMENT_PATH.exists():
+        verdict = "V3_EV_SYNTHESIS_VISUAL_QA_LABEL_EXPANSION_BLOCKED"
+    else:
+        verdict = "V3_EV_SYNTHESIS_VISUAL_QA_LABEL_EXPANSION_PARTIAL"
+
+    class_counts = primary_class_counts(labels)
+    subtier_counts = labels["subtier"].astype("Int64").astype(str).value_counts().to_dict() if not labels.empty and "subtier" in labels.columns else {}
+    summary = {
+        "public_ev_stations_found": int(len(ev_assignment)),
+        "assigned_by_polygon_containment": int(
+            ev_assignment["station_inside_polygon"].fillna(False).astype(bool).sum()
+            - ev_assignment["polygon_overlap_count"].fillna(0).astype(int).gt(1).sum()
+        ) if not ev_assignment.empty else 0,
+        "outside_polygon_review_only": int((~ev_assignment["station_inside_polygon"].fillna(False).astype(bool)).sum()) if not ev_assignment.empty else 0,
+        "ambiguous_polygon_overlap": int(ev_assignment["polygon_overlap_count"].fillna(0).astype(int).gt(1).sum()) if not ev_assignment.empty else 0,
+        "assigned_to_valid_buses": int(ev_assignment["assignment_valid_for_labels"].fillna(False).astype(bool).sum()) if not ev_assignment.empty else 0,
+        "blocked_by_visual_geospatial_qa": int((~ev_assignment["assignment_valid_for_labels"].fillna(False).astype(bool)).sum()) if not ev_assignment.empty else 0,
+        "eligible_case_count": int(len(eligible)),
+        "generated_scenario_count": int(len(scenario_manifest)),
+        "expanded_label_count": int(len(labels)),
+        "expanded_primary_class_counts": class_counts,
+        "subtier_distribution": subtier_counts,
+        "boundary_scenarios_near_sigma_1_count": int(boundary_near),
+        "screenshot_count": screenshot_count,
+        "visual_hard_issue_count": int(visual_report.get("summary", {}).get("visual_hard_issue_count", 0)),
+        "visual_warning_count": int(visual_report.get("summary", {}).get("visual_warning_count", 0)),
+        "gnn_valid_expanded_label_count": int(labels["label_valid_for_gnn"].fillna(False).astype(bool).sum()) if not labels.empty else 0,
+        "energy_profile_row_count": int(len(station_profiles)),
+        "bus_injection_row_count": int(len(bus_injections)),
+    }
+    return clean(
+        {
+            "artifact": "pylovo_v3_ev_schedule_generation_report",
+            "snapshot_id": OUTPUT_SNAPSHOT_ID,
+            "expanded_label_snapshot_id": EXPANDED_LABEL_SNAPSHOT_ID,
+            "topology_snapshot_id": V3_SNAPSHOT_ID,
+            "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+            "verdict": verdict,
+            "summary": summary,
+            "acceptance_gates": acceptance,
+            "blockers": blockers,
+            "dundee_prior": dundee_report,
+            "prompt3_visual_qa": prior_visual,
+            "thresholds": thresholds,
+            "scenario_families": SCENARIO_FAMILIES,
+            "source_files": {
+                "valid_case_selection": relpath(VALID_SELECTION_JSON),
+                "violation_classification": relpath(CLASSIFICATION_JSON),
+                "public_ev_assignment": relpath(PUBLIC_EV_ASSIGNMENT_PATH),
+                "dundee_sessions_root": relpath(DUNDEE_SESSIONS_ROOT),
+                "v3_snapshot": relpath(V3_ROOT),
+                "prompt3_labels": relpath(PROMPT3_OUTPUT_ROOT / "labels.parquet"),
+            },
+            "outputs": {
+                "ev_station_profiles": relpath(STATION_PROFILES_PARQUET),
+                "ev_bus_injections": relpath(BUS_INJECTIONS_PARQUET),
+                "scenario_manifest": relpath(SCENARIO_MANIFEST_PARQUET),
+                "ev_assignment_table": relpath(EV_ASSIGNMENT_PARQUET),
+                "scenario_generation_report_json": relpath(SCENARIO_REPORT_JSON),
+                "scenario_generation_report_md": relpath(SCENARIO_REPORT_MD),
+                "visual_qa": relpath(VISUAL_ROOT),
+                "expanded_labels": relpath(LABELS_PARQUET),
+                "expanded_per_step_summary": relpath(PER_STEP_PARQUET),
+                "expanded_critical_events": relpath(CRITICAL_EVENTS_PARQUET),
+                "expanded_pf_report_json": relpath(PF_REPORT_JSON),
+                "expanded_pf_report_md": relpath(PF_REPORT_MD),
+                "visual_gate_report_json": relpath(VISUAL_GATE_REPORT_JSON),
+                "visual_gate_report_md": relpath(VISUAL_GATE_REPORT_MD),
+            },
+            "next_prompt_5_scale_100_command": (
+                "python implementation_root/scenario_factory/pylovo_v3_ev_schedule_synthesis.py "
+                "--scale-cases 100 --input-snapshot phase39_pylovo_v3_topology_ready_020"
+            ),
+            "classification_context_counts": classification["candidate_class"].value_counts().to_dict() if not classification.empty and "candidate_class" in classification.columns else {},
+        }
+    )
+
+
+def build_pf_report(
+    *,
+    scenario_report: dict[str, Any],
+    labels: pd.DataFrame,
+    per_step: pd.DataFrame,
+    critical_events: pd.DataFrame,
+    thresholds: dict[str, float],
+) -> dict[str, Any]:
+    acceptance = {
+        "labels_exist": not labels.empty and LABELS_PARQUET.exists(),
+        "per_step_summary_exists": not per_step.empty and PER_STEP_PARQUET.exists(),
+        "critical_events_exist": not critical_events.empty and CRITICAL_EVENTS_PARQUET.exists(),
+        "stress_index_values_match_class_mapping": stress_class_mapping_ok(labels, thresholds),
+        "nonconvergence_is_infeasible": nonconvergence_ok(labels),
+        "critical_attribution_present_for_near_violation": critical_attribution_ok(labels),
+        "no_visual_or_selection_leakage": scenario_report["acceptance_gates"]["no_artefact_no_load_visual_hard_issue_leakage"],
+    }
+    verdict = scenario_report["verdict"]
+    return clean(
+        {
+            "artifact": "pylovo_v3_expanded_pf_label_factory_report",
+            "snapshot_id": EXPANDED_LABEL_SNAPSHOT_ID,
+            "topology_snapshot_id": V3_SNAPSHOT_ID,
+            "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+            "verdict": verdict,
+            "thresholds": thresholds,
+            "summary": {
+                "label_count": int(len(labels)),
+                "per_step_row_count": int(len(per_step)),
+                "critical_event_count": int(len(critical_events)),
+                "primary_class_counts": primary_class_counts(labels),
+                "subtier_distribution": labels["subtier"].astype("Int64").astype(str).value_counts().to_dict() if not labels.empty and "subtier" in labels.columns else {},
+                "label_valid_for_gnn_count": int(labels["label_valid_for_gnn"].fillna(False).astype(bool).sum()) if not labels.empty else 0,
+            },
+            "acceptance_gates": acceptance,
+            "outputs": scenario_report["outputs"],
+        }
+    )
+
+
+def build_visual_gate_report(labels: pd.DataFrame, visual_audit: pd.DataFrame, selection: pd.DataFrame) -> dict[str, Any]:
+    hard_candidates = visual_hard_candidates(visual_audit)
+    leakage = labels[
+        labels["label_valid_for_gnn"].fillna(False).astype(bool)
+        & labels["topology_candidate_id"].astype(str).isin(hard_candidates)
+    ] if not labels.empty else pd.DataFrame()
+    selection_by_id = selection.set_index("topology_candidate_id").to_dict(orient="index")
+    blocked_rows = []
+    for row in labels.to_dict(orient="records"):
+        meta = selection_by_id.get(row["topology_candidate_id"], {})
+        if str(meta.get("candidate_class")) in BLOCKED_CLASSES or not bool(meta.get("label_valid_for_gnn")):
+            blocked_rows.append(row["scenario_id"])
+    acceptance = {
+        "no_visual_hard_issue_label_valid_for_gnn": leakage.empty,
+        "no_blocked_selection_case_labelled": len(blocked_rows) == 0,
+    }
+    return clean(
+        {
+            "artifact": "pylovo_v3_expanded_label_visual_gate_report",
+            "snapshot_id": EXPANDED_LABEL_SNAPSHOT_ID,
+            "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+            "verdict": "PASS" if all(acceptance.values()) else "PARTIAL",
+            "acceptance_gates": acceptance,
+            "summary": {
+                "visual_hard_candidate_count": len(hard_candidates),
+                "visual_hard_label_leakage_count": int(len(leakage)),
+                "blocked_selection_label_count": int(len(blocked_rows)),
+                "label_valid_for_gnn_count": int(labels["label_valid_for_gnn"].fillna(False).astype(bool).sum()) if not labels.empty else 0,
+            },
+            "visual_hard_candidate_ids": sorted(hard_candidates),
+            "blocked_selection_scenario_ids": blocked_rows[:50],
+        }
+    )
+
+
+def primary_class_counts(labels: pd.DataFrame) -> dict[str, int]:
+    counts = labels["primary_class"].value_counts().to_dict() if not labels.empty else {}
+    return {klass: int(counts.get(klass, 0)) for klass in ["SAFE", "NEAR", "VIOLATION", "INFEASIBLE"]}
+
+
+def energy_conservation_ok(station_profiles: pd.DataFrame) -> bool:
+    if station_profiles.empty:
+        return True
+    grouped = station_profiles.groupby("session_id").agg(
+        requested=("requested_energy_kwh", "first"),
+        delivered=("p_kw", lambda s: float(pd.to_numeric(s, errors="coerce").fillna(0.0).sum()) * DELTA_T_HOURS),
+        missing=("missing_energy_kwh", "first"),
+    )
+    residual = (grouped["requested"] - grouped["delivered"] - grouped["missing"]).abs()
+    return bool(residual.le(1e-4).all())
+
+
+def no_artifact_no_load_visual_leakage(labels: pd.DataFrame, selection: pd.DataFrame, visual_hard: set[str]) -> bool:
+    if labels.empty:
+        return False
+    selection_by_id = selection.set_index("topology_candidate_id").to_dict(orient="index")
+    for row in labels.to_dict(orient="records"):
+        meta = selection_by_id.get(row["topology_candidate_id"], {})
+        if str(meta.get("candidate_class")) in BLOCKED_CLASSES:
+            return False
+        if not bool(meta.get("label_valid_for_gnn")):
+            return False
+        if row["topology_candidate_id"] in visual_hard and bool(row.get("label_valid_for_gnn")):
+            return False
+    return True
+
+
+def visual_hard_candidates(visual_audit: pd.DataFrame) -> set[str]:
+    if visual_audit.empty:
+        return set()
+    return set(visual_audit.loc[visual_audit["visual_hard_issue_count"].fillna(0).astype(int).gt(0), "topology_candidate_id"].astype(str))
+
+
+def boundary_near_sigma_count(labels: pd.DataFrame) -> int:
+    if labels.empty:
+        return 0
+    subset = labels[labels["scenario_family"].astype(str).eq("boundary_near_limit_search")].copy()
+    if subset.empty:
+        return 0
+    sigma = pd.to_numeric(subset["sigma_max"], errors="coerce")
+    return int((sigma - 1.0).abs().le(BOUNDARY_TOLERANCE_FOR_REPORT).sum())
+
+
+def polygon_first_assignment_ok(ev_assignment: pd.DataFrame) -> bool:
+    if ev_assignment.empty:
+        return False
+    valid = ev_assignment[ev_assignment["assignment_valid_for_labels"].fillna(False).astype(bool)]
+    if valid.empty:
+        return True
+    return bool(
+        valid["station_inside_polygon"].fillna(False).astype(bool).all()
+        and valid["polygon_overlap_count"].fillna(0).astype(int).eq(1).all()
+        and valid["assignment_method"].astype(str).str.contains("polygon_containment", regex=False).all()
+        and ~valid["cross_polygon_assignment"].fillna(False).astype(bool).any()
+    )
+
+
+def exact_blockers(acceptance: dict[str, bool], dundee_report: dict[str, Any]) -> list[str]:
+    blockers = [key for key, value in acceptance.items() if not value]
+    if not dundee_report.get("dundee_dataset_present"):
+        blockers.append(f"missing_dundee_path:{dundee_report.get('missing_dundee_path')}")
+    return blockers
+
+
+def stress_class_mapping_ok(labels: pd.DataFrame, thresholds: dict[str, float]) -> bool:
+    if labels.empty:
+        return False
+    for row in labels.to_dict(orient="records"):
+        sigma = float(row["sigma_max"])
+        klass = str(row["primary_class"])
+        converged = bool(row["pf_converged"])
+        if not converged and klass != "INFEASIBLE":
+            return False
+        if klass == "INFEASIBLE" and (converged or abs(sigma - thresholds["SIGMA_FAIL"]) > 1e-9):
+            return False
+        if converged and sigma <= 1e-12 and klass != "SAFE":
+            return False
+        if converged and 1e-12 < sigma <= 1.0 and klass != "NEAR":
+            return False
+        if converged and sigma > 1.0 and klass != "VIOLATION":
+            return False
+    return True
+
+
+def nonconvergence_ok(labels: pd.DataFrame) -> bool:
+    if labels.empty:
+        return False
+    bad = labels[(~labels["pf_converged"].fillna(False).astype(bool)) & (labels["primary_class"].astype(str) != "INFEASIBLE")]
+    infeasible = labels[labels["primary_class"].astype(str).eq("INFEASIBLE")]
+    return bool(bad.empty and not infeasible["label_valid_for_gnn"].fillna(False).astype(bool).any())
+
+
+def critical_attribution_ok(labels: pd.DataFrame) -> bool:
+    subset = labels[labels["primary_class"].astype(str).isin(["NEAR", "VIOLATION"])]
+    if subset.empty:
+        return True
+    return bool(
+        subset["critical_asset_id"].notna().all()
+        and subset["critical_asset_type"].notna().all()
+        and subset["critical_constraint_family"].notna().all()
+        and (subset["critical_asset_id"].astype(str) != "").all()
+    )
+
+
+def render_scenario_report_md(report: dict[str, Any]) -> str:
+    lines = [
+        "# PyLoVo v3 EV Schedule Synthesis Report",
+        "",
+        f"Verdict: `{report['verdict']}`",
+        "",
+        "## Summary",
+        "",
+    ]
+    for key, value in report["summary"].items():
+        lines.append(f"- {key}: `{value}`")
+    lines.extend(["", "## Acceptance Gates", ""])
+    for key, value in report["acceptance_gates"].items():
+        lines.append(f"- {key}: `{value}`")
+    lines.extend(["", "## Blockers", ""])
+    if report["blockers"]:
+        for blocker in report["blockers"]:
+            lines.append(f"- {blocker}")
+    else:
+        lines.append("- none")
+    lines.extend(["", "## Next Command", "", f"`{report['next_prompt_5_scale_100_command']}`", "", "## Outputs", ""])
+    for key, value in report["outputs"].items():
+        lines.append(f"- {key}: `{value}`")
+    return "\n".join(lines)
+
+
+def render_pf_report_md(report: dict[str, Any]) -> str:
+    lines = [
+        "# PyLoVo v3 Expanded PF Label Factory Report",
+        "",
+        f"Verdict: `{report['verdict']}`",
+        "",
+        "## Summary",
+        "",
+    ]
+    for key, value in report["summary"].items():
+        lines.append(f"- {key}: `{value}`")
+    lines.extend(["", "## Acceptance Gates", ""])
+    for key, value in report["acceptance_gates"].items():
+        lines.append(f"- {key}: `{value}`")
+    lines.extend(["", "## Outputs", ""])
+    for key in ["expanded_labels", "expanded_per_step_summary", "expanded_critical_events", "visual_gate_report_json"]:
+        lines.append(f"- {key}: `{report['outputs'].get(key)}`")
+    return "\n".join(lines)
+
+
+def render_visual_gate_report_md(report: dict[str, Any]) -> str:
+    lines = [
+        "# PyLoVo v3 Expanded Label Visual Gate Report",
+        "",
+        f"Verdict: `{report['verdict']}`",
+        "",
+        "## Summary",
+        "",
+    ]
+    for key, value in report["summary"].items():
+        lines.append(f"- {key}: `{value}`")
+    lines.extend(["", "## Acceptance Gates", ""])
+    for key, value in report["acceptance_gates"].items():
+        lines.append(f"- {key}: `{value}`")
+    return "\n".join(lines)
+
+
+def ensure_profile_schema(frame: pd.DataFrame) -> pd.DataFrame:
+    columns = [
+        "scenario_id",
+        "scenario_family",
+        "session_id",
+        "station_id",
+        "assigned_bus_id",
+        "secondary_area_id",
+        "area_functional_location",
+        "time_index",
+        "delta_t_hours",
+        "arrival_time_h",
+        "departure_time_h",
+        "duration_h",
+        "requested_energy_kwh",
+        "delivered_energy_kwh",
+        "missing_energy_kwh",
+        "max_power_kw",
+        "p_kw",
+        "q_kvar",
+        "energy_truncated",
+        "connector_power_source",
+        "source_method",
+        "sampled_from_dataset",
+        "caveat",
+        "random_seed",
+        "alpha",
+        "target_sigma",
+        "source_scenario_id",
+    ]
+    for col in columns:
+        if col not in frame.columns:
+            frame[col] = pd.Series(dtype=object)
+    return frame[columns]
+
+
+def ensure_bus_injection_schema(frame: pd.DataFrame) -> pd.DataFrame:
+    columns = [
+        "scenario_id",
+        "scenario_family",
+        "topology_candidate_id",
+        "secondary_area_id",
+        "area_functional_location",
+        "assigned_bus_id",
+        "assigned_bus_x",
+        "assigned_bus_y",
+        "time_index",
+        "p_ev_kw",
+        "q_ev_kvar",
+        "ev_energy_kwh",
+        "session_count",
+        "station_count",
+        "source_method",
+        "sampled_from_dataset",
+        "caveat",
+    ]
+    for col in columns:
+        if col not in frame.columns:
+            frame[col] = pd.Series(dtype=object)
+    return frame[columns + [col for col in frame.columns if col not in columns]]
+
+
+def session_count_for_station(scenario_family: str, station: dict[str, Any]) -> int:
+    count = SESSION_COUNT_BY_FAMILY.get(scenario_family, 0)
+    proxy_kw = numeric_or_none(station.get("existing_public_ev_kw_proxy")) or 0.0
+    if proxy_kw >= 43.0 and scenario_family in {"medium_public_ev", "high_public_ev", "rapid_charger_cluster"}:
+        count += 1
+    if proxy_kw >= 90.0 and scenario_family in {"high_public_ev", "rapid_charger_cluster"}:
+        count += 1
+    return int(count)
+
+
+def choose_pmax_kw(
+    *,
+    station: dict[str, Any],
+    dundee_prior: pd.DataFrame,
+    charger_class: str,
+    scenario_family: str,
+    station_rating_kw: float | None,
+) -> tuple[float, str]:
+    if station_rating_kw is not None and station_rating_kw > 0:
+        return station_rating_kw, "station_connector_rating_kw"
+    subset = dundee_prior[dundee_prior["charger_class"].astype(str).eq(charger_class)]
+    if subset.empty:
+        subset = dundee_prior
+    q = 0.50
+    if scenario_family in {"high_public_ev", "rapid_charger_cluster"}:
+        q = 0.75
+    inferred = float(pd.to_numeric(subset["avg_power_kw"], errors="coerce").dropna().quantile(q))
+    inferred = float(np.clip(inferred, 3.7, 150.0))
+    return inferred, f"dundee_avg_power_q{int(q * 100)}"
+
+
+def station_charger_class(station: dict[str, Any]) -> str:
+    proxy = numeric_or_none(station.get("existing_public_ev_kw_proxy")) or 0.0
+    if proxy >= 100.0:
+        return "Ultra-Rapid"
+    if proxy >= 43.0:
+        return "Rapid"
+    return "AC"
+
+
+def normalise_charger_class(value: Any) -> str:
+    text = str(value or "").lower()
+    if "ultra" in text:
+        return "Ultra-Rapid"
+    if "rapid" in text or "dc" in text:
+        return "Rapid"
+    return "AC"
+
+
+def quantiles(values: pd.Series, qs: list[float]) -> dict[str, float]:
+    series = pd.to_numeric(values, errors="coerce").dropna()
+    if series.empty:
+        return {}
+    return {str(q): float(series.quantile(q)) for q in qs}
+
+
+def min_nullable(values: pd.Series) -> float | None:
+    values = pd.to_numeric(values, errors="coerce").dropna()
+    return float(values.min()) if not values.empty else None
+
+
+def max_nullable(values: pd.Series) -> float | None:
+    values = pd.to_numeric(values, errors="coerce").dropna()
+    return float(values.max()) if not values.empty else None
+
+
+def area_name(row: dict[str, Any]) -> str:
+    return str(row.get("area_functional_location") or str(row.get("secondary_area_id", "")).split(":")[-1])
+
+
+def scenario_id_for(area: str, family: str) -> str:
+    return f"pylovo_v3_ev__{family}__{safe_name(area)}"
+
+
+def stable_seed(value: Any) -> int:
+    digest = hashlib.sha256(str(value).encode("utf-8")).hexdigest()
+    return int(digest[:12], 16) % (2**32 - 1)
+
+
+def numeric_or_none(value: Any) -> float | None:
+    try:
+        if value is None or pd.isna(value):
+            return None
+        number = float(value)
+    except Exception:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def unique_list(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    result: list[str] = []
+    for value in values:
+        if value in seen:
+            continue
+        seen.add(value)
+        result.append(value)
+    return result
+
+
+def safe_name(value: Any) -> str:
+    return "".join(ch if ch.isalnum() else "_" for ch in str(value)).strip("_")
+
+
+def relpath(path: Path) -> str:
+    try:
+        return str(path.resolve().relative_to(REPO_ROOT))
+    except Exception:
+        return str(path)
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(clean(payload), indent=2, allow_nan=False), encoding="utf-8")
+
+
+def clean(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(key): clean(val) for key, val in value.items()}
+    if isinstance(value, list):
+        return [clean(item) for item in value]
+    if isinstance(value, tuple):
+        return [clean(item) for item in value]
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, pd.Timestamp):
+        return value.isoformat()
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, np.floating):
+        value = float(value)
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, np.ndarray):
+        return [clean(item) for item in value.tolist()]
+    try:
+        if pd.isna(value):
+            return None
+    except Exception:
+        pass
+    return value
+
+
+if __name__ == "__main__":
+    main()
