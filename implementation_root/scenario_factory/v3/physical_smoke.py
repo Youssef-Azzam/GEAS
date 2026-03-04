@@ -1054,3 +1054,495 @@ def _build_injection_timeseries(
         result.attrs["row_count"] = row_count
         return result
     return pd.DataFrame.from_records(rows, columns=INJECTION_TIMESERIES_COLUMNS)
+
+
+def _injection_row(
+    scenario: pd.Series,
+    electrical_node_id: str,
+    time_index: int,
+    injection_type: str,
+    p_kw: float,
+    q_kvar: float,
+    production_proxy: bool,
+    stress_training: bool,
+    synthetic_stress: bool,
+    synthetic_ev_session: bool,
+    profile_source: str,
+    source_dataset: str,
+    session_ids_json: str = "",
+    ev_session_source_mix: str = "",
+    ev_session_use_case_mix: str = "",
+    ev_charger_current_mix: str = "",
+    power_factor: float | None = None,
+) -> dict[str, Any]:
+    pf = _safe_float(power_factor, 0.95 if synthetic_ev_session else 0.97)
+    return {
+        "scenario_id": scenario["scenario_id"],
+        "secondary_area_id": scenario["secondary_area_id"],
+        "electrical_node_id": electrical_node_id,
+        "time_index": int(time_index),
+        "injection_type": injection_type,
+        "p_kw": float(max(p_kw, 0.0)),
+        "q_kvar": float(max(q_kvar, 0.0)),
+        "production_proxy": production_proxy,
+        "stress_training": stress_training,
+        "synthetic_stress": synthetic_stress,
+        "synthetic_ev_session": synthetic_ev_session,
+        "controllable": bool(synthetic_ev_session or "ev" in str(injection_type).lower()),
+        "profile_source": profile_source,
+        "base_profile_source": "ukpn_base_load_calibration_v3_smoke_shape",
+        "ev_profile_source": profile_source if synthetic_ev_session else "",
+        "source_dataset": source_dataset,
+        "session_ids_json": session_ids_json,
+        "ev_session_source_mix_json": ev_session_source_mix,
+        "ev_session_use_case_mix_json": ev_session_use_case_mix,
+        "ev_charger_current_mix_json": ev_charger_current_mix,
+        "power_factor": float(pf),
+    }
+
+
+def _ev_session_lookup(ev_sessions: pd.DataFrame | None) -> dict[str, dict[str, Any]]:
+    if ev_sessions is None or ev_sessions.empty or "session_id" not in ev_sessions.columns:
+        return {}
+    lookup: dict[str, dict[str, Any]] = {}
+    for _, row in ev_sessions.drop_duplicates(subset=["session_id"], keep="first").iterrows():
+        session_id = str(row.get("session_id", "")).strip()
+        if session_id:
+            lookup[session_id] = row.to_dict()
+    return lookup
+
+
+def _scenario_ev_replay_profile(
+    scenario: pd.Series,
+    ev_session_lookup: dict[str, dict[str, Any]],
+    timesteps: int,
+) -> tuple[np.ndarray, str, str, float]:
+    """Build the EV profile from selected empirical sessions.
+
+    The scenario table stores compact `session_ids_json`; Kaggle therefore does
+    not need raw ACN/Dundee/Optimise Prime files at worker runtime.  It needs
+    only the normalized `ev_session_library.parquet` rows referenced here.
+    """
+
+    fallback = _ev_profile(str(scenario["scenario_family"]), timesteps)
+    try:
+        session_ids = json.loads(str(scenario.get("session_ids_json", "[]")))
+    except Exception:
+        session_ids = []
+    session_ids = [str(value) for value in session_ids if str(value)]
+    if not session_ids or not ev_session_lookup:
+        return fallback, "v3_family_shape_fallback_no_session_lookup", "missing_session_lookup", 0.95
+
+    step_hours = 24.0 / max(float(timesteps), 1.0)
+    curve = np.zeros(timesteps, dtype=float)
+    source_counts: dict[str, int] = {}
+    pf_weighted_sum = 0.0
+    pf_weight = 0.0
+    matched_count = 0
+    for session_id in session_ids:
+        record = ev_session_lookup.get(session_id)
+        if not record:
+            continue
+        arrival = int(_safe_float(record.get("arrival_step"), 0.0)) % max(timesteps, 1)
+        duration = max(1, int(_safe_float(record.get("duration_steps"), 1.0)))
+        energy_kwh = max(0.0, _safe_float(record.get("energy_kwh"), 0.0))
+        peak_kw = max(0.0, _safe_float(record.get("peak_kw"), 0.0))
+        rating_kw = max(0.0, _safe_float(record.get("charger_rating_kw"), peak_kw))
+        if rating_kw <= 0 and peak_kw <= 0:
+            continue
+        average_kw = energy_kwh / max(duration * step_hours, 1e-9)
+        power_kw = min(value for value in [average_kw, peak_kw or rating_kw, rating_kw or peak_kw] if value > 0)
+        if power_kw <= 0:
+            continue
+        for offset in range(duration):
+            curve[(arrival + offset) % timesteps] += power_kw
+        source = str(record.get("source_dataset", "unknown_ev_session_source"))
+        source_counts[source] = source_counts.get(source, 0) + 1
+        pf = min(1.0, max(0.80, _safe_float(record.get("power_factor"), 0.95)))
+        pf_weighted_sum += pf * power_kw * duration
+        pf_weight += power_kw * duration
+        matched_count += 1
+
+    if matched_count <= 0 or float(curve.max()) <= 0.0:
+        return fallback, "v3_family_shape_fallback_missing_selected_sessions", "missing_selected_sessions", 0.95
+
+    profile = curve / max(float(curve.max()), 1e-9)
+    source_mix = json.dumps(source_counts, sort_keys=True)
+    power_factor = pf_weighted_sum / max(pf_weight, 1e-9)
+    return profile, "v3_empirical_selected_session_curve_replay", source_mix, float(power_factor)
+
+
+def _base_distribution_nodes(area_nodes: pd.DataFrame) -> list[tuple[str, float]]:
+    frame = area_nodes.copy()
+    frame["p_base_kw"] = pd.to_numeric(frame.get("p_base_kw", 0.0), errors="coerce").fillna(0.0)
+    load_nodes = frame[frame["p_base_kw"] > 0].copy()
+    if load_nodes.empty:
+        role = frame.get("bus_role", pd.Series("", index=frame.index)).astype(str)
+        load_nodes = frame[role.str.contains("load|service", case=False, na=False)].copy()
+    if load_nodes.empty:
+        load_nodes = frame[~frame.get("node_type", pd.Series("", index=frame.index)).astype(str).str.contains("transformer", case=False, na=False)].head(1).copy()
+    if load_nodes.empty:
+        return []
+    weights = pd.to_numeric(load_nodes.get("p_base_kw", 1.0), errors="coerce").fillna(0.0).clip(lower=0.0)
+    if float(weights.sum()) <= 0:
+        weights = pd.Series(1.0, index=load_nodes.index)
+    weights = weights / float(weights.sum())
+    return [(str(row["electrical_node_id"]), float(weights.loc[idx])) for idx, row in load_nodes.iterrows()]
+
+
+def _scenario_pcc_nodes(scenario: pd.Series, area_pcc: pd.DataFrame) -> list[tuple[str, float]]:
+    try:
+        raw_nodes = json.loads(str(scenario.get("active_pcc_node_ids_json", "[]")))
+    except Exception:
+        raw_nodes = []
+    nodes = [str(value) for value in raw_nodes if str(value)]
+    if not nodes and not area_pcc.empty:
+        nodes = [str(value) for value in area_pcc["pcc_node_id"].dropna().head(3).tolist()]
+    nodes = sorted(set(nodes))
+    if not nodes:
+        return []
+    share = 1.0 / len(nodes)
+    return [(node, share) for node in nodes]
+
+
+def _load_smoke_topology_nodes(selected_areas: pd.DataFrame) -> pd.DataFrame:
+    frames = []
+    for topology_root, group in selected_areas.groupby("topology_root", dropna=True):
+        areas = set(group["secondary_area_id"].astype(str))
+        nodes = pd.read_parquet(Path(str(topology_root)) / "electrical_nodes.parquet")
+        frames.append(nodes[nodes["secondary_area_id"].astype(str).isin(areas)].copy())
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+
+def _base_profile(timesteps: int) -> np.ndarray:
+    x = np.arange(timesteps, dtype=float)
+    morning = np.exp(-0.5 * ((x - 16.0) / 5.5) ** 2)
+    evening = np.exp(-0.5 * ((x - 36.0) / 6.0) ** 2)
+    profile = 0.35 + 0.20 * morning + 0.65 * evening
+    return profile / max(float(profile.max()), 1e-9)
+
+
+def _ev_profile(family: str, timesteps: int) -> np.ndarray:
+    family_lower = family.lower()
+    x = np.arange(timesteps, dtype=float)
+    if "overnight" in family_lower:
+        profile = np.exp(-0.5 * ((x - 4.0) / 5.0) ** 2) + 0.7 * np.exp(-0.5 * ((x - 44.0) / 5.0) ** 2)
+    elif "daytime" in family_lower or "destination" in family_lower:
+        profile = np.exp(-0.5 * ((x - 25.0) / 6.0) ** 2)
+    elif "fleet" in family_lower or "depot" in family_lower:
+        profile = np.exp(-0.5 * ((x - 10.0) / 4.5) ** 2) + 0.8 * np.exp(-0.5 * ((x - 38.0) / 4.5) ** 2)
+    else:
+        profile = np.exp(-0.5 * ((x - 36.0) / 5.0) ** 2)
+    profile = np.maximum(profile, 0.0)
+    return profile / max(float(profile.max()), 1e-9)
+
+
+def _default_critical_step(family: str) -> int:
+    family_lower = str(family).lower()
+    if "overnight" in family_lower:
+        return 4
+    if "daytime" in family_lower or "destination" in family_lower:
+        return 25
+    if "fleet" in family_lower or "depot" in family_lower:
+        return 38
+    return 36
+
+
+def _is_smoke_eligible(row: pd.Series) -> bool:
+    return not _smoke_rejection_reasons(row)
+
+
+def _smoke_rejection_reasons(row: pd.Series) -> str:
+    reasons = []
+    if not str(row.get("secondary_area_id", "")).strip():
+        reasons.append("missing_secondary_area_id")
+    if _safe_float(row.get("base_peak_kw")) <= 0:
+        reasons.append("missing_base_load")
+    if _safe_float(row.get("transformer_kva")) <= 0:
+        reasons.append("missing_transformer_rating")
+    if str(row.get("constraint_status", "")) != "secondary_constraint_available":
+        reasons.append(f"constraint_{row.get('constraint_status', 'missing')}")
+    if _safe_int(row.get("assigned_pcc_count")) <= 0:
+        reasons.append("no_assigned_pcc")
+    if not str(row.get("topology_root", "")).strip() or str(row.get("topology_root", "nan")) == "nan":
+        reasons.append("missing_topology_root")
+    for flag in ("visual_hard", "density_hard", "topology_hard", "production_base_invalid"):
+        if _safe_bool(row.get(flag)):
+            reasons.append(flag)
+    return ";".join(reasons)
+
+
+def _q_from_p(p_kw: float, power_factor: float) -> float:
+    pf = min(max(float(power_factor), 0.1), 1.0)
+    return abs(float(p_kw)) * math.tan(math.acos(pf))
+
+
+def _readiness_decision(blockers: list[str], run_real_pf: bool) -> str:
+    if not run_real_pf:
+        return "PAUSE_FIX_PANDAPOWER_BUILD"
+    if not blockers:
+        return "READY_FOR_500_AREA_V3_SMOKE"
+    if any("scenario" in blocker for blocker in blockers):
+        return "PAUSE_FIX_SCENARIO_EXPORT"
+    if any("missing_required_pf_files" in blocker or "label" in blocker for blocker in blockers):
+        return "PAUSE_FIX_PANDAPOWER_BUILD"
+    if any("quarantine" in blocker or "severity" in blocker for blocker in blockers):
+        return "PAUSE_FIX_LABEL_QA"
+    return "PAUSE_FIX_PCC_OR_BASE_LOAD"
+
+
+def _safe_read_parquet(path: Path) -> pd.DataFrame:
+    if not path.exists():
+        return pd.DataFrame()
+    try:
+        return pd.read_parquet(path)
+    except Exception:
+        return pd.DataFrame()
+
+
+def _safe_read_json(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _update_json(path: Path, updates: dict[str, Any]) -> None:
+    payload = _safe_read_json(path)
+    payload.update(updates)
+    path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+
+
+def _sum_numeric(values: pd.Series) -> float:
+    return float(pd.to_numeric(values, errors="coerce").fillna(0.0).sum())
+
+
+def _max_numeric(values: pd.Series) -> float:
+    numeric = pd.to_numeric(values, errors="coerce").dropna()
+    return float(numeric.max()) if len(numeric) else 0.0
+
+
+def _safe_float(value: object, default: float = 0.0) -> float:
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return default
+    return out if np.isfinite(out) else default
+
+
+def _safe_int(value: object, default: int = 0) -> int:
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_bool(value: object) -> bool:
+    if value is None:
+        return False
+    try:
+        if pd.isna(value):
+            return False
+    except (TypeError, ValueError):
+        pass
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"true", "1", "yes", "y"}
+
+
+def _rate(series: pd.Series | None) -> float:
+    if series is None or len(series) == 0:
+        return 0.0
+    return float(series.fillna(False).astype(bool).sum() / len(series))
+
+
+def _counts(frame: pd.DataFrame, column: str) -> dict[str, int]:
+    if frame.empty or column not in frame.columns:
+        return {}
+    return {str(k): int(v) for k, v in frame[column].astype(str).value_counts(dropna=False).to_dict().items()}
+
+
+def _exploded_counts(frame: pd.DataFrame, column: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    if frame.empty or column not in frame.columns:
+        return counts
+    for value in frame[column].dropna().astype(str):
+        for part in value.split(";"):
+            reason = part.strip()
+            if not reason:
+                continue
+            counts[reason] = counts.get(reason, 0) + 1
+    return dict(sorted(counts.items(), key=lambda item: (-item[1], item[0])))
+
+
+def _dict_counts_frame(counts: dict[str, Any], key_name: str, value_name: str = "count") -> pd.DataFrame:
+    return pd.DataFrame([{key_name: key, value_name: value} for key, value in counts.items()])
+
+
+def _runtime_estimate_frame(estimates: dict[str, Any]) -> pd.DataFrame:
+    if not estimates:
+        return pd.DataFrame([{"metric": "runtime_estimate_status", "value": "unavailable_until_real_pf_run"}])
+    return pd.DataFrame(
+        [
+            {"metric": str(key), "value": value}
+            for key, value in estimates.items()
+        ]
+    )
+
+
+def _physical_solver_outputs(solver_root: Path) -> dict[str, Path]:
+    return {key: solver_root / filename for key, filename in PHYSICAL_SOLVER_OUTPUTS.items()}
+
+
+def _core_solver_outputs_exist(outputs: dict[str, Path]) -> bool:
+    core_keys = ["labels", "pf_node_labels", "pf_edge_labels", "per_step_summary", "timeseries_margins"]
+    return all(outputs[key].exists() and outputs[key].stat().st_size > 0 for key in core_keys)
+
+
+def _load_existing_pf_results(outputs: dict[str, Path]) -> dict[str, pd.DataFrame]:
+    return {
+        "labels": _safe_read_parquet(outputs["labels"]),
+        "pf_node_labels": _safe_read_parquet(outputs["pf_node_labels"]),
+        "pf_edge_labels": _safe_read_parquet(outputs["pf_edge_labels"]),
+        "per_step_summary": _safe_read_parquet(outputs["per_step_summary"]),
+        "timeseries_margins": _safe_read_parquet(outputs["timeseries_margins"]),
+        "boundary_ladder_summary": _safe_read_parquet(outputs["boundary_ladder_summary"]),
+    }
+
+
+def _finalize_physical_pf_smoke_outputs(
+    outputs: dict[str, Path],
+    results: dict[str, pd.DataFrame],
+    topology_root: Path,
+    scenario_root: Path,
+    solver_root: Path,
+    pf_mode: str,
+    pf_detail_mode: str,
+    expected_scenarios: int,
+    expected_pf_runs: int,
+    runtime_seconds: float,
+    avg_seconds_per_scenario: float,
+    avg_seconds_per_pf_run: float,
+) -> dict[str, Path]:
+    if not outputs["boundary_ladder_summary"].exists():
+        pd.DataFrame(columns=["scenario_id", "secondary_area_id", "scenario_family"]).to_parquet(
+            outputs["boundary_ladder_summary"],
+            index=False,
+        )
+    labels = results.get("labels", pd.DataFrame())
+    node_labels = results.get("pf_node_labels", pd.DataFrame())
+    edge_labels = results.get("pf_edge_labels", pd.DataFrame())
+    can_claim_full_time_slice = pf_detail_mode == "all" and pf_mode in {"full48", "full96"}
+    can_claim_sampled_time_slice = pf_detail_mode == "sampled" and is_sampled_pf_mode(pf_mode)
+    manifest = {
+        "snapshot": solver_root.name.removeprefix("snapshot="),
+        "status": "complete",
+        "created_at_utc": _now_utc(),
+        "scenario_suite": "pf_surrogate_v3",
+        "pf_detail_mode": pf_detail_mode,
+        "pf_mode": pf_mode,
+        "topology_root": str(topology_root),
+        "scenario_root": str(scenario_root),
+        "solver_root": str(solver_root),
+        "label_count": int(len(labels)),
+        "pf_node_label_rows": int(len(node_labels)),
+        "pf_edge_label_rows": int(len(edge_labels)),
+        "pf_converged_count": int(labels["pf_converged"].sum()) if len(labels) and "pf_converged" in labels else 0,
+        "gnn_valid_label_count": int(labels["label_valid_for_gnn"].sum()) if len(labels) and "label_valid_for_gnn" in labels else 0,
+        "runtime_seconds": float(runtime_seconds),
+        "expected_scenario_count": int(expected_scenarios),
+        "expected_pf_run_count": int(expected_pf_runs),
+        "avg_seconds_per_scenario": float(avg_seconds_per_scenario),
+        "avg_seconds_per_pf_run": float(avg_seconds_per_pf_run),
+        "estimated_500_area_runtime_seconds": float(_scaled_runtime_seconds(avg_seconds_per_scenario, 500)),
+        "estimated_6700_area_runtime_seconds": float(_scaled_runtime_seconds(avg_seconds_per_scenario, 6700)),
+        "critical_pf_not_full_timeslice": not can_claim_full_time_slice,
+        "can_claim_sampled_time_slice_pf": bool(can_claim_sampled_time_slice),
+        "can_claim_full_time_slice_pf": bool(can_claim_full_time_slice),
+        "opf_proxy_is_not_full_ac_opf": True,
+        "full_connected_upstream_grid_claim_allowed": False,
+        "caveat": "Physical secondary-area LV PF worker output; primary bridge unmapped, not hidden UKPN LV cable truth.",
+    }
+    outputs["run_manifest"].write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
+    return outputs
+
+
+def _progress_log(message: str) -> None:
+    try:
+        print(f"[v3_physical_pf][{datetime.now().strftime('%H:%M:%S')}] {message}", flush=True)
+    except OSError:
+        pass
+
+
+def _maybe_log_progress(
+    label: str,
+    start: float,
+    completed: int,
+    total: int,
+    progress_interval: int,
+) -> None:
+    interval = max(int(progress_interval or DEFAULT_PROGRESS_INTERVAL), 1)
+    if completed == total or completed == 1 or completed % interval == 0:
+        _progress_log(f"{label} {completed}/{total}; {_eta_text(start, completed, total, unit='scenario')}")
+
+
+def _eta_text(start: float, completed: int, total: int, unit: str = "item") -> str:
+    if completed <= 0 or total <= 0:
+        return "elapsed 0s, avg n/a, eta unknown"
+    elapsed = time.perf_counter() - start
+    average = elapsed / completed
+    remaining = average * max(total - completed, 0)
+    return f"elapsed {_format_duration(elapsed)}, avg {_format_duration(average)}/{unit}, eta {_format_duration(remaining)}"
+
+
+def _format_duration(seconds: float) -> str:
+    seconds = max(float(seconds), 0.0)
+    if seconds < 1:
+        return f"{seconds:.2f}s"
+    minutes, sec = divmod(int(round(seconds)), 60)
+    hours, minute = divmod(minutes, 60)
+    if hours:
+        return f"{hours}h {minute:02d}m {sec:02d}s"
+    if minute:
+        return f"{minute}m {sec:02d}s"
+    return f"{sec}s"
+
+
+def _expected_pf_run_count(scenario_manifest: pd.DataFrame, pf_mode: str = "peak") -> int:
+    if scenario_manifest.empty:
+        return 0
+    normalized = str(pf_mode).lower()
+    if normalized in {"peak", "critical", "auto"}:
+        return int(len(scenario_manifest))
+    if is_sampled_pf_mode(normalized):
+        return int(len(scenario_manifest) * sampled_pf_step_count(normalized))
+    if "timesteps" in scenario_manifest.columns:
+        return int(pd.to_numeric(scenario_manifest["timesteps"], errors="coerce").fillna(0).sum())
+    return int(len(scenario_manifest))
+
+
+def _scaled_runtime_seconds(avg_seconds_per_scenario: float, area_count: int) -> float:
+    return float(max(avg_seconds_per_scenario, 0.0) * area_count * len(CANARY_FAMILY_SPECS))
+
+
+def _runtime_estimates_from_manifest(path: Path) -> dict[str, Any]:
+    manifest = _safe_read_json(path)
+    keys = [
+        "runtime_seconds",
+        "avg_seconds_per_scenario",
+        "avg_seconds_per_pf_run",
+        "estimated_500_area_runtime_seconds",
+        "estimated_6700_area_runtime_seconds",
+    ]
+    estimates = {key: manifest.get(key) for key in keys if key in manifest}
+    if "estimated_500_area_runtime_seconds" in estimates:
+        estimates["estimated_500_area_runtime"] = _format_duration(float(estimates["estimated_500_area_runtime_seconds"]))
+    if "estimated_6700_area_runtime_seconds" in estimates:
+        estimates["estimated_6700_area_runtime"] = _format_duration(float(estimates["estimated_6700_area_runtime_seconds"]))
+    return estimates
+
+
+def _now_utc() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
