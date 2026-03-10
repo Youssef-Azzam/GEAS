@@ -554,3 +554,442 @@ def _run_single_pf(
             out["pf_node_labels"] = []
             out["pf_edge_labels"] = []
         return out
+
+
+def _valid_for_gnn(row: pd.Series) -> tuple[bool, str]:
+    reasons = []
+    if not bool(row.get("pf_converged", False)):
+        reasons.append("pf_not_converged")
+    if bool(row.get("visual_hard", False)):
+        reasons.append("visual_hard")
+    if bool(row.get("density_hard", False)):
+        reasons.append("density_hard")
+    if bool(row.get("topology_hard", False)):
+        reasons.append("topology_hard")
+    if bool(row.get("production_proxy", False)) and bool(row.get("production_base_invalid", False)):
+        reasons.append("production_base_invalid")
+    if str(row.get("primary_class")) == "INFEASIBLE":
+        reasons.append("infeasible_excluded_from_gnn")
+    return (len(reasons) == 0, ";".join(reasons))
+
+
+def _build_boundary_ladder_summary(labels: pd.DataFrame) -> pd.DataFrame:
+    if labels.empty or "boundary_target" not in labels.columns:
+        return pd.DataFrame()
+    subset = labels[labels["boundary_target"].fillna(False).astype(bool)].copy()
+    if subset.empty:
+        return pd.DataFrame()
+    subset["stress_ladder_step"] = pd.to_numeric(subset.get("stress_ladder_step"), errors="coerce").fillna(0).astype(int)
+    subset["overall_tier_text"] = subset.get("overall_tier", pd.Series("", index=subset.index)).astype(str).str.lower()
+    subset["primary_class_text"] = subset.get("primary_class", pd.Series("", index=subset.index)).astype(str).str.upper()
+    rows: list[dict[str, Any]] = []
+    for area_id, group in subset.sort_values("stress_ladder_step").groupby("secondary_area_id", sort=False):
+        near_or_worse = group[group["overall_tier_text"].isin(["near", "violation", "infeasible"]) | group["primary_class_text"].isin(["NEAR", "VIOLATION", "INFEASIBLE"])]
+        violation_or_worse = group[group["overall_tier_text"].isin(["violation", "infeasible"]) | group["primary_class_text"].isin(["VIOLATION", "INFEASIBLE"])]
+        first_near = near_or_worse.iloc[0] if not near_or_worse.empty else None
+        first_violation = violation_or_worse.iloc[0] if not violation_or_worse.empty else None
+        last_safe = group[group["overall_tier_text"].eq("safe") | group["primary_class_text"].eq("SAFE")]
+        last_safe_row = last_safe.iloc[-1] if not last_safe.empty else None
+        rows.append(
+            {
+                "secondary_area_id": area_id,
+                "boundary_probe_count": int(len(group)),
+                "last_safe_ladder_step": None if last_safe_row is None else int(last_safe_row["stress_ladder_step"]),
+                "last_safe_scenario_id": None if last_safe_row is None else last_safe_row.get("scenario_id"),
+                "first_near_or_worse_ladder_step": None if first_near is None else int(first_near["stress_ladder_step"]),
+                "first_near_or_worse_scenario_id": None if first_near is None else first_near.get("scenario_id"),
+                "first_near_or_worse_class": None if first_near is None else first_near.get("primary_class"),
+                "first_near_or_worse_voltage_tier": None if first_near is None else first_near.get("voltage_tier"),
+                "first_near_or_worse_line_tier": None if first_near is None else first_near.get("line_tier"),
+                "first_near_or_worse_trafo_tier": None if first_near is None else first_near.get("trafo_tier"),
+                "first_violation_ladder_step": None if first_violation is None else int(first_violation["stress_ladder_step"]),
+                "first_violation_scenario_id": None if first_violation is None else first_violation.get("scenario_id"),
+                "first_violation_class": None if first_violation is None else first_violation.get("primary_class"),
+                "first_violation_voltage_tier": None if first_violation is None else first_violation.get("voltage_tier"),
+                "first_violation_line_tier": None if first_violation is None else first_violation.get("line_tier"),
+                "first_violation_trafo_tier": None if first_violation is None else first_violation.get("trafo_tier"),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def _ev_injection_mask(injections: pd.DataFrame) -> pd.Series:
+    if injections.empty:
+        return pd.Series(dtype=bool)
+    injection_type = injections.get("injection_type", pd.Series("", index=injections.index)).astype(str).str.lower()
+    synthetic = injections.get("synthetic_ev_session", pd.Series(False, index=injections.index)).fillna(False).astype(bool)
+    return injection_type.str.contains("ev", regex=False) | synthetic
+
+
+def _selected_policy_times(scenario: pd.Series, scenario_injections: pd.DataFrame, sample_count: int) -> list[int]:
+    if scenario_injections.empty or "time_index" not in scenario_injections.columns:
+        return []
+    sample_count = max(1, int(sample_count))
+    time_series = pd.to_numeric(scenario_injections["time_index"], errors="coerce").dropna().astype(int)
+    unique_times = sorted(time_series.unique().tolist())
+    if not unique_times:
+        return []
+    selected: dict[int, str] = {}
+
+    def add(time_value: Any, reason: str) -> None:
+        if time_value is None or pd.isna(time_value):
+            return
+        time_index = int(float(time_value))
+        if time_index in unique_times and len(selected) < sample_count:
+            selected.setdefault(time_index, reason)
+
+    totals = scenario_injections.groupby("time_index")["p_kw"].sum().astype(float)
+    if not totals.empty:
+        add(totals.idxmax(), "total_peak_load_time")
+    base = scenario_injections.loc[~_ev_injection_mask(scenario_injections)]
+    if not base.empty:
+        add(base.groupby("time_index")["p_kw"].sum().astype(float).idxmax(), "peak_base_load_time")
+    ev = scenario_injections.loc[_ev_injection_mask(scenario_injections)]
+    if not ev.empty:
+        add(ev.groupby("time_index")["p_kw"].sum().astype(float).idxmax(), "peak_ev_time")
+    add(scenario.get("critical_time_index"), "scenario_family_default_critical_time")
+
+    for time_index in np.linspace(unique_times[0], unique_times[-1], num=min(sample_count, len(unique_times))):
+        add(round(time_index), "even_day_coverage_time")
+
+    if len(selected) < sample_count:
+        seed = int(_safe_float(scenario.get("scenario_seed"), 7.0))
+        rng = np.random.default_rng(seed)
+        remaining = [time_index for time_index in unique_times if time_index not in selected]
+        if remaining:
+            draw_count = min(sample_count - len(selected), len(remaining))
+            for time_index in sorted(rng.choice(remaining, size=draw_count, replace=False).tolist()):
+                add(time_index, "seeded_random_time")
+    return sorted(selected)
+
+
+def _selected_time_policy_for_mode(pf_mode_used: str, pf_detail_mode: str) -> str | None:
+    if pf_detail_mode == "all":
+        return "all_time_indices"
+    if pf_detail_mode == "sampled" and is_sampled_pf_mode(pf_mode_used):
+        return f"{pf_mode_used}_policy_peak_base_ev_even_seeded"
+    return None
+
+
+def _selected_time_reason_for_mode(pf_mode_used: str, pf_detail_mode: str) -> str | None:
+    if pf_detail_mode == "all":
+        return "all_time_indices"
+    if pf_detail_mode == "sampled" and is_sampled_pf_mode(pf_mode_used):
+        return f"{pf_mode_used}_selected_time"
+    return None
+
+
+def _pf_dataset_view_for_mode(pf_mode_used: str, pf_detail_mode: str) -> str:
+    if pf_detail_mode == "all":
+        return "PF_FULL_TIME_SLICE"
+    if pf_detail_mode == "sampled" and is_sampled_pf_mode(pf_mode_used):
+        return "PF_SAMPLED_TIME_SLICE"
+    return "PF_GRAPH_SUMMARY_ONLY"
+
+
+def _selected_sampled_times(
+    scenario: pd.Series,
+    scenario_injections: pd.DataFrame,
+    timestep_results: list[dict[str, Any]],
+    critical_time_index: int | None,
+) -> dict[int, str]:
+    selected: dict[int, str] = {}
+    if critical_time_index is not None:
+        selected[int(critical_time_index)] = "critical_time"
+    if scenario_injections.empty or "time_index" not in scenario_injections.columns:
+        return selected
+    base_mask = ~_ev_injection_mask(scenario_injections)
+    base = scenario_injections.loc[base_mask]
+    if not base.empty:
+        selected[int(base.groupby("time_index")["p_kw"].sum().astype(float).idxmax())] = "peak_base_load_time"
+    ev = scenario_injections.loc[~base_mask]
+    if not ev.empty:
+        selected[int(ev.groupby("time_index")["p_kw"].sum().astype(float).idxmax())] = "peak_ev_time"
+    if timestep_results:
+        scored = pd.DataFrame(timestep_results)
+        if "stress_score" in scored.columns and "time_index" in scored.columns:
+            scored["stress_score_numeric"] = pd.to_numeric(scored["stress_score"], errors="coerce")
+            for threshold, reason in [(0.33, "near_safe_boundary_proxy"), (1.0, "near_violation_boundary_proxy")]:
+                candidate = scored.iloc[(scored["stress_score_numeric"] - threshold).abs().argsort()[:1]]
+                if not candidate.empty and not pd.isna(candidate.iloc[0].get("time_index")):
+                    selected[int(candidate.iloc[0]["time_index"])] = reason
+    unique_times = sorted(pd.to_numeric(scenario_injections["time_index"], errors="coerce").dropna().astype(int).unique().tolist())
+    if unique_times:
+        seed = int(_safe_float(scenario.get("scenario_seed"), 7.0))
+        rng = np.random.default_rng(seed)
+        sample_count = min(2, len(unique_times))
+        for time_index in sorted(rng.choice(unique_times, size=sample_count, replace=False).tolist()):
+            selected.setdefault(int(time_index), "seeded_random_time")
+    return dict(sorted(selected.items()))
+
+
+def _merge_invalid_reasons(existing: Any, addition: str) -> str:
+    parts = [part for part in str(existing or "").split(";") if part]
+    if addition and addition not in parts:
+        parts.append(addition)
+    return ";".join(parts)
+
+
+def _finalize_detail_validity(details: pd.DataFrame, labels: pd.DataFrame, kind: str) -> pd.DataFrame:
+    if details.empty:
+        return details
+    out = details.copy()
+    label_cols = [
+        "scenario_id",
+        "critical_time_index",
+        "label_valid_for_gnn",
+        "reason_if_not_valid",
+        "pf_converged",
+    ]
+    available = [column for column in label_cols if column in labels.columns]
+    if available:
+        merged = out.merge(labels[available].drop_duplicates("scenario_id"), on="scenario_id", how="left", suffixes=("", "_scenario"))
+        if "critical_time_index_scenario" in merged.columns:
+            merged["critical_time_index"] = merged["critical_time_index"].where(merged["critical_time_index"].notna(), merged["critical_time_index_scenario"])
+            merged = merged.drop(columns=["critical_time_index_scenario"])
+        if "label_valid_for_gnn_scenario" in merged.columns:
+            merged["label_valid_for_gnn"] = merged["label_valid_for_gnn_scenario"].fillna(False).astype(bool)
+            merged = merged.drop(columns=["label_valid_for_gnn_scenario"])
+        if "reason_if_not_valid" in merged.columns:
+            merged["invalid_reason"] = merged["reason_if_not_valid"].fillna("").astype(str)
+            merged = merged.drop(columns=["reason_if_not_valid"])
+        out = merged
+    out["is_critical_time"] = pd.to_numeric(out["time_index"], errors="coerce").eq(pd.to_numeric(out["critical_time_index"], errors="coerce"))
+    out["graph_id"] = [_graph_id(str(row["scenario_id"]), int(row["time_index"])) for _, row in out.iterrows()]
+    out["label_valid_for_gnn"] = out.get("label_valid_for_gnn", pd.Series(True, index=out.index)).fillna(False).astype(bool)
+    out["invalid_reason"] = out.get("invalid_reason", pd.Series("", index=out.index)).fillna("").astype(str)
+    if kind == "node":
+        vm = pd.to_numeric(out.get("vm_pu"), errors="coerce")
+        bad = vm.isna()
+        out.loc[bad, "label_valid_for_gnn"] = False
+        out.loc[bad, "invalid_reason"] = out.loc[bad, "invalid_reason"].map(lambda value: _merge_invalid_reasons(value, "missing_vm_pu"))
+    else:
+        pd.to_numeric(out.get("loading_percent"), errors="coerce")
+        pd.to_numeric(out.get("length_km"), errors="coerce")
+        for column, reason in [
+            ("loading_percent", "missing_loading_percent"),
+            ("length_km", "nonpositive_line_length"),
+            ("r_ohm_per_km", "missing_r_ohm_per_km"),
+            ("x_ohm_per_km", "missing_x_ohm_per_km"),
+            ("max_i_ka", "missing_max_i_ka"),
+        ]:
+            values = pd.to_numeric(out.get(column), errors="coerce")
+            bad = values.isna() if column != "length_km" else (values.isna() | (values <= 0.0))
+            out.loc[bad, "label_valid_for_gnn"] = False
+            out.loc[bad, "invalid_reason"] = out.loc[bad, "invalid_reason"].map(lambda value, r=reason: _merge_invalid_reasons(value, r))
+        out["thermal_violation"] = pd.to_numeric(out.get("loading_percent"), errors="coerce").gt(100.0).fillna(False)
+    return out
+
+
+def _report_prefix(label_root: Path) -> str:
+    name = label_root.name
+    if "pylovo_backbone_uprn_simbench_pf_labels_" in name:
+        payload = name.split("pylovo_backbone_uprn_simbench_pf_labels_", 1)[1]
+        parts = payload.split("_")
+        area_count = 5
+        suffix = "001"
+        if parts and parts[0].endswith("area"):
+            try:
+                area_count = int(parts[0].replace("area", ""))
+            except ValueError:
+                area_count = 5
+            suffix = "_".join(parts[1:]) or "001"
+        base = "pylovo_backbone_uprn_simbench" if suffix == "001" else f"pylovo_backbone_uprn_simbench_{suffix}"
+        return base if area_count == 5 else f"{base}_{area_count:03d}"
+    return "pylovo_backbone_uprn_simbench"
+
+
+def _failure_modes(label: pd.Series, edge: pd.Series | None, downstream: dict[str, Any], transformer_ratio: float) -> list[str]:
+    modes: list[str] = []
+    if transformer_ratio >= 1.0 or _safe_float(label.get("max_trafo_loading_percent")) >= 100.0:
+        modes.append("transformer_capacity")
+    line_loading = _safe_float(label.get("max_line_loading_percent"))
+    if line_loading >= 100.0:
+        modes.append("branch_ampacity")
+    if _safe_float(label.get("v_min_pu"), 1.0) < 0.95:
+        modes.append("branch_voltage_drop")
+    if _safe_float(downstream.get("downstream_customer_count")) > 180 or _safe_float(downstream.get("downstream_base_kw")) > 120.0:
+        modes.append("excessive_downstream_load_concentration")
+    if transformer_ratio >= 0.90 and _safe_float(label.get("admd_kw_per_customer"), 0.75) >= 0.75:
+        modes.append("base_demand_proxy")
+    if edge is not None and str(edge.get("cable_class_id", edge.get("cable_type_id", ""))).lower().find("service") >= 0 and str(edge.get("edge_type")) != "service_lateral":
+        modes.append("weak_cable_assignment")
+    return modes or ["no_hard_failure_or_minor_near_limit"]
+
+
+def write_pf_failure_diagnosis(
+    topology_root: Path,
+    scenario_root: Path,
+    label_root: Path,
+    report_prefix: str = "pylovo_backbone_uprn_simbench_fix1",
+    source_snapshot: str = "fix1",
+) -> pd.DataFrame:
+    nodes = pd.read_parquet(topology_root / "electrical_nodes.parquet")
+    edges = pd.read_parquet(topology_root / "electrical_edges.parquet")
+    candidates = pd.read_parquet(topology_root / "topology_candidates.parquet")
+    manifest = pd.read_parquet(scenario_root / "scenario_manifest.parquet")
+    injections = pd.read_parquet(scenario_root / "injection_timeseries.parquet")
+    labels = pd.read_parquet(label_root / "labels.parquet")
+    candidate_by_area = candidates.set_index("secondary_area_id").to_dict("index")
+    manifest_by_id = manifest.set_index("scenario_id").to_dict("index")
+    rows: list[dict[str, Any]] = []
+    for _, label in labels[labels["scenario_family"].astype(str).eq("production_base_no_ev")].iterrows():
+        area_id = str(label["secondary_area_id"])
+        area_nodes = nodes[nodes["secondary_area_id"].astype(str).eq(area_id)].copy()
+        area_edges = edges[edges["secondary_area_id"].astype(str).eq(area_id)].copy()
+        edge_metrics = _edge_downstream_metrics(area_nodes, area_edges)
+        scenario = manifest_by_id.get(str(label["scenario_id"]), {})
+        area_injections = injections[injections["scenario_id"].astype(str).eq(str(label["scenario_id"]))]
+        critical_time = label.get("critical_time_index")
+        if pd.isna(critical_time) and not area_injections.empty:
+            critical_time = area_injections.groupby("time_index")["p_kw"].sum().astype(float).idxmax()
+        step_injections = area_injections[area_injections["time_index"].eq(int(critical_time))] if not pd.isna(critical_time) else area_injections
+        transformer_kva = _safe_float(candidate_by_area.get(area_id, {}).get("onan_kva_total"), 630.0)
+        pf = _run_single_pf(area_nodes, area_edges, step_injections, transformer_kva)
+        critical_edge_id = str(pf.get("critical_element_id") or label.get("critical_element_id") or "")
+        edge_match = area_edges[area_edges["electrical_edge_id"].astype(str).eq(critical_edge_id)]
+        edge = edge_match.iloc[0] if not edge_match.empty else None
+        downstream = edge_metrics.get(critical_edge_id, {})
+        candidate = candidate_by_area.get(area_id, {})
+        customer_count = int(_safe_float(candidate.get("customer_count_proxy"), 0.0))
+        total_base_kw = float(pd.to_numeric(area_nodes["p_base_kw"], errors="coerce").fillna(0.0).sum())
+        total_base_kvar = float(pd.to_numeric(area_nodes["q_base_kvar"], errors="coerce").fillna(0.0).sum())
+        usable_kw = transformer_kva * 0.95
+        ratio = total_base_kw / max(usable_kw, 1.0)
+        admd = _safe_float(scenario.get("admd_kw_per_customer"), total_base_kw / max(customer_count, 1))
+        modes = _failure_modes(label, edge, downstream, ratio)
+        rows.append(
+            {
+                "source_snapshot": source_snapshot,
+                "area_id": area_id,
+                "scenario_id": label["scenario_id"],
+                "scenario_family": label["scenario_family"],
+                "transformer_kva_evidence": transformer_kva,
+                "customer_count_proxy": customer_count,
+                "uprn_count": int(_safe_float(candidate.get("uprn_count"), 0.0)),
+                "service_terminal_count": int(_safe_float(candidate.get("service_terminal_count"), 0.0)),
+                "admd_kw_per_customer_used": admd,
+                "total_base_kw": total_base_kw,
+                "total_base_kvar": total_base_kvar,
+                "transformer_usable_kw": usable_kw,
+                "base_kw_to_usable_transformer_kw": ratio,
+                "min_voltage_bus": pf.get("v_min_bus_id"),
+                "v_min_pu": pf.get("v_min_pu"),
+                "max_line_loading_percent": pf.get("max_line_loading_percent"),
+                "max_transformer_loading_percent": pf.get("max_trafo_loading_percent"),
+                "max_line_loading_edge": critical_edge_id,
+                "critical_edge_type": None if edge is None else edge.get("edge_type"),
+                "critical_edge_downstream_customer_count": downstream.get("downstream_customer_count"),
+                "critical_edge_downstream_kw": downstream.get("downstream_base_kw"),
+                "critical_edge_downstream_kva": downstream.get("downstream_base_kva"),
+                "critical_edge_length_m": None if edge is None else _safe_float(edge.get("length_m")),
+                "critical_edge_r_ohm_per_km": None if edge is None else _safe_float(edge.get("r_ohm_per_km")),
+                "critical_edge_x_ohm_per_km": None if edge is None else _safe_float(edge.get("x_ohm_per_km")),
+                "critical_edge_max_i_ka": None if edge is None else _safe_float(edge.get("max_i_ka")),
+                "critical_edge_cable_class_id": None if edge is None else edge.get("cable_class_id", edge.get("cable_type_id")),
+                "failure_modes": ";".join(modes),
+                "failure_primary": modes[0],
+            }
+        )
+    df = pd.DataFrame(rows)
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    df.to_csv(REPORTS / f"{report_prefix}_pf_failure_diagnosis.csv", index=False)
+    report = {
+        "artifact": f"{report_prefix}_pf_failure_diagnosis",
+        "generated_at_utc": now_utc(),
+        "source_snapshot": source_snapshot,
+        "rows": df.to_dict("records"),
+    }
+    write_json(REPORTS / f"{report_prefix}_pf_failure_diagnosis.json", report)
+    lines = [
+        "# PyLoVo Backbone UPRN SimBench Fix1 PF Failure Diagnosis",
+        "",
+        f"Generated: `{report['generated_at_utc']}`",
+        "",
+        f"Source snapshot: `{source_snapshot}`",
+        "",
+        "| Area | Class | ADMD | Base/usable trafo | V min | Max line % | Critical edge type | Downstream customers | Failure modes |",
+        "| --- | --- | ---: | ---: | ---: | ---: | --- | ---: | --- |",
+    ]
+    label_by_area = labels[labels["scenario_family"].astype(str).eq("production_base_no_ev")].set_index("secondary_area_id")
+    for _, row in df.iterrows():
+        label_row = label_by_area.loc[row["area_id"]]
+        lines.append(
+            f"| `{row['area_id']}` | `{label_row['primary_class']}` | {row['admd_kw_per_customer_used']:.2f} | "
+            f"{row['base_kw_to_usable_transformer_kw']:.3f} | {_safe_float(row['v_min_pu']):.3f} | "
+            f"{_safe_float(row['max_line_loading_percent']):.1f} | `{row['critical_edge_type']}` | "
+            f"{row['critical_edge_downstream_customer_count']} | `{row['failure_modes']}` |"
+        )
+    (REPORTS / f"{report_prefix}_pf_failure_diagnosis.md").write_text("\n".join(lines), encoding="utf-8")
+    return df
+
+
+def write_admd_sensitivity_report(labels: pd.DataFrame, report_prefix: str = "pylovo_backbone_uprn_simbench_fix1") -> pd.DataFrame:
+    families = {
+        "production_base_no_ev_low_admd": 0.45,
+        "production_base_no_ev": 0.60,
+        "production_base_no_ev_high_admd": 0.75,
+    }
+    rows = []
+    for family, admd in families.items():
+        subset = labels[labels["scenario_family"].astype(str).eq(family)]
+        for _, row in subset.iterrows():
+            rows.append(
+                {
+                    "secondary_area_id": row["secondary_area_id"],
+                    "scenario_family": family,
+                    "admd_kw_per_customer": admd,
+                    "primary_class": row["primary_class"],
+                    "v_min_pu": row["v_min_pu"],
+                    "max_line_loading_percent": row["max_line_loading_percent"],
+                    "max_trafo_loading_percent": row["max_trafo_loading_percent"],
+                    "critical_element_id": row["critical_element_id"],
+                    "pf_converged": row["pf_converged"],
+                    "production_mid_physically_plausible": None,
+                    "production_high_sensitivity_only": bool(admd >= 0.75),
+                }
+            )
+    df = pd.DataFrame(rows)
+    if not df.empty:
+        mid = df[df["admd_kw_per_customer"].eq(0.60)][["secondary_area_id", "primary_class"]].set_index("secondary_area_id")
+        low = df[df["admd_kw_per_customer"].eq(0.45)][["secondary_area_id", "primary_class"]].set_index("secondary_area_id")
+        for idx, row in df.iterrows():
+            if row["admd_kw_per_customer"] != 0.60:
+                continue
+            low_class = str(low.loc[row["secondary_area_id"], "primary_class"]) if row["secondary_area_id"] in low.index else ""
+            mid_class = str(row["primary_class"])
+            plausible = mid_class in {"SAFE", "NEAR"}
+            review = low_class == "VIOLATION" and mid_class == "VIOLATION"
+            df.at[idx, "production_mid_physically_plausible"] = bool(plausible)
+            df.at[idx, "production_base_invalid_or_topology_needs_manual_review"] = bool(review)
+        for idx, row in df.iterrows():
+            if row["admd_kw_per_customer"] == 0.60:
+                continue
+            if row["secondary_area_id"] in mid.index:
+                df.at[idx, "production_mid_physically_plausible"] = bool(str(mid.loc[row["secondary_area_id"], "primary_class"]) in {"SAFE", "NEAR"})
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    df.to_csv(REPORTS / f"{report_prefix}_admd_sensitivity.csv", index=False)
+    report = {
+        "artifact": f"{report_prefix}_admd_sensitivity",
+        "generated_at_utc": now_utc(),
+        "admd_values_tested": [0.45, 0.60, 0.75],
+        "rows": df.to_dict("records"),
+    }
+    write_json(REPORTS / f"{report_prefix}_admd_sensitivity.json", report)
+    lines = [
+        "# PyLoVo Backbone UPRN SimBench Fix1 ADMD Sensitivity",
+        "",
+        f"Generated: `{report['generated_at_utc']}`",
+        "",
+        "| Area | ADMD | Class | V min | Max line % | Max trafo % | Mid plausible | High sensitivity only |",
+        "| --- | ---: | --- | ---: | ---: | ---: | --- | --- |",
+    ]
+    for _, row in df.iterrows():
+        lines.append(
+            f"| `{row['secondary_area_id']}` | {row['admd_kw_per_customer']:.2f} | `{row['primary_class']}` | "
+            f"{_safe_float(row['v_min_pu']):.3f} | {_safe_float(row['max_line_loading_percent']):.1f} | "
+            f"{_safe_float(row['max_trafo_loading_percent']):.1f} | `{row.get('production_mid_physically_plausible')}` | "
+            f"`{row['production_high_sensitivity_only']}` |"
+        )
+    (REPORTS / f"{report_prefix}_admd_sensitivity.md").write_text("\n".join(lines), encoding="utf-8")
+    return df
