@@ -993,3 +993,565 @@ def write_admd_sensitivity_report(labels: pd.DataFrame, report_prefix: str = "py
         )
     (REPORTS / f"{report_prefix}_admd_sensitivity.md").write_text("\n".join(lines), encoding="utf-8")
     return df
+
+
+def run_pf_labels(
+    topology_root: Path = TOPOLOGY_ROOT,
+    scenario_root: Path = SCENARIO_ROOT,
+    label_root: Path = LABEL_ROOT,
+    pf_mode: str = "peak",
+    source_vm_pu: float = 1.0,
+    pf_detail_mode: str = "none",
+    area_offset: int | None = None,
+    shard_id: str | None = None,
+    worker_id: str | None = None,
+    visual_review_status: str = "unknown",
+    visual_waiver_applied: bool = False,
+) -> dict[str, Any]:
+    pf_mode = str(pf_mode or "peak").lower()
+    if pf_mode not in {"peak", "full48", "full96", "auto"} and not is_sampled_pf_mode(pf_mode):
+        raise ValueError(f"Unsupported pf_mode: {pf_mode}")
+    pf_detail_mode = str(pf_detail_mode or "none").lower()
+    if pf_detail_mode not in {"none", "critical", "sampled", "all"}:
+        raise ValueError(f"Unsupported pf_detail_mode: {pf_detail_mode}")
+    label_root.mkdir(parents=True, exist_ok=True)
+    nodes = pd.read_parquet(topology_root / "electrical_nodes.parquet")
+    edges = pd.read_parquet(topology_root / "electrical_edges.parquet")
+    candidates = pd.read_parquet(topology_root / "topology_candidates.parquet")
+    qa = pd.read_parquet(topology_root / "topology_qa.parquet")
+    manifest = pd.read_parquet(scenario_root / "scenario_manifest.parquet")
+    injections = pd.read_parquet(scenario_root / "injection_timeseries.parquet")
+
+    candidate_by_area = candidates.set_index("secondary_area_id").to_dict("index")
+    qa_by_area = qa.set_index("secondary_area_id").to_dict("index")
+    nodes_by_area = {str(area_id): group.copy() for area_id, group in nodes.groupby("secondary_area_id", sort=False)}
+    edges_by_area = {str(area_id): group.copy() for area_id, group in edges.groupby("secondary_area_id", sort=False)}
+    injections_by_scenario = {
+        str(scenario_id): group.copy() for scenario_id, group in injections.groupby("scenario_id", sort=False)
+    }
+    step_rows: list[dict[str, Any]] = []
+    label_rows: list[dict[str, Any]] = []
+    critical_rows: list[dict[str, Any]] = []
+    node_detail_rows: list[dict[str, Any]] = []
+    edge_detail_rows: list[dict[str, Any]] = []
+
+    def _scenario_mode(scenario: pd.Series) -> str:
+        if pf_mode == "auto":
+            return "full48" if bool(scenario.get("production_proxy", False)) else "peak"
+        return pf_mode
+
+    def _scenario_pf_work_units(scenario: pd.Series) -> int:
+        scenario_injections = injections_by_scenario.get(str(scenario["scenario_id"]))
+        if scenario_injections is None or scenario_injections.empty:
+            return 0
+        scenario_mode = _scenario_mode(scenario)
+        if scenario_mode == "peak":
+            return 1
+        if is_sampled_pf_mode(scenario_mode):
+            return min(sampled_pf_step_count(scenario_mode), int(scenario_injections["time_index"].nunique()))
+        return int(scenario_injections["time_index"].nunique())
+
+    def _force_classification_infeasible(scenario: pd.Series) -> bool:
+        value = scenario.get("force_classification_infeasible", False)
+        if isinstance(value, str):
+            return value.strip().lower() in {"true", "1", "yes", "y"}
+        try:
+            if pd.isna(value):
+                return False
+        except (TypeError, ValueError):
+            pass
+        return bool(value)
+
+    scenario_work_units = [_scenario_pf_work_units(scenario) for _, scenario in manifest.iterrows()]
+    total_pf_runs = int(sum(scenario_work_units))
+    completed_pf_runs = 0
+    pf_start = time.perf_counter()
+    partial_labels_path = label_root / "_partial_labels.parquet"
+    partial_steps_path = label_root / "_partial_per_step_summary.parquet"
+    partial_critical_path = label_root / "_partial_critical_events.parquet"
+    partial_node_details_path = label_root / "_partial_pf_node_labels.parquet"
+    partial_edge_details_path = label_root / "_partial_pf_edge_labels.parquet"
+    progress_path = label_root / "pf_progress_checkpoint.json"
+    completed_scenario_ids: set[str] = set()
+
+    if partial_labels_path.exists() and not (label_root / "labels.parquet").exists():
+        partial_labels = pd.read_parquet(partial_labels_path)
+        label_rows = partial_labels.to_dict("records")
+        completed_scenario_ids = set(partial_labels["scenario_id"].astype(str)) if "scenario_id" in partial_labels.columns else set()
+        if partial_steps_path.exists():
+            partial_steps = pd.read_parquet(partial_steps_path)
+            step_rows = partial_steps.to_dict("records")
+            completed_pf_runs = int(len(partial_steps))
+        if partial_critical_path.exists():
+            partial_critical = pd.read_parquet(partial_critical_path)
+            critical_rows = partial_critical.to_dict("records")
+        if pf_detail_mode != "none" and partial_node_details_path.exists():
+            partial_nodes = pd.read_parquet(partial_node_details_path)
+            node_detail_rows = partial_nodes.to_dict("records")
+        if pf_detail_mode != "none" and partial_edge_details_path.exists():
+            partial_edges = pd.read_parquet(partial_edge_details_path)
+            edge_detail_rows = partial_edges.to_dict("records")
+        _progress_log(
+            f"resuming PF partials: completed_scenarios={len(completed_scenario_ids)}, "
+            f"completed_pf_runs={completed_pf_runs}/{total_pf_runs}"
+        )
+
+    def _write_partials(last_scenario_id: str) -> None:
+        if label_rows:
+            pd.DataFrame(label_rows).to_parquet(partial_labels_path, index=False)
+        if step_rows:
+            pd.DataFrame(step_rows).to_parquet(partial_steps_path, index=False)
+        if critical_rows:
+            pd.DataFrame(critical_rows).to_parquet(partial_critical_path, index=False)
+        if pf_detail_mode != "none" and node_detail_rows:
+            pd.DataFrame(node_detail_rows, columns=PF_NODE_LABEL_COLUMNS).to_parquet(partial_node_details_path, index=False)
+        if pf_detail_mode != "none" and edge_detail_rows:
+            pd.DataFrame(edge_detail_rows, columns=PF_EDGE_LABEL_COLUMNS).to_parquet(partial_edge_details_path, index=False)
+        write_json(
+            progress_path,
+            {
+                "generated_at_utc": now_utc(),
+                "last_completed_scenario_id": last_scenario_id,
+                "completed_scenario_count": len(label_rows),
+                "total_scenario_count": int(len(manifest)),
+                "completed_pf_runs": int(completed_pf_runs),
+                "estimated_total_pf_runs": int(total_pf_runs),
+                "pf_detail_mode": pf_detail_mode,
+                "pf_node_label_rows": int(len(node_detail_rows)),
+                "pf_edge_label_rows": int(len(edge_detail_rows)),
+                "elapsed_seconds": float(time.perf_counter() - pf_start),
+            },
+        )
+
+    _progress_log(
+        f"starting PF labels: scenarios={len(manifest)}, estimated_pf_runs={total_pf_runs}, "
+        f"mode={pf_mode}, detail_mode={pf_detail_mode}, source_vm_pu={source_vm_pu}, output={label_root}"
+    )
+
+    for scenario_index, (_, scenario) in enumerate(manifest.iterrows(), start=1):
+        area_id = str(scenario["secondary_area_id"])
+        scenario_id = str(scenario["scenario_id"])
+        if scenario_id in completed_scenario_ids:
+            _progress_log(f"scenario {scenario_index}/{len(manifest)} already complete, skipping: {scenario_id}")
+            continue
+        area_nodes = nodes_by_area.get(area_id, pd.DataFrame())
+        area_edges = edges_by_area.get(area_id, pd.DataFrame())
+        transformer_kva = _safe_float(candidate_by_area.get(area_id, {}).get("onan_kva_total"), 630.0)
+        scenario_all_injections = injections_by_scenario.get(scenario_id, pd.DataFrame(columns=injections.columns))
+        area_injections = scenario_all_injections.copy()
+        scenario_pf_mode = _scenario_mode(scenario)
+        if scenario_pf_mode == "peak" and not area_injections.empty:
+            critical_time = (
+                area_injections.groupby("time_index")["p_kw"].sum().astype(float).idxmax()
+            )
+            area_injections = area_injections[area_injections["time_index"].eq(critical_time)].copy()
+        elif is_sampled_pf_mode(scenario_pf_mode) and not area_injections.empty:
+            selected_times = _selected_policy_times(
+                scenario,
+                scenario_all_injections,
+                sample_count=sampled_pf_step_count(scenario_pf_mode),
+            )
+            area_injections = area_injections[area_injections["time_index"].astype(int).isin(selected_times)].copy()
+        force_infeasible = _force_classification_infeasible(scenario)
+        timestep_results = []
+        expected_steps = int(area_injections["time_index"].nunique()) if not area_injections.empty else 0
+        scenario_start = time.perf_counter()
+        _progress_log(
+            f"scenario {scenario_index}/{len(manifest)} start: {scenario_id} "
+            f"area={area_id} family={scenario['scenario_family']} mode={scenario_pf_mode} steps={expected_steps}"
+        )
+        for step_index, (time_index, step_injections) in enumerate(area_injections.groupby("time_index"), start=1):
+            if force_infeasible:
+                pf = {
+                    "converged": False,
+                    "v_min_pu": None,
+                    "v_max_pu": None,
+                    "v_min_bus_id": None,
+                    "v_max_bus_id": None,
+                    "max_line_loading_percent": None,
+                    "max_trafo_loading_percent": None,
+                    "critical_element_id": None,
+                    "critical_element_type": None,
+                    "total_p_kw": float(pd.to_numeric(step_injections.get("p_kw", 0.0), errors="coerce").fillna(0.0).sum()),
+                    "total_loss_kw": None,
+                    "pf_error": "diagnostic_forced_infeasible_probe",
+                }
+            else:
+                pf = _run_single_pf(
+                    area_nodes,
+                    area_edges,
+                    step_injections,
+                    transformer_kva,
+                    source_vm_pu=source_vm_pu,
+                    return_details=pf_detail_mode == "all" or (pf_detail_mode == "sampled" and is_sampled_pf_mode(scenario_pf_mode)),
+                    scenario_id=scenario_id,
+                    secondary_area_id=area_id,
+                    time_index=int(time_index),
+                    pf_mode_used=scenario_pf_mode,
+                    selected_time_policy=_selected_time_policy_for_mode(scenario_pf_mode, pf_detail_mode),
+                    selected_time_reason=_selected_time_reason_for_mode(scenario_pf_mode, pf_detail_mode),
+                    pf_dataset_view=_pf_dataset_view_for_mode(scenario_pf_mode, pf_detail_mode),
+                    area_offset=area_offset,
+                    shard_id=shard_id,
+                    worker_id=worker_id,
+                )
+            if (pf_detail_mode == "all" or (pf_detail_mode == "sampled" and is_sampled_pf_mode(scenario_pf_mode))) and bool(pf.get("converged")):
+                node_detail_rows.extend(pf.get("pf_node_labels", []))
+                edge_detail_rows.extend(pf.get("pf_edge_labels", []))
+            completed_pf_runs += 1
+            stress = compute_timestep_stress(
+                pf.get("v_min_pu"),
+                pf.get("v_max_pu"),
+                pf.get("max_line_loading_percent"),
+                pf.get("max_trafo_loading_percent"),
+                converged=bool(pf.get("converged")),
+            )
+            step = {
+                "scenario_id": scenario["scenario_id"],
+                "secondary_area_id": area_id,
+                "time_index": int(time_index),
+                "pf_converged": bool(pf.get("converged")),
+                "v_min_pu": pf.get("v_min_pu"),
+                "v_max_pu": pf.get("v_max_pu"),
+                "v_min_bus_id": pf.get("v_min_bus_id"),
+                "v_max_bus_id": pf.get("v_max_bus_id"),
+                "max_line_loading_percent": pf.get("max_line_loading_percent"),
+                "max_trafo_loading_percent": pf.get("max_trafo_loading_percent"),
+                "critical_element_id": pf.get("critical_element_id"),
+                "critical_element_type": pf.get("critical_element_type"),
+                "total_p_kw": pf.get("total_p_kw"),
+                "total_loss_kw": pf.get("total_loss_kw"),
+                "pf_error": pf.get("pf_error"),
+                "pf_mode_requested": pf_mode,
+                "pf_mode_used": scenario_pf_mode,
+                "source_vm_pu": source_vm_pu,
+                "force_classification_infeasible": bool(force_infeasible),
+                **stress,
+            }
+            step_rows.append(step)
+            timestep_results.append(step)
+            if scenario_pf_mode.startswith("full") and (step_index % 12 == 0 or step_index == expected_steps):
+                _progress_log(
+                    f"scenario {scenario_index}/{len(manifest)} step {step_index}/{expected_steps}; "
+                    f"{_eta_text(pf_start, completed_pf_runs, total_pf_runs)}"
+                )
+        if not timestep_results:
+            timestep_results = [
+                {
+                    **compute_timestep_stress(None, None, None, None, converged=False),
+                    "pf_converged": False,
+                    "time_index": None,
+                    "pf_error": "no_injections",
+                }
+            ]
+        worst = max(timestep_results, key=lambda item: float(item.get("stress_score") or 0.0))
+        if (
+            pf_detail_mode in {"critical", "sampled"}
+            and not (pf_detail_mode == "sampled" and is_sampled_pf_mode(scenario_pf_mode))
+            and bool(worst.get("pf_converged"))
+            and worst.get("time_index") is not None
+        ):
+            critical_time = int(worst["time_index"])
+            if pf_detail_mode == "critical":
+                selected_times = {critical_time: "critical_time"}
+                selected_policy = "critical_time_only"
+                dataset_view = "PF_CRITICAL_STATE"
+            else:
+                selected_times = _selected_sampled_times(scenario, scenario_all_injections, timestep_results, critical_time)
+                selected_policy = "sampled_critical_peak_ev_peak_base_seeded_boundary_proxy"
+                dataset_view = "PF_SAMPLED_TIME_SLICE"
+            for selected_time, selected_reason in selected_times.items():
+                selected_injections = scenario_all_injections[scenario_all_injections["time_index"].eq(int(selected_time))].copy()
+                pf_detail = _run_single_pf(
+                    area_nodes,
+                    area_edges,
+                    selected_injections,
+                    transformer_kva,
+                    source_vm_pu=source_vm_pu,
+                    return_details=True,
+                    scenario_id=scenario_id,
+                    secondary_area_id=area_id,
+                    time_index=int(selected_time),
+                    pf_mode_used=scenario_pf_mode,
+                    critical_time_index=critical_time,
+                    critical_reason="max_stress_score",
+                    selected_time_policy=selected_policy,
+                    selected_time_reason=selected_reason,
+                    pf_dataset_view=dataset_view,
+                    area_offset=area_offset,
+                    shard_id=shard_id,
+                    worker_id=worker_id,
+                )
+                if bool(pf_detail.get("converged")):
+                    node_detail_rows.extend(pf_detail.get("pf_node_labels", []))
+                    edge_detail_rows.extend(pf_detail.get("pf_edge_labels", []))
+        qa_row = qa_by_area.get(area_id, {})
+        caveat_flags = []
+        if candidate_by_area.get(area_id, {}).get("pylovo_backbone_used_as_prior"):
+            caveat_flags.append("pylovo_backbone_prior_used")
+        if bool(qa_row.get("visual_warning", False)):
+            caveat_flags.append("visual_warning")
+        row = {
+            "graph_id": _graph_id(scenario_id, int(worst["time_index"])) if worst.get("time_index") is not None else scenario_id,
+            "scenario_id": scenario["scenario_id"],
+            "secondary_area_id": area_id,
+            "area_offset": area_offset,
+            "shard_id": shard_id,
+            "worker_id": worker_id,
+            "primary_class": worst.get("primary_class"),
+            "voltage_tier": worst.get("voltage_tier"),
+            "line_tier": worst.get("line_tier"),
+            "trafo_tier": worst.get("trafo_tier"),
+            "transformer_tier": worst.get("trafo_tier"),
+            "overall_tier": worst.get("overall_tier"),
+            "stress_score": worst.get("stress_score"),
+            "v_min_pu": worst.get("v_min_pu"),
+            "v_max_pu": worst.get("v_max_pu"),
+            "max_line_loading_percent": worst.get("max_line_loading_percent"),
+            "max_trafo_loading_percent": worst.get("max_trafo_loading_percent"),
+            "total_loss_kw": worst.get("total_loss_kw"),
+            "voltage_margin": worst.get("margin_v_under"),
+            "line_margin": worst.get("margin_line"),
+            "trafo_margin": worst.get("margin_trafo"),
+            "thermal_margin": min(_safe_float(worst.get("margin_line"), np.nan), _safe_float(worst.get("margin_trafo"), np.nan)),
+            "critical_element_type": worst.get("critical_element_type"),
+            "critical_element_id": worst.get("critical_element_id"),
+            "critical_edge_id": worst.get("critical_element_id") if str(worst.get("critical_element_type")) == "line" else None,
+            "critical_node_id": worst.get("v_min_bus_id"),
+            "v_min_bus_id": worst.get("v_min_bus_id"),
+            "v_max_bus_id": worst.get("v_max_bus_id"),
+            "critical_time_index": worst.get("time_index"),
+            "pf_mode_requested": pf_mode,
+            "pf_mode_used": scenario_pf_mode,
+            "pf_step_count": int(len(timestep_results)),
+            "source_vm_pu": source_vm_pu,
+            "pf_converged": bool(worst.get("pf_converged")),
+            "time_index": worst.get("time_index"),
+            "scenario_family": scenario["scenario_family"],
+            "admd_mode": scenario.get("admd_mode"),
+            "admd_kw_per_customer": _safe_float(scenario.get("admd_kw_per_customer"), 0.0),
+            "sensitivity_only": bool(scenario.get("sensitivity_only", False)),
+            "production_proxy": bool(scenario["production_proxy"]),
+            "stress_training": bool(scenario["stress_training"]),
+            "synthetic_stress": bool(scenario["synthetic_stress"]),
+            "synthetic_ev_session": bool(scenario["synthetic_ev_session"]),
+            "scenario_generation_suite": scenario.get("scenario_generation_suite", "legacy"),
+            "boundary_target": bool(scenario.get("boundary_target", False)),
+            "target_overall_tier": scenario.get("target_overall_tier"),
+            "target_subtier": scenario.get("target_subtier"),
+            "stress_ladder_step": int(_safe_float(scenario.get("stress_ladder_step"), 0.0)),
+            "scenario_seed": int(_safe_float(scenario.get("scenario_seed"), 0.0)),
+            "synthetic_terminal_fraction": _safe_float(scenario.get("synthetic_terminal_fraction"), 0.0),
+            "max_synthetic_terminals": int(_safe_float(scenario.get("max_synthetic_terminals"), 0.0)),
+            "synthetic_kw_per_terminal": _safe_float(scenario.get("synthetic_kw_per_terminal"), 0.0),
+            "synthetic_ev_selection_policy": scenario.get("synthetic_ev_selection_policy"),
+            "ev_profile_variant": scenario.get("ev_profile_variant"),
+            "stop_if_overall_tier_at_least": scenario.get("stop_if_overall_tier_at_least"),
+            "boundary_target_hit": (
+                bool(
+                    str(worst.get("overall_tier")).lower() == str(scenario.get("target_overall_tier")).lower()
+                    or str(worst.get("voltage_tier")).lower() == str(scenario.get("target_subtier")).lower()
+                    or str(worst.get("line_tier")).lower() == str(scenario.get("target_subtier")).lower()
+                    or str(worst.get("trafo_tier")).lower() == str(scenario.get("target_subtier")).lower()
+                )
+                if bool(scenario.get("boundary_target", False))
+                else None
+            ),
+            "visual_hard": bool(qa_row.get("visual_hard", False)),
+            "visual_review_status": str(visual_review_status or "unknown"),
+            "visual_waiver_applied": bool(visual_waiver_applied),
+            "density_hard": bool(qa_row.get("density_hard", False)),
+            "topology_hard": bool(qa_row.get("topology_hard", False)),
+            "production_base_invalid": bool(candidate_by_area.get(area_id, {}).get("production_base_invalid", False)),
+            "caveat_flags": ";".join(caveat_flags),
+            "pf_error": worst.get("pf_error"),
+            "force_classification_infeasible": bool(force_infeasible),
+        }
+        label_rows.append(row)
+        if row["critical_element_id"]:
+            critical_rows.append(
+                {
+                    "scenario_id": row["scenario_id"],
+                    "secondary_area_id": area_id,
+                    "critical_time_index": row["critical_time_index"],
+                    "critical_element_type": row["critical_element_type"],
+                    "critical_element_id": row["critical_element_id"],
+                    "stress_score": row["stress_score"],
+                    "primary_class": row["primary_class"],
+                }
+            )
+        converged_steps = sum(1 for item in timestep_results if bool(item.get("pf_converged")))
+        _progress_log(
+            f"scenario {scenario_index}/{len(manifest)} done in {_format_duration(time.perf_counter() - scenario_start)}; "
+            f"class={row['primary_class']}, converged_steps={converged_steps}/{len(timestep_results)}, "
+            f"worst_v={row.get('v_min_pu')}, max_line={row.get('max_line_loading_percent')}; "
+            f"{_eta_text(pf_start, completed_pf_runs, total_pf_runs)}"
+        )
+        _write_partials(scenario_id)
+
+    labels = pd.DataFrame(label_rows)
+    base_bad_areas = set(
+        labels[
+            labels["scenario_family"].eq("production_base_no_ev")
+            & labels["primary_class"].isin(["VIOLATION", "INFEASIBLE"])
+        ]["secondary_area_id"].astype(str)
+    )
+    if base_bad_areas:
+        labels.loc[labels["secondary_area_id"].astype(str).isin(base_bad_areas), "production_base_invalid"] = True
+    valid_pairs = labels.apply(_valid_for_gnn, axis=1)
+    labels["label_valid_for_gnn"] = [item[0] for item in valid_pairs]
+    labels["reason_if_not_valid"] = [item[1] for item in valid_pairs]
+    labels["invalid_reason"] = labels["reason_if_not_valid"]
+    labels["leakage_status"] = "not_audited"
+    labels = stamp_class_policy(labels)
+
+    per_step = stamp_class_policy(pd.DataFrame(step_rows))
+    margin_columns = [
+        "scenario_id",
+        "secondary_area_id",
+        "time_index",
+        "pf_converged",
+        "primary_class",
+        "primary_class_canonical",
+        "primary_subclass",
+        "class_policy_version",
+        "overall_tier",
+        "stress_score",
+        "v_min_pu",
+        "v_max_pu",
+        "v_min_bus_id",
+        "v_max_bus_id",
+        "max_line_loading_percent",
+        "max_trafo_loading_percent",
+        "pf_mode_used",
+        "margin_v_under",
+        "margin_v_over",
+        "margin_line",
+        "margin_trafo",
+        "canonical_margin_v_under",
+        "canonical_margin_v_over",
+        "canonical_margin_line",
+        "canonical_margin_trafo",
+    ]
+    margins = per_step[[column for column in margin_columns if column in per_step.columns]].copy()
+    critical = pd.DataFrame(critical_rows)
+    node_details = pd.DataFrame(node_detail_rows, columns=PF_NODE_LABEL_COLUMNS)
+    edge_details = pd.DataFrame(edge_detail_rows, columns=PF_EDGE_LABEL_COLUMNS)
+    if not node_details.empty:
+        node_details["class_policy_version"] = CLASS_POLICY_VERSION
+    if not edge_details.empty:
+        edge_details["class_policy_version"] = CLASS_POLICY_VERSION
+    if pf_detail_mode != "none":
+        node_details = _finalize_detail_validity(node_details, labels, "node")
+        edge_details = _finalize_detail_validity(edge_details, labels, "edge")
+    boundary_ladder = _build_boundary_ladder_summary(labels)
+    _progress_log(f"writing PF label parquet outputs -> {label_root}")
+    labels.to_parquet(label_root / "labels.parquet", index=False)
+    per_step.to_parquet(label_root / "per_step_summary.parquet", index=False)
+    margins.to_parquet(label_root / "timeseries_margins.parquet", index=False)
+    critical.to_parquet(label_root / "critical_events.parquet", index=False)
+    if not boundary_ladder.empty:
+        boundary_ladder.to_parquet(label_root / "boundary_ladder_summary.parquet", index=False)
+    canary_balance_outputs = write_canary_balance_artifacts(labels, label_root)
+    if pf_detail_mode != "none":
+        if pf_detail_mode == "all" and not node_details.empty:
+            node_details.to_parquet(label_root / "pf_node_labels.parquet", index=False, partition_cols=["secondary_area_id"])
+            edge_details.to_parquet(label_root / "pf_edge_labels.parquet", index=False, partition_cols=["secondary_area_id"])
+        else:
+            node_details.to_parquet(label_root / "pf_node_labels.parquet", index=False)
+            edge_details.to_parquet(label_root / "pf_edge_labels.parquet", index=False)
+
+    report = {
+        "artifact": "pylovo_backbone_uprn_simbench_pf_label_factory_report",
+        "generated_at_utc": now_utc(),
+        "class_policy_version": CLASS_POLICY_VERSION,
+        "label_count": int(len(labels)),
+        "pf_converged_count": int(labels["pf_converged"].sum()),
+        "gnn_valid_label_count": int(labels["label_valid_for_gnn"].sum()),
+        "primary_class_distribution": labels["primary_class"].astype(str).value_counts().to_dict(),
+        "primary_class_canonical_distribution": labels["primary_class_canonical"].astype(str).value_counts().to_dict(),
+        "primary_subclass_distribution": labels["primary_subclass"].astype(str).value_counts().to_dict(),
+        "canonical_policy_disagreement_count": int(labels["canonical_policy_disagrees"].fillna(False).astype(bool).sum()),
+        "production_proxy_class_distribution": labels[labels["production_proxy"]]["primary_class"].astype(str).value_counts().to_dict(),
+        "stress_training_class_distribution": labels[labels["stress_training"]]["primary_class"].astype(str).value_counts().to_dict(),
+        "pf_mode_requested": pf_mode,
+        "pf_detail_mode": pf_detail_mode,
+        "pf_node_label_rows": int(len(node_details)),
+        "pf_edge_label_rows": int(len(edge_details)),
+        "pf_node_dataset_view_distribution": node_details.get("pf_dataset_view", pd.Series(dtype=str)).astype(str).value_counts().to_dict(),
+        "pf_edge_dataset_view_distribution": edge_details.get("pf_dataset_view", pd.Series(dtype=str)).astype(str).value_counts().to_dict(),
+        "boundary_ladder_summary_rows": int(len(boundary_ladder)),
+        "class_distribution_artifacts": {key: str(value) for key, value in canary_balance_outputs.items()},
+        "source_vm_pu": source_vm_pu,
+        "visual_review_status": str(visual_review_status or "unknown"),
+        "visual_waiver_applied": bool(visual_waiver_applied),
+        "pf_mode_used_distribution": labels["pf_mode_used"].astype(str).value_counts().to_dict(),
+        "scenario_generation_suite_distribution": labels.get("scenario_generation_suite", pd.Series(dtype=str)).astype(str).value_counts().to_dict(),
+        "target_subtier_distribution": labels.get("target_subtier", pd.Series(dtype=str)).astype(str).value_counts().to_dict(),
+        "boundary_target_hit_distribution": labels[labels.get("boundary_target", pd.Series(dtype=bool)).fillna(False).astype(bool)]["boundary_target_hit"].astype(str).value_counts().to_dict()
+        if "boundary_target" in labels.columns and "boundary_target_hit" in labels.columns
+        else {},
+        "production_base_no_ev_results": labels[labels["scenario_family"].eq("production_base_no_ev")][
+            ["secondary_area_id", "primary_class", "v_min_pu", "max_line_loading_percent", "max_trafo_loading_percent", "production_base_invalid", "pf_mode_used"]
+        ].to_dict("records"),
+        "visual_hard_count": int(labels.drop_duplicates("secondary_area_id")["visual_hard"].sum()),
+        "density_hard_count": int(labels.drop_duplicates("secondary_area_id")["density_hard"].sum()),
+        "topology_hard_count": int(labels.drop_duplicates("secondary_area_id")["topology_hard"].sum()),
+    }
+    write_json(label_root / "pf_label_factory_report.json", report)
+    lines = [
+        "# PyLoVo Backbone UPRN SimBench PF Labels",
+        "",
+        f"Generated: `{report['generated_at_utc']}`",
+        "",
+        f"- Labels: `{report['label_count']}`",
+        f"- PF converged: `{report['pf_converged_count']}`",
+        f"- GNN-valid: `{report['gnn_valid_label_count']}`",
+        f"- Class distribution: `{report['primary_class_distribution']}`",
+        f"- Production proxy: `{report['production_proxy_class_distribution']}`",
+        f"- Stress training: `{report['stress_training_class_distribution']}`",
+        f"- PF mode requested: `{report['pf_mode_requested']}`",
+        f"- PF mode used: `{report['pf_mode_used_distribution']}`",
+        f"- PF detail mode: `{report['pf_detail_mode']}`",
+        f"- PF node label rows: `{report['pf_node_label_rows']}`",
+        f"- PF edge label rows: `{report['pf_edge_label_rows']}`",
+        f"- PF node dataset views: `{report['pf_node_dataset_view_distribution']}`",
+        f"- Boundary ladder summary rows: `{report['boundary_ladder_summary_rows']}`",
+        f"- Target subtier distribution: `{report['target_subtier_distribution']}`",
+        f"- Boundary target hits: `{report['boundary_target_hit_distribution']}`",
+        f"- Source vm pu: `{report['source_vm_pu']}`",
+        f"- Visual review status: `{report['visual_review_status']}`",
+        "",
+        "## Production Base No EV",
+        "",
+        "| Area | Class | V min | Max line % | Max trafo % | Base invalid | PF mode |",
+        "| --- | --- | ---: | ---: | ---: | --- | --- |",
+    ]
+    for item in report["production_base_no_ev_results"]:
+        lines.append(
+            f"| `{item['secondary_area_id']}` | `{item['primary_class']}` | {item['v_min_pu']} | "
+            f"{item['max_line_loading_percent']} | {item['max_trafo_loading_percent']} | `{item['production_base_invalid']}` | `{item.get('pf_mode_used')}` |"
+        )
+    (label_root / "pf_label_factory_report.md").write_text("\n".join(lines), encoding="utf-8")
+    prefix = _report_prefix(label_root)
+    if "fix1" in prefix:
+        write_admd_sensitivity_report(labels, prefix)
+    _progress_log(
+        f"PF labels complete in {_format_duration(time.perf_counter() - pf_start)}; "
+        f"labels={len(labels)}, converged={int(labels['pf_converged'].sum())}/{len(labels)}, "
+        f"gnn_valid={int(labels['label_valid_for_gnn'].sum())}"
+    )
+    return {
+        "labels": labels,
+        "per_step_summary": per_step,
+        "timeseries_margins": margins,
+        "critical_events": critical,
+        "pf_node_labels": node_details,
+        "pf_edge_labels": edge_details,
+        "boundary_ladder_summary": boundary_ladder,
+        "report": report,
+    }
+
+
+if __name__ == "__main__":
+    run_pf_labels()
