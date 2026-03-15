@@ -1,0 +1,35 @@
+# GEAS (Grid EV Advisory System) - Product Requirements Document
+
+## Project Overview
+GEAS is an operator-in-the-loop advisory system for screening EV charging schedules on a distribution feeder. This dashboard is designed for a thesis project, prioritizing engineering credibility and professional utility over "sci-fi" aesthetics.
+
+## Core Design Principle: Persistent Topology
+The feeder/grid topology is the functional visual anchor of the entire product. It must appear on every screen, with its visual weight adjusted based on the specific task.
+
+## Screens & Functionality
+
+### 1. Feeder Overview (Main Status)
+*   **Goal:** Provide a high-level view of network health and the current proposal queue.
+*   **Primary Element:** Large, central feeder topology.
+*   **Key Data:** Stress scores, voltage/thermal margins, proposal list (OK/CAUTIOUS/REJECT), and recent activity.
+
+### 2. Verdict Analysis (Deep Dive)
+*   **Goal:** Explain the reasoning behind a specific schedule's status.
+*   **Primary Element:** Feeder topology highlighting affected lines, buses, or transformers.
+*   **Key Data:** Verdict card, violated constraints, asset location, time window, confidence intervals, and OOD (Out-of-Distribution) flags.
+
+### 3. Repair Suggestions (Comparison)
+*   **Goal:** Compare the original schedule with an AI-adjusted suggestion.
+*   **Primary Element:** Contextual feeder view showing "before vs. after" risk zones.
+*   **Key Data:** Side-by-side schedule comparison, margin improvement, energy served, and action buttons (Simulate, Accept, Reject).
+
+### 4. Audit & Monitoring (Traceability)
+*   **Goal:** Provide technical logs, model status, and system health.
+*   **Primary Element:** Compact topology thumbnail or context module.
+*   **Key Data:** Request IDs, model/calibration versions, operator action logs, latency, and OOD rates.
+
+## Visual Language
+*   **Theme:** Dark Mode (Dark Indigo/Charcoal).
+*   **Accents:** Cyan, Electric Blue, Lavender.
+*   **Tone:** Serious, operator-facing, technical.
+*   **Avoid:** Generic BI cards, cyberpunk aesthetics, decorative imagery, or fake technical jargon.

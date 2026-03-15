@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Repair Suggestions | GEAS Grid Sentinel</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Roboto+Mono:wght@400;500;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "surface": "#10141a",
+                        "tertiary-fixed": "#eaddff",
+                        "surface-dim": "#10141a",
+                        "tertiary-fixed-dim": "#cdc1e5",
+                        "background": "#10141a",
+                        "surface-bright": "#353940",
+                        "error": "#ffb4ab",
+                        "inverse-primary": "#0058ca",
+                        "surface-container-lowest": "#0a0e14",
+                        "secondary": "#bdf4ff",
+                        "on-background": "#dfe2eb",
+                        "secondary-fixed": "#9cf0ff",
+                        "surface-tint": "#b0c6ff",
+                        "on-tertiary-fixed": "#1f1732",
+                        "surface-container-highest": "#31353c",
+                        "on-secondary-fixed-variant": "#004f58",
+                        "on-secondary-container": "#00616d",
+                        "on-surface-variant": "#c2c6d7",
+                        "on-error-container": "#ffdad6",
+                        "inverse-surface": "#dfe2eb",
+                        "surface-container-low": "#181c22",
+                        "surface-container-high": "#262a31",
+                        "tertiary": "#cdc1e5",
+                        "on-primary-container": "#002661",
+                        "on-secondary": "#00363d",
+                        "primary-fixed-dim": "#b0c6ff",
+                        "outline-variant": "#424655",
+                        "primary-container": "#558dff",
+                        "error-container": "#93000a",
+                        "on-primary": "#002d6e",
+                        "tertiary-container": "#978bae",
+                        "secondary-fixed-dim": "#00daf3",
+                        "surface-container": "#1c2026",
+                        "secondary-container": "#00e3fd",
+                        "on-surface": "#dfe2eb",
+                        "primary-fixed": "#d9e2ff",
+                        "on-tertiary-fixed-variant": "#4b4260",
+                        "on-error": "#690005",
+                        "surface-variant": "#31353c",
+                        "on-secondary-fixed": "#001f24",
+                        "primary": "#b0c6ff",
+                        "inverse-on-surface": "#2d3137",
+                        "outline": "#8c90a0",
+                        "on-tertiary-container": "#2e2541",
+                        "on-primary-fixed-variant": "#00429b",
+                        "on-tertiary": "#342c49",
+                        "on-primary-fixed": "#001945"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.125rem",
+                        "lg": "0.25rem",
+                        "xl": "0.5rem",
+                        "full": "0.75rem"
+                    },
+                    "fontFamily": {
+                        "headline": ["Inter"],
+                        "body": ["Inter"],
+                        "label": ["Roboto Mono"]
+                    }
+                },
+            },
+        }
+    </script>
+<style>
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+        body { font-family: 'Inter', sans-serif; }
+        .data-mono { font-family: 'Roboto Mono', monospace; }
+        .milled-surface { background-color: #1c2026; }
+        .glass-panel {
+            background: rgba(53, 57, 64, 0.6);
+            backdrop-filter: blur(24px);
+        }
+    </style>
+</head>
+<body class="bg-surface text-on-surface overflow-hidden">
+<!-- SideNavBar -->
+<aside class="h-screen w-64 fixed left-0 top-0 border-r-0 bg-slate-900 dark:bg-[#0a0e14] flex flex-col py-6 z-50">
+<div class="px-6 mb-10">
+<h1 class="text-lg font-bold tracking-tighter text-[#dfe2eb]">Grid Control</h1>
+<p class="font-['Inter'] font-medium text-sm text-[#c2c6d7] opacity-60">Station 7-Delta</p>
+</div>
+<nav class="flex-1 space-y-1">
+<a class="flex items-center px-6 py-3 text-[#c2c6d7] hover:bg-[#31353c] hover:text-[#dfe2eb] transition-colors duration-200 ease-in-out font-['Inter'] font-medium text-sm" href="#">
+<span class="material-symbols-outlined mr-3">dashboard</span>
+                Overview
+            </a>
+<a class="flex items-center px-6 py-3 text-[#c2c6d7] hover:bg-[#31353c] hover:text-[#dfe2eb] transition-colors duration-200 ease-in-out font-['Inter'] font-medium text-sm" href="#">
+<span class="material-symbols-outlined mr-3">analytics</span>
+                Analysis
+            </a>
+<a class="flex items-center px-6 py-3 text-[#b0c6ff] border-r-2 border-[#b0c6ff] bg-[#262a31] transition-colors duration-200 ease-in-out font-['Inter'] font-medium text-sm" href="#">
+<span class="material-symbols-outlined mr-3">build</span>
+                Repair
+            </a>
+<a class="flex items-center px-6 py-3 text-[#c2c6d7] hover:bg-[#31353c] hover:text-[#dfe2eb] transition-colors duration-200 ease-in-out font-['Inter'] font-medium text-sm" href="#">
+<span class="material-symbols-outlined mr-3">fact_check</span>
+                Audit
+            </a>
+</nav>
+<div class="px-6 mt-auto flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-surface-container-highest overflow-hidden">
+<img alt="Operator Profile" class="w-full h-full object-cover" data-alt="Close-up professional portrait of a technical systems operator in a dimly lit high-tech environment" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCX2J8T4itAuGDi7F_5M_wsyniPHTvQsAwoKa07U8HigM6rom9aCQhB8CjA4hONauDhZ1IyIvpSKQVeB1HVmTuLF5ceOLsmZKGufaSTylapeCTXqMDsVskLiQNl9c8i5nfIY6uQlRB94LbhGxFl78mnXliM_QaRV0XW5zydC-kRPwrODXfiUhutCHAqniWguhACmtvhZEgle6dONaXLATUQgjzlsAKAvTXDo1gIUkTbBYP5kxn2QByC4C2qb5uWkzVLMCHvq1VrJk8E"/>
+</div>
+<div class="text-xs">
+<div class="font-bold text-[#dfe2eb]">Shift Lead</div>
+<div class="text-[#c2c6d7] opacity-50">Active Session</div>
+</div>
+</div>
+</aside>
+<!-- TopNavBar -->
+<header class="fixed top-0 right-0 w-[calc(100%-16rem)] h-16 bg-[#10141a] border-b border-[#424655]/15 flex justify-between items-center px-8 z-40">
+<div class="flex items-center gap-4">
+<span class="text-sm font-bold text-[#bdf4ff] font-['Roboto_Mono'] tracking-widest">Feeder ID: ALPHA-9</span>
+<div class="h-4 w-[1px] bg-outline-variant/30"></div>
+<span class="font-['Roboto_Mono'] text-xs uppercase tracking-widest text-[#558dff] font-bold">System Health: Optimal</span>
+</div>
+<div class="flex items-center gap-6">
+<div class="flex items-center gap-4">
+<span class="material-symbols-outlined text-[#c2c6d7] hover:text-[#bdf4ff] cursor-pointer transition-opacity">notifications</span>
+<span class="material-symbols-outlined text-[#c2c6d7] hover:text-[#bdf4ff] cursor-pointer transition-opacity">settings</span>
+</div>
+<div class="h-8 w-8 bg-surface-container-high rounded-sm flex items-center justify-center">
+<span class="material-symbols-outlined text-xs">shield_with_heart</span>
+</div>
+</div>
+</header>
+<!-- Main Content Canvas -->
+<main class="ml-64 pt-16 h-screen overflow-y-auto bg-surface p-8">
+<div class="max-w-7xl mx-auto space-y-8">
+<!-- Page Header -->
+<div class="flex justify-between items-end">
+<div>
+<h2 class="text-3xl font-extrabold text-on-surface tracking-tight">Repair Suggestions</h2>
+<p class="text-on-surface-variant mt-1">Autonomous optimization logic for Alpha-9 feeder line contingency.</p>
+</div>
+<div class="flex gap-3">
+<button class="px-6 py-2 bg-surface-container-highest text-on-surface text-sm font-semibold rounded-lg hover:bg-surface-bright transition-colors">
+                        Reject Suggestion
+                    </button>
+<button class="px-6 py-2 border border-outline-variant/30 text-on-surface text-sm font-semibold rounded-lg hover:bg-surface-container-high transition-colors">
+                        Accept Suggestion
+                    </button>
+<button class="px-6 py-2 bg-gradient-to-br from-primary to-primary-container text-on-primary-container text-sm font-bold rounded-lg transition-transform hover:scale-[1.02] active:scale-[0.98]">
+                        Simulate Repaired Schedule
+                    </button>
+</div>
+</div>
+<!-- Bento Grid Layout -->
+<div class="grid grid-cols-12 gap-6">
+<!-- Left Column: Metrics and Topology -->
+<div class="col-span-4 space-y-6">
+<!-- Metrics Summary Card -->
+<div class="bg-surface-container rounded-xl p-6 relative overflow-hidden">
+<div class="absolute top-0 right-0 p-4 opacity-10">
+<span class="material-symbols-outlined text-6xl">query_stats</span>
+</div>
+<h3 class="text-secondary text-xs font-bold uppercase tracking-widest mb-4">Metrics Improvement</h3>
+<div class="space-y-4">
+<div class="flex justify-between items-end">
+<span class="text-on-surface-variant text-sm">Operational Margin</span>
+<div class="text-right">
+<span class="data-mono text-2xl font-bold text-secondary">+6%</span>
+<div class="h-1 w-24 bg-surface-container-lowest mt-1 rounded-full overflow-hidden">
+<div class="h-full bg-secondary w-full"></div>
+</div>
+</div>
+</div>
+<div class="flex justify-between items-end">
+<span class="text-on-surface-variant text-sm">Energy Served</span>
+<div class="text-right">
+<span class="data-mono text-2xl font-bold text-on-surface">94%</span>
+<div class="h-1 w-24 bg-surface-container-lowest mt-1 rounded-full overflow-hidden">
+<div class="h-full bg-primary w-[94%]"></div>
+</div>
+</div>
+</div>
+<div class="flex justify-between items-end">
+<span class="text-on-surface-variant text-sm">Violations Removed</span>
+<div class="text-right">
+<span class="data-mono text-2xl font-bold text-tertiary">3/3</span>
+<div class="flex gap-1 mt-1">
+<div class="w-2 h-2 bg-tertiary rounded-full"></div>
+<div class="w-2 h-2 bg-tertiary rounded-full"></div>
+<div class="w-2 h-2 bg-tertiary rounded-full"></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Topology Preview -->
+<div class="bg-surface-container rounded-xl p-6 h-80 relative group">
+<h3 class="text-secondary text-xs font-bold uppercase tracking-widest mb-4">Topology Impact</h3>
+<div class="w-full h-56 rounded-lg bg-surface-container-lowest overflow-hidden relative border border-outline-variant/10">
+<!-- Placeholder for Topology Map -->
+<img alt="Grid Topology Map" class="w-full h-full object-cover opacity-40 grayscale group-hover:grayscale-0 transition-all duration-500" data-alt="Digital grid topology map showing interconnected nodes and power lines with glowing data highlights on a dark background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBmDEvK2__2aZlIqNswNOVNXbtePxyxYr2czOr9WnlfH9czMvK5V9QSnaHkujZVCfyAWbgvcnUlXwcy_yhZ_G78JVuGAFUEIFGgrOv5e-99ARbowIhqIQQiNcuLiseL4dKuauLlvcuYX4FFVt6Xxe0a7LOwgsgRNXa8LaPpIe28TJMo9VnCAWX3Jmrjwe4TVrJZ0HQsWkmmlhQOBX6yDiZFPDlju3fdRQRfGocnUnZKdvBDsdqOaQInOK9ZFiEal-p9TPWlboK8EX1s"/>
+<div class="absolute inset-0 p-4 pointer-events-none">
+<div class="absolute top-10 left-20 w-3 h-3 bg-error rounded-full animate-pulse shadow-[0_0_10px_#ffb4ab]"></div>
+<div class="absolute top-32 right-16 w-3 h-3 bg-secondary rounded-full shadow-[0_0_10px_#bdf4ff]"></div>
+</div>
+<div class="absolute bottom-4 left-4 flex gap-2">
+<span class="bg-error/20 text-error text-[10px] px-2 py-0.5 font-bold rounded uppercase tracking-tighter">Current Risk</span>
+<span class="bg-secondary/20 text-secondary text-[10px] px-2 py-0.5 font-bold rounded uppercase tracking-tighter">Projected Fix</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Right Column: Comparison Cards -->
+<div class="col-span-8 grid grid-cols-2 gap-6">
+<!-- Original Schedule Card -->
+<div class="bg-surface-container-low rounded-xl flex flex-col border border-outline-variant/5">
+<div class="p-6 border-b border-outline-variant/10 flex justify-between items-center">
+<h3 class="text-on-surface-variant text-xs font-bold uppercase tracking-widest">Original Schedule</h3>
+<span class="data-mono text-[10px] px-2 py-1 bg-surface-container-highest text-on-surface-variant rounded">ID: 994-ORG</span>
+</div>
+<div class="flex-1 p-6 space-y-6">
+<div class="space-y-4">
+<div class="bg-surface-container-lowest p-4 rounded-lg">
+<div class="flex justify-between items-center mb-2">
+<span class="text-xs text-on-surface-variant font-medium">Load Balancing</span>
+<span class="data-mono text-xs text-error font-bold">Unstable</span>
+</div>
+<div class="h-16 flex items-end gap-1">
+<div class="flex-1 bg-error/20 h-10"></div>
+<div class="flex-1 bg-error/20 h-14"></div>
+<div class="flex-1 bg-error/40 h-16"></div>
+<div class="flex-1 bg-error/20 h-12"></div>
+<div class="flex-1 bg-error/20 h-8"></div>
+<div class="flex-1 bg-error/20 h-11"></div>
+</div>
+</div>
+<div class="space-y-3">
+<div class="flex items-start gap-3">
+<span class="material-symbols-outlined text-error text-lg">warning</span>
+<div>
+<div class="text-sm font-bold text-on-surface">Substation 4-A Overload</div>
+<p class="text-xs text-on-surface-variant">Projected breach at 14:00 UTC during peak thermal load.</p>
+</div>
+</div>
+<div class="flex items-start gap-3">
+<span class="material-symbols-outlined text-error text-lg">warning</span>
+<div>
+<div class="text-sm font-bold text-on-surface">Phase Imbalance</div>
+<p class="text-xs text-on-surface-variant">12.4% deviation detected on secondary feeder segment B.</p>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Repaired Schedule Card -->
+<div class="bg-surface-container-high rounded-xl flex flex-col shadow-xl border border-primary/20">
+<div class="p-6 border-b border-primary/10 flex justify-between items-center bg-primary/5">
+<h3 class="text-primary text-xs font-bold uppercase tracking-widest">Repaired Schedule</h3>
+<span class="data-mono text-[10px] px-2 py-1 bg-primary/20 text-primary rounded">OPTIMIZED</span>
+</div>
+<div class="flex-1 p-6 space-y-6">
+<div class="space-y-4">
+<div class="bg-surface-container-lowest p-4 rounded-lg">
+<div class="flex justify-between items-center mb-2">
+<span class="text-xs text-on-surface-variant font-medium">Load Balancing</span>
+<span class="data-mono text-xs text-secondary font-bold">Optimized</span>
+</div>
+<div class="h-16 flex items-end gap-1">
+<div class="flex-1 bg-secondary/30 h-8"></div>
+<div class="flex-1 bg-secondary/30 h-9"></div>
+<div class="flex-1 bg-secondary/60 h-10"></div>
+<div class="flex-1 bg-secondary/30 h-8"></div>
+<div class="flex-1 bg-secondary/30 h-7"></div>
+<div class="flex-1 bg-secondary/30 h-8"></div>
+</div>
+</div>
+<div class="space-y-3">
+<div class="flex items-start gap-3 bg-secondary/5 p-3 rounded-lg border border-secondary/10">
+<span class="material-symbols-outlined text-secondary text-lg">check_circle</span>
+<div>
+<div class="text-sm font-bold text-on-surface">Auto-Shunting Active</div>
+<p class="text-xs text-on-surface-variant">Rerouted 4.2MW through Substation 5-C bypass line.</p>
+</div>
+</div>
+<div class="flex items-start gap-3 bg-secondary/5 p-3 rounded-lg border border-secondary/10">
+<span class="material-symbols-outlined text-secondary text-lg">check_circle</span>
+<div>
+<div class="text-sm font-bold text-on-surface">Capacitor Bank Sync</div>
+<p class="text-xs text-on-surface-variant">Phase correction sequence initiated for Feeder B.</p>
+</div>
+</div>
+<div class="flex items-start gap-3 bg-secondary/5 p-3 rounded-lg border border-secondary/10">
+<span class="material-symbols-outlined text-secondary text-lg">check_circle</span>
+<div>
+<div class="text-sm font-bold text-on-surface">Voltage Stabilization</div>
+<p class="text-xs text-on-surface-variant">Maintained within 1% of nominal across all nodes.</p>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- History / Logs Footer (Full Width across 8 columns) -->
+<div class="col-span-2 bg-surface-container rounded-xl p-6">
+<div class="flex justify-between items-center mb-6">
+<h3 class="text-tertiary text-xs font-bold uppercase tracking-widest">Automation Advisory Log</h3>
+<button class="text-xs text-on-surface-variant hover:text-on-surface flex items-center gap-1 transition-colors">
+<span class="material-symbols-outlined text-sm">history</span>
+                                Full History
+                            </button>
+</div>
+<div class="space-y-4">
+<div class="flex items-center gap-4 py-2 border-b border-outline-variant/10 last:border-0">
+<span class="data-mono text-[10px] text-tertiary">14:02:11</span>
+<span class="text-sm text-on-surface-variant flex-1">Suggested repair logic generated via <span class="text-on-surface font-semibold">Heuristic-Engine-v4</span></span>
+<span class="text-[10px] text-on-surface-variant opacity-50 uppercase tracking-widest">System</span>
+</div>
+<div class="flex items-center gap-4 py-2 border-b border-outline-variant/10 last:border-0">
+<span class="data-mono text-[10px] text-tertiary">14:02:08</span>
+<span class="text-sm text-on-surface-variant flex-1">Grid violation detected: Feeder Segment ALPHA-9/4A</span>
+<span class="text-[10px] text-on-surface-variant opacity-50 uppercase tracking-widest">Sensor</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+<!-- Contextual Info Overlay -->
+<div class="fixed bottom-6 right-6 flex items-center gap-4 glass-panel px-6 py-4 rounded-full border border-outline-variant/20 shadow-2xl z-50">
+<div class="flex -space-x-2">
+<div class="w-8 h-8 rounded-full border-2 border-surface bg-surface-container-highest flex items-center justify-center">
+<span class="text-[10px] font-bold">AI</span>
+</div>
+<div class="w-8 h-8 rounded-full border-2 border-surface bg-primary flex items-center justify-center">
+<span class="material-symbols-outlined text-sm text-on-primary">bolt</span>
+</div>
+</div>
+<div class="h-4 w-[1px] bg-outline-variant/30"></div>
+<div class="text-xs">
+<span class="text-on-surface font-bold">Autonomous mode standby.</span>
+<span class="text-on-surface-variant ml-2">Operator confirmation required for dispatch.</span>
+</div>
+</div>
+</body></html>

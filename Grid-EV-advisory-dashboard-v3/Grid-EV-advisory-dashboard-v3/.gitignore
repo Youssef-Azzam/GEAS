@@ -1,0 +1,139 @@
+# Environment & Virtual Python Environments
+.venv/
+venv/
+env/
+ENV/
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# IDE & Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+*.sublime-project
+*.sublime-workspace
+
+# Jupyter Notebooks
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+.jupyter/
+
+# Testing & Coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.hypothesis/
+*.cover
+
+# Node (Dashboard)
+node_modules/
+npm-debug.log
+npm-debug.log.*
+yarn-error.log
+dashboard/build/
+dashboard/dist/
+dashboard/public/data/
+
+# Large Data Files (Download separately — see data/README.md)
+data/*
+!data/README.md
+
+# Outputs (Generate by running scripts)
+data/outputs/*.parquet
+data/outputs/*.json
+data/outputs/dashboard_bundle/
+
+# Documentation Build
+docs/_build/
+site/
+
+# OS Files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+
+# Old Exhibition Materials (Moved to Archive)
+presentation_images/
+Docs/2026-01-16-phase1/
+scripts/
+
+# Deployment, Audit & Setup Documentation (For dev use only, not needed on GitHub)
+GITHUB_DEPLOYMENT_CHECKLIST.md
+GITHUB_READY_SUMMARY.md
+ARCHIVE_SUMMARY.md
+AUDIT_SUMMARY.md
+COMPLETE_AUDIT_REPORT.md
+PROJECT_AUDIT_REPORT.md
+FINAL_VERIFICATION_CHECKLIST.md
+PUSH_READY_SUMMARY.md
+SETUP_AND_CUSTOMIZATION_GUIDE.md
+STRESS_CLASSIFICATION_FIX.md
+debug_log.txt
+fix_json.py
+generate_presentation_images.py
+
+# Library Cache & Events
+.ev_library_cache/
+events/
+.event_cache/
+
+# Temporary Files
+*.tmp
+*.temp
+*.log
+*.bak
+*.swp
+.~*
+
+# Compiled
+*.pyc
+*.pyo
+*.mo
+*.so
+
+# Setup & Distribution
+dist/
+build/
+*.whl
+*.egg-info/
+
+# Local Development
+.vscode/settings.json
+.idea/workspace.xml
+local_config.yaml
+.DS_Store

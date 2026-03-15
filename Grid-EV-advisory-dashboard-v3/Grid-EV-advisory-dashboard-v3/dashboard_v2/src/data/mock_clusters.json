@@ -1,0 +1,62 @@
+[
+  {
+    "cluster_id": "MV1.102",
+    "verdict": "REJECT",
+    "p30": 988,
+    "p50": 1647,
+    "p90": 2965,
+    "stress_score": 99,
+    "explanation": "Simulated stress based on 97 nodes.",
+    "lat": 53.72616082474227,
+    "lng": 11.730261855670102,
+    "node_count": 97
+  },
+  {
+    "cluster_id": "MV1.103",
+    "verdict": "OK",
+    "p30": 1061,
+    "p50": 1769,
+    "p90": 3183,
+    "stress_score": 7,
+    "explanation": "Simulated stress based on 97 nodes.",
+    "lat": 53.51288041237113,
+    "lng": 11.080922680412378,
+    "node_count": 97
+  },
+  {
+    "cluster_id": "MV1.104",
+    "verdict": "OK",
+    "p30": 1010,
+    "p50": 1684,
+    "p90": 3030,
+    "stress_score": 50,
+    "explanation": "Simulated stress based on 97 nodes.",
+    "lat": 53.407249484536074,
+    "lng": 11.705497938144333,
+    "node_count": 97
+  },
+  {
+    "cluster_id": "MV2.102",
+    "verdict": "REJECT",
+    "p30": 1208,
+    "p50": 2014,
+    "p90": 3624,
+    "stress_score": 86,
+    "explanation": "Simulated stress based on 117 nodes.",
+    "lat": 53.71371452991453,
+    "lng": 11.134927350427349,
+    "node_count": 117
+  },
+  {
+    "cluster_id": "MV2.103",
+    "verdict": "OK",
+    "p30": 1218,
+    "p50": 2031,
+    "p90": 3655,
+    "stress_score": 34,
+    "explanation": "Simulated stress based on 117 nodes.",
+    "lat": 52.99993675213673,
+    "lng": 11.778280341880336,
+    "node_count": 117
+  }
+]

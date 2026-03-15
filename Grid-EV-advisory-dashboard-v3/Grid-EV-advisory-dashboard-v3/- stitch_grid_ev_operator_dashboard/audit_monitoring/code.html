@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Audit &amp; Monitoring | GEAS Grid Sentinel</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Roboto+Mono:wght@400;500;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "surface": "#10141a",
+                        "tertiary-fixed": "#eaddff",
+                        "surface-dim": "#10141a",
+                        "tertiary-fixed-dim": "#cdc1e5",
+                        "background": "#10141a",
+                        "surface-bright": "#353940",
+                        "error": "#ffb4ab",
+                        "inverse-primary": "#0058ca",
+                        "surface-container-lowest": "#0a0e14",
+                        "secondary": "#bdf4ff",
+                        "on-background": "#dfe2eb",
+                        "secondary-fixed": "#9cf0ff",
+                        "surface-tint": "#b0c6ff",
+                        "on-tertiary-fixed": "#1f1732",
+                        "surface-container-highest": "#31353c",
+                        "on-secondary-fixed-variant": "#004f58",
+                        "on-secondary-container": "#00616d",
+                        "on-surface-variant": "#c2c6d7",
+                        "on-error-container": "#ffdad6",
+                        "inverse-surface": "#dfe2eb",
+                        "surface-container-low": "#181c22",
+                        "surface-container-high": "#262a31",
+                        "tertiary": "#cdc1e5",
+                        "on-primary-container": "#002661",
+                        "on-secondary": "#00363d",
+                        "primary-fixed-dim": "#b0c6ff",
+                        "outline-variant": "#424655",
+                        "primary-container": "#558dff",
+                        "error-container": "#93000a",
+                        "on-primary": "#002d6e",
+                        "tertiary-container": "#978bae",
+                        "secondary-fixed-dim": "#00daf3",
+                        "surface-container": "#1c2026",
+                        "secondary-container": "#00e3fd",
+                        "on-surface": "#dfe2eb",
+                        "primary-fixed": "#d9e2ff",
+                        "on-tertiary-fixed-variant": "#4b4260",
+                        "on-error": "#690005",
+                        "surface-variant": "#31353c",
+                        "on-secondary-fixed": "#001f24",
+                        "primary": "#b0c6ff",
+                        "inverse-on-surface": "#2d3137",
+                        "outline": "#8c90a0",
+                        "on-tertiary-container": "#2e2541",
+                        "on-primary-fixed-variant": "#00429b",
+                        "on-tertiary": "#342c49",
+                        "on-primary-fixed": "#001945"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.125rem",
+                        "lg": "0.25rem",
+                        "xl": "0.5rem",
+                        "full": "0.75rem"
+                    },
+                    "fontFamily": {
+                        "headline": ["Inter"],
+                        "body": ["Inter"],
+                        "label": ["Roboto Mono"]
+                    }
+                },
+            },
+        }
+    </script>
+<style>
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+            vertical-align: middle;
+        }
+        body { font-family: 'Inter', sans-serif; }
+        .data-mono { font-family: 'Roboto Mono', monospace; }
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-track { background: #0a0e14; }
+        ::-webkit-scrollbar-thumb { background: #424655; }
+    </style>
+</head>
+<body class="bg-background text-on-surface select-none overflow-hidden h-screen">
+<!-- SideNavBar (from JSON) -->
+<aside class="bg-slate-900 dark:bg-[#0a0e14] h-screen w-64 fixed left-0 top-0 border-r-0 flex flex-col py-6">
+<div class="px-6 mb-8">
+<div class="text-lg font-bold tracking-tighter text-[#dfe2eb] mb-1">Grid Control</div>
+<div class="text-xs text-[#c2c6d7]/60 font-medium tracking-wide">Station 7-Delta</div>
+</div>
+<nav class="flex-1 space-y-1">
+<div class="flex items-center px-6 py-3 text-[#c2c6d7] hover:bg-[#31353c] hover:text-[#dfe2eb] transition-colors duration-200 ease-in-out cursor-pointer">
+<span class="material-symbols-outlined mr-3" data-icon="dashboard">dashboard</span>
+<span class="font-['Inter'] font-medium text-sm">Overview</span>
+</div>
+<div class="flex items-center px-6 py-3 text-[#c2c6d7] hover:bg-[#31353c] hover:text-[#dfe2eb] transition-colors duration-200 ease-in-out cursor-pointer">
+<span class="material-symbols-outlined mr-3" data-icon="analytics">analytics</span>
+<span class="font-['Inter'] font-medium text-sm">Analysis</span>
+</div>
+<div class="flex items-center px-6 py-3 text-[#c2c6d7] hover:bg-[#31353c] hover:text-[#dfe2eb] transition-colors duration-200 ease-in-out cursor-pointer">
+<span class="material-symbols-outlined mr-3" data-icon="build">build</span>
+<span class="font-['Inter'] font-medium text-sm">Repair</span>
+</div>
+<!-- Active Tab: Audit -->
+<div class="flex items-center px-6 py-3 text-[#b0c6ff] border-r-2 border-[#b0c6ff] bg-[#262a31] transition-colors duration-200 ease-in-out cursor-pointer">
+<span class="material-symbols-outlined mr-3" data-icon="fact_check">fact_check</span>
+<span class="font-['Inter'] font-medium text-sm">Audit</span>
+</div>
+</nav>
+<div class="px-6 mt-auto">
+<div class="bg-[#1c2026] p-4 rounded-lg flex items-center space-x-3">
+<div class="w-8 h-8 bg-surface-container-highest rounded-full flex items-center justify-center overflow-hidden">
+<img class="w-full h-full object-cover" data-alt="Operator profile photo in high-contrast professional lighting for industrial management interface" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAblt05h0XZ7h8LVRRwYmLEUux4CGJzoj7lTy0Tb2_Y8aXO7yFw_h861cmOIuO0WwvhpPr4UrusTgOgC1EimOXuK-C-BP8Lq9z9HpfjyZYam3w149lWzG9XK_ZZ88iP4jUGtrQSEchvS-bbLHm9jWHPXU1aFh3tQZxHn58C-1GP6HoGERAt5B-GlpYpZIkcanMDZPX8kDW6VqSeW38I45-nR4WaIpnflukXVqtqLRq_v3ropb1nz1NmaDHZFiXdWFAEipUQ4BFgDbLq"/>
+</div>
+<div>
+<div class="text-xs font-bold text-[#dfe2eb]">Operator-09</div>
+<div class="text-[10px] text-[#c2c6d7]/50 uppercase tracking-tighter">Level 4 Access</div>
+</div>
+</div>
+</div>
+</aside>
+<!-- TopNavBar (from JSON) -->
+<header class="fixed top-0 right-0 w-[calc(100%-16rem)] h-16 bg-[#10141a] border-b border-[#424655]/15 flex justify-between items-center px-8 z-10">
+<div class="flex items-center space-x-4">
+<span class="text-sm font-bold text-[#bdf4ff] data-mono tracking-normal">Feeder ID: ALPHA-9</span>
+<div class="h-4 w-px bg-[#424655]/30"></div>
+<span class="font-['Roboto_Mono'] text-[10px] uppercase tracking-widest text-[#558dff] font-bold">System Health: Optimal</span>
+</div>
+<div class="flex items-center space-x-6">
+<div class="flex items-center space-x-2 bg-surface-container-lowest px-3 py-1.5 rounded border-b border-primary/20">
+<span class="material-symbols-outlined text-sm text-outline" data-icon="search">search</span>
+<input class="bg-transparent border-none focus:ring-0 text-[10px] data-mono text-on-surface-variant w-48 placeholder:text-outline/40" placeholder="QUERY LOGS..." type="text"/>
+</div>
+<div class="flex space-x-4 text-[#c2c6d7]">
+<span class="material-symbols-outlined hover:text-[#bdf4ff] cursor-pointer transition-opacity" data-icon="notifications">notifications</span>
+<span class="material-symbols-outlined hover:text-[#bdf4ff] cursor-pointer transition-opacity" data-icon="settings">settings</span>
+</div>
+</div>
+</header>
+<!-- Main Content Canvas -->
+<main class="ml-64 pt-16 h-full bg-surface-container-lowest overflow-y-auto">
+<div class="p-8">
+<div class="flex items-end justify-between mb-8">
+<div>
+<h1 class="text-2xl font-bold tracking-tight text-on-surface uppercase mb-1">Audit &amp; Monitoring</h1>
+<p class="text-xs text-on-surface-variant/70 data-mono">REAL-TIME TELEMETRY STREAM // SESSION: 882-QX-9</p>
+</div>
+<div class="flex space-x-2">
+<button class="bg-gradient-to-br from-primary to-primary-container text-on-primary-container text-[10px] font-bold px-4 py-2 rounded-lg uppercase tracking-wider flex items-center">
+<span class="material-symbols-outlined text-sm mr-2" data-icon="download">download</span> Export Audit Trail
+                    </button>
+</div>
+</div>
+<!-- Bento Grid Layout -->
+<div class="grid grid-cols-12 gap-6">
+<!-- System Health Metrics -->
+<div class="col-span-12 lg:col-span-8 grid grid-cols-3 gap-4">
+<div class="bg-surface-container p-5 rounded-lg">
+<div class="text-[10px] text-secondary uppercase font-bold tracking-widest mb-4">Network Latency</div>
+<div class="flex items-baseline space-x-2">
+<span class="text-3xl font-bold data-mono">45</span>
+<span class="text-sm text-on-surface-variant data-mono">ms</span>
+</div>
+<div class="mt-4 h-1 w-full bg-surface-container-low rounded-full overflow-hidden">
+<div class="h-full bg-secondary w-3/4"></div>
+</div>
+</div>
+<div class="bg-surface-container p-5 rounded-lg">
+<div class="text-[10px] text-tertiary-fixed-dim uppercase font-bold tracking-widest mb-4">OOD Rate</div>
+<div class="flex items-baseline space-x-2">
+<span class="text-3xl font-bold data-mono">3.2</span>
+<span class="text-sm text-on-surface-variant data-mono">%</span>
+</div>
+<div class="mt-4 h-1 w-full bg-surface-container-low rounded-full overflow-hidden">
+<div class="h-full bg-tertiary-container w-1/4"></div>
+</div>
+</div>
+<div class="bg-surface-container p-5 rounded-lg">
+<div class="text-[10px] text-error uppercase font-bold tracking-widest mb-4">Escalation</div>
+<div class="flex items-baseline space-x-2">
+<span class="text-3xl font-bold data-mono">1.1</span>
+<span class="text-sm text-on-surface-variant data-mono">%</span>
+</div>
+<div class="mt-4 h-1 w-full bg-surface-container-low rounded-full overflow-hidden">
+<div class="h-full bg-error w-1/5"></div>
+</div>
+</div>
+</div>
+<!-- Feeder Topology Context Card -->
+<div class="col-span-12 lg:col-span-4 bg-surface-container rounded-lg overflow-hidden flex flex-col">
+<div class="p-4 border-b border-outline-variant/10 flex justify-between items-center">
+<span class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Active Topology</span>
+<span class="text-[10px] data-mono px-2 py-0.5 bg-secondary-container/10 text-secondary rounded">NODE: ALPHA-9</span>
+</div>
+<div class="flex-1 relative min-h-[160px] bg-[#0d1117] flex items-center justify-center p-4">
+<img class="absolute inset-0 w-full h-full object-cover opacity-40 mix-blend-screen" data-alt="Technical schematic overlay of a power grid network with blue glowing nodes and circuit paths on a dark background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBXdufcQVQ85FDLGZZgGjXNzyFf3GkjvP6G_uS1q8_JmIIp5UeRw0-0ELugaIKq-M9Wy29lc-9BURkfyK0FNsl2bV28jSKykfbHPPrMmL61WQo5510fNstdgPr4oO8lN66NpC69p8HoiyianeKsCFLGP6GdpyP7FXlQw-XNgsYNAW4rUC9zSX_bX7vvZJ-Qm7w8G5-OMwVIGHhMkQvQw-k0WOPDFeoGBurmo3YkTuMA8g3rd3zFlOxQfXEIyQuIsuNaNOx0Y4cECQSM"/>
+<div class="z-10 w-full h-full flex items-center justify-center">
+<div class="w-full h-full border border-secondary/20 rounded flex items-center justify-center backdrop-blur-sm bg-surface/40">
+<span class="material-symbols-outlined text-4xl text-secondary opacity-50" data-icon="account_tree">account_tree</span>
+</div>
+</div>
+</div>
+<div class="p-4 bg-surface-container-high grid grid-cols-2 gap-2">
+<div class="text-center p-2 bg-surface-container-lowest rounded">
+<div class="text-[8px] uppercase text-outline">Load Cap</div>
+<div class="text-xs data-mono text-secondary">92.4 MW</div>
+</div>
+<div class="text-center p-2 bg-surface-container-lowest rounded">
+<div class="text-[8px] uppercase text-outline">Phase</div>
+<div class="text-xs data-mono text-secondary">0.98 LAG</div>
+</div>
+</div>
+</div>
+<!-- Detailed Audit Log -->
+<div class="col-span-12 lg:col-span-9 bg-surface-container rounded-lg overflow-hidden">
+<div class="p-6 border-b border-outline-variant/10 flex justify-between items-center">
+<h2 class="text-sm font-bold uppercase tracking-widest text-on-surface">System Audit Trail</h2>
+<div class="flex space-x-4">
+<div class="flex items-center space-x-2">
+<span class="w-2 h-2 rounded-full bg-secondary"></span>
+<span class="text-[10px] data-mono text-on-surface-variant">CALIBRATION</span>
+</div>
+<div class="flex items-center space-x-2">
+<span class="w-2 h-2 rounded-full bg-error"></span>
+<span class="text-[10px] data-mono text-on-surface-variant">OVERRIDE</span>
+</div>
+</div>
+</div>
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="bg-surface-container-low text-[10px] uppercase tracking-widest text-outline">
+<th class="px-6 py-4 font-semibold">Request ID</th>
+<th class="px-6 py-4 font-semibold">Model / Cal</th>
+<th class="px-6 py-4 font-semibold">Operator Action</th>
+<th class="px-6 py-4 font-semibold">Timestamp</th>
+<th class="px-6 py-4 font-semibold">Status</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-outline-variant/5">
+<tr class="hover:bg-surface-container-high/50 transition-colors">
+<td class="px-6 py-4 data-mono text-xs text-on-surface">#REQ-2049-X</td>
+<td class="px-6 py-4">
+<div class="text-xs data-mono text-secondary">v2.4.1</div>
+<div class="text-[10px] text-outline data-mono uppercase">Cal-9-Stable</div>
+</td>
+<td class="px-6 py-4">
+<span class="text-xs text-on-surface">Relay Re-closure Initialization</span>
+</td>
+<td class="px-6 py-4 text-[10px] data-mono text-outline">2023-10-24 14:22:01.04</td>
+<td class="px-6 py-4">
+<span class="bg-secondary-container/10 text-secondary text-[10px] px-2 py-1 rounded-sm uppercase font-bold tracking-tighter">Verified</span>
+</td>
+</tr>
+<tr class="hover:bg-surface-container-high/50 transition-colors">
+<td class="px-6 py-4 data-mono text-xs text-on-surface">#REQ-2048-A</td>
+<td class="px-6 py-4">
+<div class="text-xs data-mono text-secondary">v2.4.1</div>
+<div class="text-[10px] text-outline data-mono uppercase">Cal-8-Legacy</div>
+</td>
+<td class="px-6 py-4">
+<span class="text-xs text-on-surface">Manual Threshold Override</span>
+</td>
+<td class="px-6 py-4 text-[10px] data-mono text-outline">2023-10-24 14:18:45.12</td>
+<td class="px-6 py-4">
+<span class="bg-error-container/10 text-error text-[10px] px-2 py-1 rounded-sm uppercase font-bold tracking-tighter">Override</span>
+</td>
+</tr>
+<tr class="hover:bg-surface-container-high/50 transition-colors">
+<td class="px-6 py-4 data-mono text-xs text-on-surface">#REQ-2047-B</td>
+<td class="px-6 py-4">
+<div class="text-xs data-mono text-secondary">v2.4.0</div>
+<div class="text-[10px] text-outline data-mono uppercase">Cal-9-Stable</div>
+</td>
+<td class="px-6 py-4">
+<span class="text-xs text-on-surface">Dynamic Line Rating Sync</span>
+</td>
+<td class="px-6 py-4 text-[10px] data-mono text-outline">2023-10-24 14:05:22.88</td>
+<td class="px-6 py-4">
+<span class="bg-tertiary-container/10 text-tertiary text-[10px] px-2 py-1 rounded-sm uppercase font-bold tracking-tighter">Standby</span>
+</td>
+</tr>
+<tr class="hover:bg-surface-container-high/50 transition-colors">
+<td class="px-6 py-4 data-mono text-xs text-on-surface">#REQ-2046-Z</td>
+<td class="px-6 py-4">
+<div class="text-xs data-mono text-secondary">v2.4.1</div>
+<div class="text-[10px] text-outline data-mono uppercase">Cal-9-Stable</div>
+</td>
+<td class="px-6 py-4">
+<span class="text-xs text-on-surface">Telemetry Buffer Flush</span>
+</td>
+<td class="px-6 py-4 text-[10px] data-mono text-outline">2023-10-24 13:58:10.04</td>
+<td class="px-6 py-4">
+<span class="bg-secondary-container/10 text-secondary text-[10px] px-2 py-1 rounded-sm uppercase font-bold tracking-tighter">Verified</span>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<!-- System Alerts & Status Sidebar -->
+<div class="col-span-12 lg:col-span-3 space-y-6">
+<div class="bg-surface-container p-6 rounded-lg">
+<h3 class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mb-6">Critical Alerts</h3>
+<div class="space-y-4">
+<div class="flex space-x-3">
+<div class="mt-1 w-2 h-2 shrink-0 bg-error"></div>
+<div>
+<div class="text-xs font-bold text-on-surface">Feeder Load Asymmetry</div>
+<div class="text-[10px] data-mono text-outline">Detected on Phase C // ALPHA-9</div>
+</div>
+</div>
+<div class="flex space-x-3">
+<div class="mt-1 w-2 h-2 shrink-0 bg-error"></div>
+<div>
+<div class="text-xs font-bold text-on-surface">Unauthorized Config Access</div>
+<div class="text-[10px] data-mono text-outline">Attempted bypass at Node 4</div>
+</div>
+</div>
+</div>
+</div>
+<div class="bg-surface-container p-6 rounded-lg">
+<h3 class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mb-6">Service Health</h3>
+<div class="space-y-4">
+<div class="flex justify-between items-center">
+<span class="text-xs text-outline">Sentinel AI Core</span>
+<span class="text-[10px] font-bold text-secondary data-mono">ACTIVE</span>
+</div>
+<div class="flex justify-between items-center">
+<span class="text-xs text-outline">Topology Mapping</span>
+<span class="text-[10px] font-bold text-secondary data-mono">SYNCED</span>
+</div>
+<div class="flex justify-between items-center">
+<span class="text-xs text-outline">Log Encryption</span>
+<span class="text-[10px] font-bold text-secondary data-mono">ENABLED</span>
+</div>
+<div class="flex justify-between items-center">
+<span class="text-xs text-outline">SCADA Uplink</span>
+<span class="text-[10px] font-bold text-error data-mono">RETRIEVING...</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+</body></html>
