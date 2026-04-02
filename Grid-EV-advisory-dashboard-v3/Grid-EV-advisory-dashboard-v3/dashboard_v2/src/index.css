@@ -1,0 +1,38 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #10141a;
+    color: #dfe2eb;
+    font-family: 'Inter', sans-serif;
+  }
+  :root {
+    --bg-panel: #10141a;
+    --bg-card: #181c22;
+    --border-subtle: rgba(66, 70, 85, 0.5);
+    --text-primary: #dfe2eb;
+    --text-secondary: #8c90a0;
+    --text-accent: #558dff;
+    --color-ok: #22c55e;
+    --color-cautious: #eab308;
+    --color-reject: #ef4444;
+    --panel-width: 400px;
+  }
+}
+
+@layer utilities {
+  .mono {
+    font-family: 'Roboto Mono', monospace;
+  }
+}
+
+.material-symbols-outlined {
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+/* Base resets & utilities for Leaflet interacting with dark mode */
+.leaflet-container {
+  background: #0f172a !important;
+}
