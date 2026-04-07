@@ -917,3 +917,483 @@ def _build_gnn_tables(
         ]
     )
     return gnn_nodes, gnn_edge_index, gnn_edge_features, manifest
+
+
+def _build_qa_report(tables: dict[str, pd.DataFrame], topology38_snapshot_id: str) -> pd.DataFrame:
+    nodes = tables["electrical_nodes"]
+    edges = tables["electrical_edges"]
+    assets = tables["asset_to_synthetic_bus_placements"]
+    services = tables["asset_service_connections"]
+    reviews = tables["electrical_topology_review_queue"]
+    gnn_nodes = tables["gnn_node_features"]
+    gnn_edges = tables["gnn_edge_index"]
+
+    node_ids = set(nodes.get("synthetic_bus_id", pd.Series(dtype=str)).astype(str))
+    edge_ids = set(edges.get("from_synthetic_bus_id", pd.Series(dtype=str)).astype(str)).union(
+        set(edges.get("to_synthetic_bus_id", pd.Series(dtype=str)).astype(str))
+    )
+    asset_bus_ids = set(assets.get("synthetic_bus_id", pd.Series(dtype=str)).astype(str))
+    service_asset_ids = set(services.get("to_synthetic_bus_id", pd.Series(dtype=str)).astype(str))
+    gnn_indices = set(pd.to_numeric(gnn_nodes.get("bus_index", pd.Series(dtype=float)), errors="coerce").dropna().astype(int))
+    gnn_edge_indices = set(pd.to_numeric(gnn_edges.get("source_node_index", pd.Series(dtype=float)), errors="coerce").dropna().astype(int)).union(
+        set(pd.to_numeric(gnn_edges.get("target_node_index", pd.Series(dtype=float)), errors="coerce").dropna().astype(int))
+    )
+    physical_depots = assets[assets.get("asset_type", pd.Series(dtype=str)).astype(str).eq("depot")]
+    route_labels = set(edges.get("route_truth_status", pd.Series(dtype=str)).astype(str))
+    checks = [
+        _qa_row("electrical_nodes_nonempty", len(nodes) > 0, len(nodes), "Phase 3.8 electrical node table must be non-empty."),
+        _qa_row("electrical_edges_nonempty", len(edges) > 0, len(edges), "Phase 3.8 electrical edge table must be non-empty."),
+        _qa_row("edge_endpoints_resolve_to_electrical_nodes", edge_ids.issubset(node_ids), len(edge_ids.difference(node_ids)), "Every edge endpoint must resolve to an electrical node."),
+        _qa_row("all_assets_have_asset_pcc_node", asset_bus_ids.issubset(node_ids), len(asset_bus_ids.difference(node_ids)), "Every accepted asset placement must resolve to its explicit asset PCC node."),
+        _qa_row("all_assets_have_service_connection", asset_bus_ids.issubset(service_asset_ids), len(asset_bus_ids.difference(service_asset_ids)), "Every accepted asset must have a service/PCC connection edge."),
+        _qa_row("no_depot_split_as_physical_truth", not physical_depots.duplicated(["asset_type", "asset_id"]).any(), int(physical_depots.duplicated(["asset_type", "asset_id"]).sum()), "Each depot must have one physical PCC unless explicitly reviewed as multi-PCC."),
+        _qa_row("route_truth_labels_are_not_observed_ukpn_cable", all("not_observed_ukpn_cable" in label for label in route_labels), sorted(route_labels), "Every visible route label must state it is not observed UKPN cable truth."),
+        _qa_row("service_edges_materialized", len(services) == len(assets) and len(services) > 0, f"{len(services)}/{len(assets)}", "There must be one service edge per accepted asset."),
+        _qa_row("impedance_fields_present", edges[["r_total_ohm", "x_total_ohm", "thermal_rating_kva"]].notna().all().all(), len(edges), "Cable impedance and thermal fields are required."),
+        _qa_row("gnn_edge_index_valid", gnn_edge_indices.issubset(gnn_indices), len(gnn_edges), "GNN edge indices must reference valid electrical node indices."),
+        _qa_row("review_queue_materialized", "review_scope" in reviews.columns, len(reviews), "Review queue must be materialized even if empty."),
+    ]
+    report = pd.DataFrame(checks)
+    report["phase"] = "phase3_8"
+    report["topology_snapshot_id"] = topology38_snapshot_id
+    return report
+
+
+def _build_summary(
+    *,
+    topology38_snapshot_id: str,
+    source_meta: dict[str, Any],
+    tables: dict[str, pd.DataFrame],
+    qa_report: pd.DataFrame,
+    topology_root: Path,
+    reports_root: Path,
+    docs_root: Path,
+    max_regions: int | None,
+) -> dict[str, Any]:
+    edges = tables["electrical_edges"]
+    nodes = tables["electrical_nodes"]
+    services = tables["asset_service_connections"]
+    region_summary = tables["electrical_topology_summary_by_region"]
+    qa_pass = bool((qa_report["status"] == "pass").all())
+    return {
+        "topology38_snapshot_id": topology38_snapshot_id,
+        "topology_snapshot_id": topology38_snapshot_id,
+        "topology37_snapshot_id": source_meta.get("topology37_snapshot_id", ""),
+        "topology36_snapshot_id": source_meta.get("topology36_snapshot_id", ""),
+        "topology35_snapshot_id": source_meta.get("topology35_snapshot_id", ""),
+        "bridge_snapshot_id": source_meta.get("bridge_snapshot_id", ""),
+        "graph_snapshot_id": source_meta.get("graph_snapshot_id", ""),
+        "canonical_snapshot_id": source_meta.get("canonical_snapshot_id", ""),
+        "max_regions": max_regions,
+        "electrical_node_count": int(len(nodes)),
+        "electrical_edge_count": int(len(edges)),
+        "electrical_feeder_edge_count": int((~edges.get("is_service_connection", pd.Series(dtype=bool)).astype(bool)).sum()) if not edges.empty else 0,
+        "asset_service_edge_count": int(len(services)),
+        "asset_placement_count": int(len(tables["asset_to_synthetic_bus_placements"])),
+        "region_count": int(nodes["ukpn_region_id"].nunique()) if not nodes.empty else 0,
+        "asset_service_coverage_mean": float(pd.to_numeric(region_summary.get("asset_service_coverage", pd.Series(dtype=float)), errors="coerce").mean()) if not region_summary.empty else 0.0,
+        "edge_role_counts": {str(k): int(v) for k, v in edges.get("cable_role", pd.Series(dtype=str)).value_counts(dropna=False).to_dict().items()},
+        "truth_status": TRUTH_STATUS,
+        "route_truth_status": ROUTE_TRUTH_STATUS,
+        "service_route_truth_status": SERVICE_ROUTE_TRUTH_STATUS,
+        "road_truth_status": ROAD_TRUTH_STATUS,
+        "electrical_truth_status": ELECTRICAL_TRUTH_STATUS,
+        "routing_source": ROUTING_SOURCE,
+        "qa_status_counts": {str(k): int(v) for k, v in qa_report["status"].value_counts(dropna=False).to_dict().items()},
+        "overall_status": "pass" if qa_pass else "fail",
+        "topology_root": str(topology_root),
+        "reports_root": str(reports_root),
+        "docs_root": str(docs_root),
+    }
+
+
+def _write_tables(tables: dict[str, pd.DataFrame], topology_root: Path) -> dict[str, Path]:
+    paths: dict[str, Path] = {"topology_root": topology_root}
+    for name in PHASE3_8_TABLE_ORDER:
+        frame = _normalize_for_storage(tables[name].copy())
+        parquet_path = topology_root / f"{name}.parquet"
+        frame.to_parquet(parquet_path, index=False)
+        paths[f"{name}_parquet"] = parquet_path
+        if len(frame) <= 250_000:
+            csv_path = topology_root / f"{name}.csv"
+            frame.to_csv(csv_path, index=False)
+            paths[f"{name}_csv"] = csv_path
+        else:
+            sample_path = topology_root / f"{name}.sample.csv"
+            frame.head(10_000).to_csv(sample_path, index=False)
+            paths[f"{name}_sample_csv"] = sample_path
+    return paths
+
+
+def _write_compatibility_tables(tables: dict[str, pd.DataFrame], topology_root: Path, paths: dict[str, Path]) -> None:
+    for source_name, compat_name in COMPATIBILITY_TABLES.items():
+        frame = _normalize_for_storage(tables[source_name].copy())
+        parquet_path = topology_root / f"{compat_name}.parquet"
+        frame.to_parquet(parquet_path, index=False)
+        paths[f"{compat_name}_parquet"] = parquet_path
+
+
+def _write_reports(
+    summary: dict[str, Any],
+    qa_report: pd.DataFrame,
+    tables: dict[str, pd.DataFrame],
+    reports_root: Path,
+    docs_root: Path,
+) -> None:
+    (reports_root / "phase3_8_electrical_topology_summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False), encoding="utf-8")
+    qa_report.to_csv(reports_root / "phase3_8_electrical_topology_qa_report.csv", index=False)
+    qa_report.to_parquet(reports_root / "phase3_8_electrical_topology_qa_report.parquet", index=False)
+    (reports_root / "phase3_8_electrical_topology_qa_report.md").write_text(
+        "\n".join(["# Phase 3.8 Electrical-Node Topology QA Report", "", qa_report.to_markdown(index=False)]),
+        encoding="utf-8",
+    )
+    lines = ["# Phase 3.8 Electrical-Node Topology Data Dictionary", ""]
+    for name in PHASE3_8_TABLE_ORDER:
+        frame = tables[name]
+        lines.extend([f"## `{name}`", "", f"- rows: `{len(frame)}`", "- purpose: electrical-node representative feeder and service-PCC artefact.", "- columns:"])
+        for column in frame.columns:
+            lines.append(f"  - `{column}`")
+        lines.append("")
+    (docs_root / "phase3_8_electrical_topology_data_dictionary.md").write_text("\n".join(lines), encoding="utf-8")
+    status = f"""# Phase 3.8 Electrical-Node Topology Status
+
+Phase 3.8 built topology snapshot `{summary['topology38_snapshot_id']}` from Phase 3.7 snapshot `{summary['topology37_snapshot_id']}`.
+
+The layer contains `{summary['electrical_node_count']}` electrical nodes, `{summary['electrical_feeder_edge_count']}` compressed feeder edges, `{summary['asset_service_edge_count']}` explicit service/PCC edges, and `{summary['asset_placement_count']}` accepted asset placements.
+
+Truth boundary: Phase 3.8 is an electrical-node representative topology. Road data is used as route geometry, but underground cable routes remain explicitly labelled synthetic and not observed UKPN cable truth.
+
+Electrical construction rule: road-only degree-2 corridor vertices are compressed into route geometry; branch/root/transformer/asset PCC nodes are retained as electrical nodes; every accepted EV station/depot receives one asset PCC node and one service connection edge.
+
+Overall status: `{summary['overall_status']}`.
+"""
+    (docs_root / "phase3_8_electrical_topology_status_statement.md").write_text(status, encoding="utf-8")
+
+
+def _load_phase37_metadata(implementation_root: Path, snapshot_id: str | None) -> dict[str, Any]:
+    if snapshot_id:
+        topology_root = implementation_root / "topology" / "phase3_7" / f"snapshot={snapshot_id}"
+        reports_root = implementation_root / "reports" / f"snapshot={snapshot_id}"
+        summary = _load_json_if_exists(reports_root / "phase3_7_road_constrained_cables_summary.json")
+        return {
+            "topology37_snapshot_id": snapshot_id,
+            "topology_snapshot_id": snapshot_id,
+            "topology_root": str(topology_root),
+            "reports_root": str(reports_root),
+            **summary,
+        }
+    latest_path = implementation_root / "topology" / "phase3_7" / "latest_snapshot.json"
+    if not latest_path.exists():
+        raise FileNotFoundError("No Phase 3.7 latest snapshot found. Run phase3_7_build_road_constrained_cables.py first.")
+    return json.loads(latest_path.read_text(encoding="utf-8"))
+
+
+def _ordered_regions(buses: pd.DataFrame, placements: pd.DataFrame, max_regions: int | None) -> list[str]:
+    asset_counts = placements.groupby("ukpn_region_id", dropna=False).size().rename("asset_count")
+    bus_counts = buses.groupby("ukpn_region_id", dropna=False).size().rename("bus_count")
+    index = bus_counts.to_frame().join(asset_counts, how="left").fillna(0).reset_index()
+    index["ukpn_region_id"] = index["ukpn_region_id"].astype(str)
+    index = index.sort_values(["asset_count", "bus_count", "ukpn_region_id"], ascending=[False, False, True])
+    regions = index["ukpn_region_id"].tolist()
+    return regions[: int(max_regions)] if max_regions else regions
+
+
+def _electrical_node_kind(row: dict[str, Any], degree: int, has_asset: bool, has_transformer: bool) -> str:
+    kind = str(row.get("bus_kind", "")).lower()
+    if "root" in kind or "busbar" in kind:
+        return "electrical_root_bus"
+    if has_transformer or "transformer" in kind:
+        return "electrical_transformer_terminal"
+    if has_asset or "asset" in kind or "pcc" in kind:
+        return "electrical_feeder_asset_tap"
+    if degree > 2:
+        return "electrical_branch_or_link_box"
+    return "electrical_feeder_endpoint"
+
+
+def _combine_geometries(path_edges: list[dict[str, Any]]) -> list[list[float]]:
+    combined: list[list[float]] = []
+    for edge in path_edges:
+        coords = _parse_geometry(edge.get("route_geometry_json", "[]"))
+        if str(edge.get("_path_from")) != str(edge.get("_from")):
+            coords = list(reversed(coords))
+        if not coords:
+            continue
+        if combined and _same_coord(combined[-1], coords[0]):
+            combined.extend(coords[1:])
+        else:
+            combined.extend(coords)
+    return combined
+
+
+def _parse_geometry(value: Any) -> list[list[float]]:
+    try:
+        if isinstance(value, str):
+            parsed = json.loads(value)
+        else:
+            parsed = value
+        return [[_to_float(point[0], math.nan), _to_float(point[1], math.nan)] for point in parsed if len(point) >= 2]
+    except Exception:
+        return []
+
+
+def _node_row_by_id(rows: list[dict[str, Any]], node_id: str) -> dict[str, Any]:
+    for row in reversed(rows):
+        if str(row.get("synthetic_bus_id")) == str(node_id):
+            return row
+    return {}
+
+
+def _service_nominal_voltage(asset_type: str, assigned_kw: float, source_kv: float) -> float:
+    if str(asset_type).lower() == "depot":
+        return max(source_kv if source_kv > 0 else 11.0, 11.0)
+    if assigned_kw >= 500:
+        return max(source_kv if source_kv > 0 else 11.0, 11.0)
+    if assigned_kw >= 120:
+        return max(source_kv if source_kv > 0 else 0.4, 0.4)
+    return 0.4
+
+
+def _choose_cable_class(nominal_voltage_kv: Any, length_km: float, loading_kw: Any) -> tuple[str, dict[str, float | str]]:
+    kv = _to_float(nominal_voltage_kv, 0.4)
+    loading = _to_float(loading_kw, 100.0)
+    if kv >= 25:
+        key = "UK_33KV_XLPE_300_AL"
+    elif kv >= 3:
+        key = "UK_11KV_XLPE_300_AL" if loading > 500 or length_km > 0.8 else "UK_11KV_XLPE_185_AL"
+    else:
+        key = "UK_LV_WAVEFORM_300_AL" if loading > 120 or length_km > 0.25 else "UK_LV_WAVEFORM_185_AL"
+    return key, UK_CABLE_LIBRARY[key]
+
+
+def _voltage_drop_proxy(r_total: float, x_total: float, nominal_voltage_kv: float) -> float:
+    kv = max(float(nominal_voltage_kv), 0.4)
+    q_factor = math.tan(math.acos(POWER_FACTOR))
+    return float(max((r_total + x_total * q_factor) / max(kv * kv * 1000.0, 1.0), 0.0))
+
+
+def _review_row(snapshot_id: str, region_id: str, scope: str, severity: str, asset_id: str, reason: str) -> dict[str, Any]:
+    return {
+        "topology_snapshot_id": snapshot_id,
+        "review_item_id": _stable_id("ereview", snapshot_id, region_id, scope, asset_id, reason),
+        "review_scope": scope,
+        "ukpn_region_id": region_id,
+        "asset_id": asset_id,
+        "synthetic_cable_id": "",
+        "severity": severity,
+        "review_reason": reason,
+        "recommended_action": "Inspect Phase 3.8 electrical-node compression and asset PCC placement.",
+    }
+
+
+def _ensure_columns(name: str, frame: pd.DataFrame) -> pd.DataFrame:
+    required = {
+        "electrical_nodes": [
+            "topology_snapshot_id", "electrical_node_id", "synthetic_bus_id", "source_road_bus_id", "road_bus_id",
+            "source_synthetic_bus_id", "source_synthetic_bus_ids_json", "ukpn_region_id", "road_node_id",
+            "simbench_network_id", "simbench_node_id", "asset_id", "asset_type", "bus_kind", "node_type",
+            "nominal_voltage_kv", "latitude", "longitude", "x_bng", "y_bng", "asset_attached_count",
+            "source_bus_count", "electrical_degree", "road_node_compressed", "confidence", "truth_status",
+            "route_truth_status", "road_truth_status", "electrical_truth_status", "routing_source",
+            "limitation_flags", "source_snapshot_ids",
+        ],
+        "electrical_edges": [
+            "topology_snapshot_id", "electrical_edge_id", "synthetic_cable_id", "source_road_cable_ids_json",
+            "source_phase3_7_path_nodes_json", "ukpn_region_id", "from_synthetic_bus_id", "to_synthetic_bus_id",
+            "from_electrical_node_id", "to_electrical_node_id", "from_road_bus_id", "to_road_bus_id",
+            "cable_role", "edge_class", "is_service_connection", "edge_visibility", "routing_source",
+            "route_truth_status", "road_truth_status", "electrical_truth_status", "truth_status",
+            "route_geometry_json", "route_length_km", "electrical_length_km", "display_length_km",
+            "terminal_count_downstream_proxy", "estimated_downstream_kw", "uk_cable_class",
+            "cable_parameter_source", "nominal_voltage_kv", "r_ohm_per_km", "x_ohm_per_km",
+            "r_total_ohm", "x_total_ohm", "ampacity_a", "thermal_rating_kva",
+            "voltage_drop_proxy_pu_per_mw", "confidence", "review_required", "review_reason",
+            "limitation_flags", "source_snapshot_ids",
+        ],
+        "asset_service_connections": [
+            "topology_snapshot_id", "electrical_edge_id", "synthetic_cable_id", "source_road_cable_ids_json",
+            "source_phase3_7_path_nodes_json", "ukpn_region_id", "from_synthetic_bus_id", "to_synthetic_bus_id",
+            "from_electrical_node_id", "to_electrical_node_id", "from_road_bus_id", "to_road_bus_id",
+            "cable_role", "edge_class", "is_service_connection", "edge_visibility", "routing_source",
+            "route_truth_status", "road_truth_status", "electrical_truth_status", "truth_status",
+            "route_geometry_json", "route_length_km", "electrical_length_km", "display_length_km",
+            "terminal_count_downstream_proxy", "estimated_downstream_kw", "uk_cable_class",
+            "cable_parameter_source", "nominal_voltage_kv", "r_ohm_per_km", "x_ohm_per_km",
+            "r_total_ohm", "x_total_ohm", "ampacity_a", "thermal_rating_kva",
+            "voltage_drop_proxy_pu_per_mw", "confidence", "review_required", "review_reason",
+            "limitation_flags", "source_snapshot_ids",
+        ],
+        "electrical_route_segments": [
+            "topology_snapshot_id", "electrical_route_segment_id", "synthetic_cable_id", "electrical_edge_id",
+            "ukpn_region_id", "segment_index", "from_latitude", "from_longitude", "to_latitude",
+            "to_longitude", "segment_length_km", "route_truth_status", "road_truth_status", "routing_source",
+        ],
+        "electrical_topology_review_queue": [
+            "topology_snapshot_id", "review_item_id", "review_scope", "ukpn_region_id", "asset_id",
+            "synthetic_cable_id", "severity", "review_reason", "recommended_action",
+        ],
+        "electrical_topology_summary_by_region": [
+            "topology_snapshot_id", "ukpn_region_id", "source_road_bus_count", "source_road_constrained_edge_count",
+            "critical_electrical_road_node_count", "electrical_node_count", "electrical_feeder_edge_count",
+            "asset_service_edge_count", "asset_count", "asset_service_coverage", "compressed_edge_pair_count",
+            "mean_confidence", "truth_status", "route_truth_status", "limitation_flags",
+        ],
+        "synthetic_transformer_links": [
+            "topology_snapshot_id", "synthetic_transformer_link_id", "electrical_transformer_link_id",
+            "source_phase3_7_transformer_link_id", "source_phase3_6_transformer_link_id", "ukpn_region_id",
+            "simbench_network_id", "hv_synthetic_bus_id", "lv_synthetic_bus_id", "hv_electrical_node_id",
+            "lv_electrical_node_id", "hv_road_bus_id", "lv_road_bus_id", "rated_power_mva", "rated_hv_kv",
+            "rated_lv_kv", "short_circuit_voltage_percent", "confidence", "truth_status", "route_truth_status",
+            "road_truth_status", "electrical_truth_status", "limitation_flags", "source_snapshot_ids",
+        ],
+    }.get(name, [])
+    if name == "asset_to_synthetic_bus_placements":
+        required = [
+            "topology_snapshot_id", "synthetic_asset_placement_id", "source_phase3_7_placement_id",
+            "source_phase3_6_placement_id", "asset_id", "asset_type", "asset_node_id", "ukpn_region_id",
+            "simbench_network_id", "simbench_node_id", "source_synthetic_bus_id", "source_road_bus_id",
+            "road_bus_id", "feeder_synthetic_bus_id", "asset_pcc_synthetic_bus_id", "synthetic_bus_id",
+            "service_edge_id", "latitude", "longitude", "nominal_voltage_kv", "assigned_kw", "assigned_fraction",
+            "placement_mode", "source_placement_mode", "placement_truth_status", "road_snap_distance_m",
+            "service_connection_length_km", "confidence", "review_required", "review_reason", "truth_status",
+            "route_truth_status", "road_truth_status", "electrical_truth_status", "limitation_flags",
+            "source_snapshot_ids",
+        ]
+    if name == "gnn_node_features":
+        required = [
+            "synthetic_bus_id", "bus_index", "ukpn_region_id", "simbench_network_id", "simbench_node_id",
+            "bus_kind", "node_type", "asset_id", "asset_type", "nominal_voltage_kv", "asset_attached_count",
+            "source_bus_count", "electrical_degree", "confidence", "truth_status", "route_truth_status",
+            "limitation_flags", "source_snapshot_ids",
+        ]
+    if name == "gnn_edge_index":
+        required = ["edge_id", "source_node_index", "target_node_index", "edge_type", "ukpn_region_id", "source_synthetic_cable_id", "direction"]
+    if name == "gnn_edge_features":
+        required = [
+            "edge_id", "source_synthetic_cable_id", "edge_type", "cable_role", "ukpn_region_id",
+            "route_length_km", "r_total_ohm", "x_total_ohm", "thermal_rating_kva", "nominal_voltage_kv",
+            "is_service_connection", "confidence", "route_truth_status", "source_snapshot_ids",
+        ]
+    if name == "gnn_graph_manifest":
+        required = [
+            "topology38_snapshot_id", "topology37_snapshot_id", "node_count", "directed_edge_count",
+            "edge_feature_count", "is_bidirectional_edge_index", "truth_status", "route_truth_status",
+            "source_snapshot_ids",
+        ]
+    for column in required:
+        if column not in frame.columns:
+            frame[column] = None
+    return frame[required] if required else frame
+
+
+def _qa_row(check_name: str, passed: bool, observed_value: Any, description: str) -> dict[str, Any]:
+    return {
+        "check_name": check_name,
+        "status": "pass" if passed else "fail",
+        "observed_value": str(observed_value),
+        "blocking_severity": "hard_gate",
+        "owner_module": "phase3_8_electrical_topology",
+        "description": description,
+    }
+
+
+def _source_snapshot_ids(source_meta: dict[str, Any]) -> dict[str, str]:
+    return {
+        "canonical_snapshot_id": str(source_meta.get("canonical_snapshot_id", "")),
+        "graph_snapshot_id": str(source_meta.get("graph_snapshot_id", "")),
+        "bridge_snapshot_id": str(source_meta.get("bridge_snapshot_id", "")),
+        "topology35_snapshot_id": str(source_meta.get("topology35_snapshot_id", "")),
+        "topology36_snapshot_id": str(source_meta.get("topology36_snapshot_id", "")),
+        "topology37_snapshot_id": str(source_meta.get("topology37_snapshot_id", source_meta.get("topology_snapshot_id", ""))),
+    }
+
+
+def _edge_key(a: str, b: str) -> tuple[str, str]:
+    return tuple(sorted((str(a), str(b))))
+
+
+def _same_coord(a: list[float], b: list[float]) -> bool:
+    return len(a) >= 2 and len(b) >= 2 and abs(_to_float(a[0], 0.0) - _to_float(b[0], 1.0)) < 1e-7 and abs(_to_float(a[1], 0.0) - _to_float(b[1], 1.0)) < 1e-7
+
+
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    if not all(math.isfinite(value) for value in [lat1, lon1, lat2, lon2]):
+        return 0.0
+    radius = 6371.0
+    phi1 = math.radians(lat1)
+    phi2 = math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlambda = math.radians(lon2 - lon1)
+    h = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
+    return float(2 * radius * math.asin(min(math.sqrt(h), 1.0)))
+
+
+def _finite_min(values: list[float], default: float) -> float:
+    finite = [float(value) for value in values if math.isfinite(float(value)) and float(value) > 0]
+    return min(finite) if finite else default
+
+
+def _mode_text(values: list[Any]) -> str:
+    cleaned = [str(value) for value in values if str(value)]
+    if not cleaned:
+        return ""
+    counts: dict[str, int] = defaultdict(int)
+    for value in cleaned:
+        counts[value] += 1
+    return sorted(counts.items(), key=lambda item: (-item[1], item[0]))[0][0]
+
+
+def _mode_number(values: list[Any], default: float) -> float:
+    text = _mode_text([str(_to_float(value, math.nan)) for value in values if math.isfinite(_to_float(value, math.nan))])
+    return _to_float(text, default)
+
+
+def _to_float(value: Any, default: float = 0.0) -> float:
+    try:
+        if value is None:
+            return default
+        parsed = float(value)
+        return parsed if math.isfinite(parsed) else default
+    except Exception:
+        return default
+
+
+def _to_int(value: Any, default: int = 0) -> int:
+    try:
+        return int(float(value))
+    except Exception:
+        return default
+
+
+def _bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"true", "1", "yes", "y"}
+
+
+def _bounded(value: float, lower: float, upper: float) -> float:
+    if not math.isfinite(value):
+        value = lower
+    return float(min(max(value, lower), upper))
+
+
+def _stable_id(prefix: str, *parts: Any) -> str:
+    digest = hashlib.sha1("||".join(str(part) for part in parts).encode("utf-8")).hexdigest()[:18]
+    return f"{prefix}:{digest}"
+
+
+def _load_json_if_exists(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _normalize_for_storage(frame: pd.DataFrame) -> pd.DataFrame:
+    for column in frame.columns:
+        if frame[column].dtype == object:
+            frame[column] = frame[column].map(lambda value: "" if value is None else value)
+    return frame
+
+
+def _utc_snapshot_id() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
