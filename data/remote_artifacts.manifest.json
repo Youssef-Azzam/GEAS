@@ -1,0 +1,87 @@
+{
+  "schema": "grid_ev_remote_artifacts.v2",
+  "generated_at": "2026-09-23",
+  "purpose": "Declare bundled and external GEAS+ artifacts without presenting unavailable data as downloadable.",
+  "artifacts": [
+    {
+      "artifact_id": "lv_twin_checkpoints_public_collection",
+      "kind": "research_dataset_collection",
+      "publication_status": "published",
+      "remote_uri": "https://huggingface.co/datasets/AIsekai/lv-twin-checkpoints",
+      "remote_revision": "07bd46d2b3caae056e04b012ef6801debcae8c10",
+      "local_restore_path": "data/external/lv-twin-checkpoints",
+      "integrity": {"method": "revision_pin_and_per_file_hub_metadata", "sha256": null},
+      "required_for": ["selected_research_reproduction"],
+      "license_status": "review_each_upstream_and_generated_artifact_before_redistribution",
+      "notes": "This collection is not a complete application runtime bundle. Download only the documented prefix needed for an experiment."
+    },
+    {
+      "artifact_id": "runtime_demo_payload",
+      "kind": "dashboard_payload",
+      "publication_status": "not_published",
+      "remote_uri": null,
+      "remote_revision": null,
+      "local_restore_path": "deploy/runtime/final-twin-v3",
+      "integrity": {"method": "pending_release_manifest", "sha256": null},
+      "required_for": ["full_dashboard", "final_twin_support"],
+      "license_status": "generated_project_artifact_pending_review"
+    },
+    {
+      "artifact_id": "advisory_model_registry",
+      "kind": "model_registry",
+      "publication_status": "bundled",
+      "remote_uri": null,
+      "remote_revision": null,
+      "local_restore_path": "outputs/advisory/model_registry",
+      "integrity": {
+        "method": "per_file_sha256",
+        "files": {
+          "active_model_manifest.json": "1d18d39f951b1f75517d8d94f68494d254a290a6ba7c6fedee093c32a7608574",
+          "edge_temporal_opfnet_20260618_repair_candidate/edge_temporal_opfnet.pt": "8e820ba2554f59c8087de92cdaee8e3fafd040e607bbf1b3153329381ff433ec",
+          "edge_temporal_opfnet_20260618_repair_candidate/model_manifest.json": "0286b4a24ac77c56f311924dd86694789fef4b67e8cd327d18f4f164fe696ac7",
+          "edge_temporal_pfnet_20260604_provisional/calibration.json": "4a90e5d0b64f61984979830f666309f7eb64ba1fb625d62a2f49a4d33642cabf",
+          "edge_temporal_pfnet_20260604_provisional/edge_temporal_pfnet_best.pt": "86b9e45699b36b553d9927c1c823b1d2a5ad2e6e36d41815081d85abf2f627ae",
+          "edge_temporal_pfnet_20260604_provisional/model_manifest.json": "f34f121d6dbfb8045be6273a7a29bef45210c5b21a5c02838cafb3ee5aaea094",
+          "edge_temporal_pfnet_20260604_provisional/ood_support.json": "315929fe662a76257fe41ffd7c3423d8fa0beec075b5391a61a4b0973cca7d93"
+        }
+      },
+      "required_for": ["model_backed_advisory"],
+      "license_status": "project-generated research artifacts",
+      "notes": "The PF checkpoint is provisional. The OPF checkpoint is a repair research candidate and is not exact OPF/AC-PF authority."
+    },
+    {
+      "artifact_id": "rejected_exact_fallback_fixture",
+      "kind": "test_evidence",
+      "publication_status": "bundled",
+      "remote_uri": null,
+      "remote_revision": null,
+      "local_restore_path": "outputs/advisory/fallback_jobs/fallback-e5768df3dc2247c5",
+      "integrity": {"method": "embedded_artifact_hash", "sha256": "bcb7231c0390aa8d83110739b439db54810554e96154429f4a0afb945d514e7c"},
+      "required_for": ["feeder_impact_extraction_tests"],
+      "license_status": "project-generated test evidence",
+      "notes": "All 48 optimization steps completed, but AC-PF validation failed. This fixture must remain labelled rejected."
+    },
+    {
+      "artifact_id": "project_intelligence_tables",
+      "kind": "metadata_tables",
+      "publication_status": "not_published",
+      "remote_uri": null,
+      "remote_revision": null,
+      "local_restore_path": "data/project_intelligence",
+      "integrity": {"method": "pending_release_manifest", "sha256": null},
+      "required_for": ["full_dashboard", "evside_bridge", "final_twin_support"],
+      "license_status": "generated_project_artifact_pending_review"
+    },
+    {
+      "artifact_id": "canonical_topology",
+      "kind": "topology_payload",
+      "publication_status": "not_published",
+      "remote_uri": null,
+      "remote_revision": null,
+      "local_restore_path": "implementation_root/canonical",
+      "integrity": {"method": "pending_release_manifest", "sha256": null},
+      "required_for": ["full_dashboard", "final_twin_support", "solver_reproduction"],
+      "license_status": "derived_artifact_pending_source_license_review"
+    }
+  ]
+}

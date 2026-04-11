@@ -1,167 +1,140 @@
-# Environment & Virtual Python Environments
-.venv/
-venv/
-env/
-ENV/
+# Merge with the candidate's rules; review git status before staging.
+# Keep dependency locks, migrations, tests, source notebooks and safe manifests.
+
+# Credentials and local overrides
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+token.json
+secrets/
+docker-compose.local-data.yml
+config/kaggle_accounts.local.json
 
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-pip-wheel-metadata/
-share/python-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-MANIFEST
-
-# IDE & Editors
+# Local agent, editor and review state
+.agents/
+.claude/
+.codex/
+.tools/
 .vscode/
 .idea/
-*.swp
-*.swo
-*~
-.DS_Store
-Thumbs.db
-*.sublime-project
-*.sublime-workspace
+docs/publication_review/
+docs/archive_upload/
 
-# Jupyter Notebooks
-.ipynb_checkpoints/
-*.ipynb_checkpoints
-.jupyter/
-
-# Testing & Coverage
+# Python and JavaScript environments/builds
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.uv-cache/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
 .coverage
-.coverage.*
 htmlcov/
-.tox/
-.hypothesis/
-*.cover
-
-# Node (Dashboard)
+*.egg-info/
 node_modules/
-npm-debug.log
-npm-debug.log.*
-yarn-error.log
-dashboard/build/
-dashboard/dist/
-dashboard/public/data/
-
-# Large Data Files (Download separately — see data/README.md)
-data/*
-!data/README.md
-
-# Outputs (Generate by running scripts)
-data/outputs/*.parquet
-data/outputs/*.json
-data/outputs/dashboard_bundle/
-
-# Documentation Build
-docs/_build/
-site/
-
-# OS Files
-.DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
-
-# Old Exhibition Materials (Moved to Archive)
-presentation_images/
-Docs/2026-01-16-phase1/
-scripts/
-
-# Deployment, Audit & Setup Documentation (For dev use only, not needed on GitHub)
-GITHUB_DEPLOYMENT_CHECKLIST.md
-GITHUB_READY_SUMMARY.md
-ARCHIVE_SUMMARY.md
-AUDIT_SUMMARY.md
-COMPLETE_AUDIT_REPORT.md
-PROJECT_AUDIT_REPORT.md
-FINAL_VERIFICATION_CHECKLIST.md
-PUSH_READY_SUMMARY.md
-SETUP_AND_CUSTOMIZATION_GUIDE.md
-STRESS_CLASSIFICATION_FIX.md
-debug_log.txt
-fix_json.py
-generate_presentation_images.py
-
-# Library Cache & Events
-.ev_library_cache/
-events/
-.event_cache/
-
-# Temporary Files
-*.tmp
-*.temp
-*.log
-*.bak
-*.swp
-.~*
-
-# Compiled
-*.pyc
-*.pyo
-*.mo
-*.so
-
-# Setup & Distribution
 dist/
 build/
-*.whl
-*.egg-info/
+coverage/
+.ipynb_checkpoints/
 
-# Local Development
-.vscode/settings.json
-.idea/workspace.xml
-local_config.yaml
+# Browser and runtime state
+**/chrome*profile*/
+**/browser*profile*/
+**/playwright/.auth/
+**/storage-state*.json
+**/storageState*.json
+**/Cookies
+**/Cookies-journal
+**/Login Data
+**/History
+*.log
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+logs/
+tmp/
+
+# Archives, model binaries and generated scientific data
+*.rar
+*.rar.part*
+*.zip
+*.7z
+*.tar
+*.tar.gz
+*.tgz
+*.vhdx
+*.parquet
+*.feather
+*.arrow
+*.h5
+*.hdf5
+*.npy
+*.npz
+*.pt
+*.pth
+*.ckpt
+*.joblib
+*.pkl
+*.pickle
+
+# Runtime data is restored from safe versioned manifests.
+/data/*
+!/data/README.md
+!/data/remote_artifacts.manifest.json
+!/data/manifests/
+!/data/manifests/**
+/canonical/
+/implementation_root/canonical/
+/outputs/
+/implementation_root/reports/
+/implementation_root/scenario_factory/snapshot=*/
+/implementation_root/solver/snapshot=*/
+/implementation_root/solver/latest_snapshot.json
+/deploy/runtime/
+/dashboard/public/data/
+/apps/dashboard/public/data/
+
+# Small, immutable exact-fallback fixture used by the public extraction tests.
+# All other generated outputs remain excluded.
+!/outputs/
+/outputs/*
+!/outputs/advisory/
+/outputs/advisory/*
+!/outputs/advisory/fallback_jobs/
+/outputs/advisory/fallback_jobs/*
+!/outputs/advisory/fallback_jobs/fallback-e5768df3dc2247c5/
+!/outputs/advisory/fallback_jobs/fallback-e5768df3dc2247c5/**
+!/outputs/advisory/model_registry/
+/outputs/advisory/model_registry/*
+!/outputs/advisory/model_registry/active_model_manifest.json
+!/outputs/advisory/model_registry/edge_temporal_pfnet_20260604_provisional/
+!/outputs/advisory/model_registry/edge_temporal_pfnet_20260604_provisional/**
+!/outputs/advisory/model_registry/edge_temporal_opfnet_20260618_repair_candidate/
+!/outputs/advisory/model_registry/edge_temporal_opfnet_20260618_repair_candidate/**
+
+# Publication boundary: these are byte-identical migration copies of the
+# canonical runtime modules. Keep them in the local archive, but do not publish
+# duplicate executable sources.
+/apps/advisory_api/advisory_service/
+/apps/evside_bridge/evside_advisory_bridge/
+/apps/final_twin_support/serve_pf_surrogate_dashboard.py
+/apps/dashboard/**
+!/apps/dashboard/README.md
+/packages/grid_advisory/advisory_runtime/
+/packages/grid_advisory/legacy_package/
+/packages/surrogate_runtime/**
+!/packages/surrogate_runtime/README.md
+
+# Desktop files
+Thumbs.db
+Desktop.ini
 .DS_Store
-
-# Technical Documents (For internal use only, not needed on GitHub)
-technical_documents/
-/PHASE1_CRITIQUE_DEEPSEEK.md
-/PHASE1_CRITIQUE.md
-/PHASE1_CRITIQUE.pdf
-/PHASE1_CRITIQUE_DEEPSEEK.pdf
-/phase1_literature_audit.md
-/phase1_literature_audit.pdf
-/Smart Grid EV Data Generation Critique.pdf
-
-
-
-/src\grid_advisory\offline
-/Theises
-Roadmap
-pyproject_backUP.toml
-Docs\Deployment
-Docs\dashboard
-main.py
-Grid-EV-advisory-dashboard-v3.zip
-DROPLET_SETUP_OPTIONS_GUIDE.md
-CONSOLIDATED_CRITIQUE.md
-DROPLET_CREATION_CHOICES.md
-setup_and_run.bat
-CONSOLIDATED_CRITIQUE.md
-dashboard0
-dashboard\README.pdf
