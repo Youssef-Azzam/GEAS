@@ -1,0 +1,333 @@
+{
+  "baseline_scenario_id": "pf_surrogate_v3_physical_remaining3446_v3b_all48_b50_pdf_status_3446areas_v3_online_011_batch_2::phase3_9_secondary_area_LPN_S000000006019::boundary_safe_2",
+  "fallback_scenario_id": "opf_fallback::cbc9fef1b5d608cc4c8e30af",
+  "input_hash": "sha256:281aefde0556920d8e23582616880ec1ad789b20b0a2014a80159fdf9e649e09",
+  "job_id": "fallback-e5768df3dc2247c5",
+  "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+  "proposal": {
+    "area_id": "phase3_9_secondary_area:LPN-S000000006019",
+    "client_id": "final-twin-dashboard",
+    "horizon_steps": 48,
+    "metadata": {
+      "advisory_snapshot_bridge": {
+        "match_status": "exact",
+        "sequence_id": "24ac41e87044936a9e5d",
+        "source_kind": "advisory_training_sequence_manifest",
+        "status": "available"
+      },
+      "asset_id": "137778",
+      "dashboard_source": "selected_station_scenario_mapper",
+      "pcc_bus_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+      "region_key": "phase3_9_secondary_area_LPN-S000000006019",
+      "requested_scenario_id": "pf_surrogate_v3_physical_remaining3446_v3b_all48_b50_pdf_status_3446areas_v3_online_011_batch_2::phase3_9_secondary_area_LPN_S000000006019::boundary_safe_2",
+      "scenario_id": "pf_surrogate_v3_physical_remaining3446_v3b_all48_b50_pdf_status_3446areas_v3_online_011_batch_2::phase3_9_secondary_area_LPN_S000000006019::boundary_safe_2",
+      "source_mode": "area_ev_trace_only",
+      "station_id": "137778",
+      "time_index": 36,
+      "trace_message": "No direct station row matched this scenario, so the endpoint exposes area EV replay context only.",
+      "truth_boundary": "Proposal is seeded from station/PCC scenario trace; it is not a real observed session ledger."
+    },
+    "proposal_id": "docker-rq-smoke-20260619-run4",
+    "requested_energy_kwh": 6526.808507,
+    "schema_version": "grid_ev_advisory.v1",
+    "snapshot_id": "24ac41e87044936a9e5d",
+    "submitted_schedule": [
+      {
+        "ev_kw": 394.886078,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 0
+      },
+      {
+        "ev_kw": 382.030675,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 1
+      },
+      {
+        "ev_kw": 382.030675,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 2
+      },
+      {
+        "ev_kw": 263.08781,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 3
+      },
+      {
+        "ev_kw": 431.890213,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 4
+      },
+      {
+        "ev_kw": 243.036545,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 5
+      },
+      {
+        "ev_kw": 243.036545,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 6
+      },
+      {
+        "ev_kw": 130.653005,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 7
+      },
+      {
+        "ev_kw": 130.653005,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 8
+      },
+      {
+        "ev_kw": 130.653005,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 9
+      },
+      {
+        "ev_kw": 130.653005,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 10
+      },
+      {
+        "ev_kw": 118.33712,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 11
+      },
+      {
+        "ev_kw": 118.33712,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 12
+      },
+      {
+        "ev_kw": 118.33712,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 13
+      },
+      {
+        "ev_kw": 118.33712,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 14
+      },
+      {
+        "ev_kw": 81.842133,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 15
+      },
+      {
+        "ev_kw": 215.053597,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 16
+      },
+      {
+        "ev_kw": 160.324402,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 17
+      },
+      {
+        "ev_kw": 511.592224,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 18
+      },
+      {
+        "ev_kw": 106.77195,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 19
+      },
+      {
+        "ev_kw": 106.77195,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 20
+      },
+      {
+        "ev_kw": 112.785018,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 21
+      },
+      {
+        "ev_kw": 22.561609,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 22
+      },
+      {
+        "ev_kw": 83.119255,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 23
+      },
+      {
+        "ev_kw": 106.399761,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 24
+      },
+      {
+        "ev_kw": 102.167105,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 25
+      },
+      {
+        "ev_kw": 131.954479,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 26
+      },
+      {
+        "ev_kw": 202.182658,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 27
+      },
+      {
+        "ev_kw": 278.80145,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 28
+      },
+      {
+        "ev_kw": 415.874876,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 29
+      },
+      {
+        "ev_kw": 431.870828,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 30
+      },
+      {
+        "ev_kw": 308.682915,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 31
+      },
+      {
+        "ev_kw": 203.870249,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 32
+      },
+      {
+        "ev_kw": 307.149087,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 33
+      },
+      {
+        "ev_kw": 219.286181,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 34
+      },
+      {
+        "ev_kw": 439.100404,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 35
+      },
+      {
+        "ev_kw": 627.954072,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 36
+      },
+      {
+        "ev_kw": 369.948486,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 37
+      },
+      {
+        "ev_kw": 425.09904,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 38
+      },
+      {
+        "ev_kw": 623.856079,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 39
+      },
+      {
+        "ev_kw": 386.734357,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 40
+      },
+      {
+        "ev_kw": 395.168911,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 41
+      },
+      {
+        "ev_kw": 393.623744,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 42
+      },
+      {
+        "ev_kw": 336.329547,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 43
+      },
+      {
+        "ev_kw": 400.495686,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 44
+      },
+      {
+        "ev_kw": 403.42864,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 45
+      },
+      {
+        "ev_kw": 403.42864,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 46
+      },
+      {
+        "ev_kw": 403.42864,
+        "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+        "station_id": "137778",
+        "step": 47
+      }
+    ],
+    "timebase_minutes": 30
+  },
+  "proposal_hash": "cbc9fef1b5d608cc4c8e30af1a1f26c367b701edc25840f87cb2b6da09da8a41",
+  "region_key": "phase3_9_secondary_area_LPN-S000000006019",
+  "scenario_source_hash": "sha256:40c6bd5e321b74622446f5d8222cb97afc108b8f6a04eff0452b17736a5cdc58",
+  "schema_version": "final_twin.opf_fallback_input.v1",
+  "secondary_area_id": "phase3_9_secondary_area:LPN-S000000006019",
+  "topology_source_hash": "sha256:cc710311d1684af2f4ecc9c658af5e839e58d608fae721e0f09e7f772368403b",
+  "truth_boundary": "Raw V3 inputs are read-only; this isolated scenario root is job-local."
+}
