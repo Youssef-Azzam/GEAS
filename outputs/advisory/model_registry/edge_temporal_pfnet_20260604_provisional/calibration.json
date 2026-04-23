@@ -1,0 +1,12 @@
+{
+  "area_count": 350,
+  "loading_q": 25.092823863029473,
+  "method": "area_held_out_residual_quantile",
+  "quantile": 0.95,
+  "row_count": 49152,
+  "source_predictions_hash": "sha256:5341626ce89d150f87d4560b95b22ada173ec0f7e79fae10205ab9260b5117b9",
+  "splits": [
+    "test"
+  ],
+  "voltage_q": 0.02572793960571301
+}
