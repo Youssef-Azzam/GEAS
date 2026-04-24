@@ -1,0 +1,72 @@
+catalogue_name: "Phase 3.9 conservative UK MV cable catalogue"
+voltage_class: "MV"
+status: "conservative_assumptions_pending_dno_equipment_records"
+cables:
+  - cable_type_id: "mv_6p6kv_185_al_ug_assumed"
+    voltage_class: "MV"
+    vn_kv: 6.6
+    installation_type: "underground"
+    conductor_material: "aluminium"
+    cross_section_mm2: 185
+    r_ohm_per_km: 0.164
+    x_ohm_per_km: 0.095
+    c_nf_per_km: null
+    max_i_ka: 0.330
+    allowed_loading_fraction: 0.80
+    derating_soil: 0.90
+    derating_depth: 0.94
+    derating_grouping: 1.00
+    derating_ambient: 1.00
+    source: "phase3_9_conservative_engineering_assumption"
+    caveat: "Placeholder MV cable assumption for candidate/control studies; not observed UKPN cable truth."
+  - cable_type_id: "mv_11kv_185_al_ug_assumed"
+    voltage_class: "MV"
+    vn_kv: 11.0
+    installation_type: "underground"
+    conductor_material: "aluminium"
+    cross_section_mm2: 185
+    r_ohm_per_km: 0.164
+    x_ohm_per_km: 0.095
+    c_nf_per_km: null
+    max_i_ka: 0.360
+    allowed_loading_fraction: 0.80
+    derating_soil: 0.90
+    derating_depth: 0.94
+    derating_grouping: 1.00
+    derating_ambient: 1.00
+    source: "phase3_9_conservative_engineering_assumption"
+    caveat: "Placeholder MV cable assumption for candidate/control studies; not observed UKPN cable truth."
+  - cable_type_id: "mv_11kv_300_al_ug_assumed"
+    voltage_class: "MV"
+    vn_kv: 11.0
+    installation_type: "underground"
+    conductor_material: "aluminium"
+    cross_section_mm2: 300
+    r_ohm_per_km: 0.100
+    x_ohm_per_km: 0.090
+    c_nf_per_km: null
+    max_i_ka: 0.460
+    allowed_loading_fraction: 0.80
+    derating_soil: 0.90
+    derating_depth: 0.94
+    derating_grouping: 1.00
+    derating_ambient: 1.00
+    source: "phase3_9_conservative_engineering_assumption"
+    caveat: "Placeholder MV cable assumption for candidate/control studies; not observed UKPN cable truth."
+  - cable_type_id: "mv_20kv_300_al_ug_assumed"
+    voltage_class: "MV"
+    vn_kv: 20.0
+    installation_type: "underground"
+    conductor_material: "aluminium"
+    cross_section_mm2: 300
+    r_ohm_per_km: 0.100
+    x_ohm_per_km: 0.090
+    c_nf_per_km: null
+    max_i_ka: 0.460
+    allowed_loading_fraction: 0.80
+    derating_soil: 0.90
+    derating_depth: 0.94
+    derating_grouping: 1.00
+    derating_ambient: 1.00
+    source: "phase3_9_conservative_engineering_assumption"
+    caveat: "Placeholder MV cable assumption for candidate/control studies; not observed UKPN cable truth."
