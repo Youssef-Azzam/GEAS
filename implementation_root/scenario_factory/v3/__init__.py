@@ -1,0 +1,167 @@
+"""Scenario Factory V3 contracts for UKPN/LPN EV digital-twin generation.
+
+This package is intentionally separate from the v2 generator.  It provides the
+canary-ready contracts, deterministic samplers, QA gates, and PF/OPF wrapper
+interfaces needed before running a full 6,700-area generation campaign.
+"""
+
+from .config import (
+    DEFAULT_PROJECT_ROOT,
+    DEFAULT_GRID_EV_ADVISORY_DATA,
+    ClassTargetMix,
+    ScenarioFactoryV3Config,
+    StandardsConfig,
+)
+from .boundary_search import BoundarySearchResult, bisection_count_search
+from .canary_balance import (
+    canary_distribution_tables,
+    evaluate_canary_balance,
+    render_canary_balance_report,
+    run_iterative_canary_balance,
+    run_scenario_factory_canary_balance_loop,
+    write_canary_balance_artifacts,
+)
+from .ev_session_library import EVSession, build_ev_session_library, sample_sessions, write_ev_session_library_outputs
+from .pcc_assignment import (
+    EVConnectionRequest,
+    PCCAssignment,
+    PCCCandidate,
+    assign_station_to_pcc,
+    build_pcc_assignments,
+    expand_pcc_assignments_with_synthetic_candidates,
+    write_pcc_assignment_outputs,
+)
+from .opf_proxy import OPFProxyResult, solve_ev_curtailment_proxy
+from .pf_runner import (
+    ACPFResult,
+    CanaryScenario,
+    build_contract_canary_scenarios,
+    deterministic_canary_ac_pf,
+    run_ac_pf,
+    write_pf_opf_canary_outputs,
+    write_pf_opf_solver_outputs_from_scenario_snapshot,
+)
+from .qa_gates import (
+    ScenarioQAResult,
+    build_qa_gate_rows,
+    compute_operator_severity,
+    discover_solver_label_roots,
+    evaluate_pf_row,
+    render_qa_gate_report,
+    write_qa_gate_outputs,
+)
+from .scenario_builder import (
+    BOUNDARY_HEAVY_RECOVERY_FAMILY_SPECS,
+    CANARY_FAMILY_SPECS,
+    EMPIRICAL_BALANCED_V2_FAMILY_SPECS,
+    GENERATOR_FAMILIES,
+    ScenarioFamilySpec,
+    family_specs_for_mode,
+    write_pf_surrogate_v3_canary_scenarios,
+)
+from .source_registry import default_source_datasets, missing_required_sources, registry_frame
+from .upstream_network import (
+    OVERHEAD_ROUTE_DATASETS,
+    build_overhead_route_inventory,
+    build_secondary_primary_rollup_constraints,
+    build_upstream_network_evidence,
+    render_upstream_network_report,
+    summarize_upstream_evidence,
+    write_upstream_network_outputs,
+)
+from .physical_smoke import (
+    PhysicalSmokePaths,
+    build_physical_smoke_readiness,
+    discover_physical_topology_roots,
+    physical_smoke_paths,
+    run_v3_physical_pf_smoke,
+    select_physical_smoke_areas,
+    timestamped_smoke_id,
+    write_physical_smoke_area_selection,
+    write_physical_smoke_readiness,
+    write_smoke_topology_snapshot,
+    write_v3_physical_scenario_snapshot,
+)
+from .pf_modes import (
+    PFCampaignMode,
+    campaign_modes_dataframe,
+    is_sampled_pf_mode,
+    normalize_pf_campaign_mode,
+    sampled_pf_step_count,
+)
+
+__all__ = [
+    "DEFAULT_PROJECT_ROOT",
+    "DEFAULT_GRID_EV_ADVISORY_DATA",
+    "ClassTargetMix",
+    "ScenarioFactoryV3Config",
+    "StandardsConfig",
+    "BoundarySearchResult",
+    "bisection_count_search",
+    "canary_distribution_tables",
+    "evaluate_canary_balance",
+    "render_canary_balance_report",
+    "run_iterative_canary_balance",
+    "run_scenario_factory_canary_balance_loop",
+    "write_canary_balance_artifacts",
+    "EVSession",
+    "build_ev_session_library",
+    "sample_sessions",
+    "write_ev_session_library_outputs",
+    "EVConnectionRequest",
+    "PCCAssignment",
+    "PCCCandidate",
+    "assign_station_to_pcc",
+    "build_pcc_assignments",
+    "expand_pcc_assignments_with_synthetic_candidates",
+    "write_pcc_assignment_outputs",
+    "OPFProxyResult",
+    "solve_ev_curtailment_proxy",
+    "ACPFResult",
+    "CanaryScenario",
+    "build_contract_canary_scenarios",
+    "deterministic_canary_ac_pf",
+    "run_ac_pf",
+    "write_pf_opf_canary_outputs",
+    "write_pf_opf_solver_outputs_from_scenario_snapshot",
+    "ScenarioQAResult",
+    "build_qa_gate_rows",
+    "compute_operator_severity",
+    "discover_solver_label_roots",
+    "evaluate_pf_row",
+    "render_qa_gate_report",
+    "write_qa_gate_outputs",
+    "CANARY_FAMILY_SPECS",
+    "BOUNDARY_HEAVY_RECOVERY_FAMILY_SPECS",
+    "EMPIRICAL_BALANCED_V2_FAMILY_SPECS",
+    "GENERATOR_FAMILIES",
+    "ScenarioFamilySpec",
+    "family_specs_for_mode",
+    "write_pf_surrogate_v3_canary_scenarios",
+    "default_source_datasets",
+    "missing_required_sources",
+    "registry_frame",
+    "OVERHEAD_ROUTE_DATASETS",
+    "build_overhead_route_inventory",
+    "build_secondary_primary_rollup_constraints",
+    "build_upstream_network_evidence",
+    "render_upstream_network_report",
+    "summarize_upstream_evidence",
+    "write_upstream_network_outputs",
+    "PhysicalSmokePaths",
+    "build_physical_smoke_readiness",
+    "discover_physical_topology_roots",
+    "physical_smoke_paths",
+    "run_v3_physical_pf_smoke",
+    "select_physical_smoke_areas",
+    "timestamped_smoke_id",
+    "write_physical_smoke_area_selection",
+    "write_physical_smoke_readiness",
+    "write_smoke_topology_snapshot",
+    "write_v3_physical_scenario_snapshot",
+    "PFCampaignMode",
+    "campaign_modes_dataframe",
+    "is_sampled_pf_mode",
+    "normalize_pf_campaign_mode",
+    "sampled_pf_step_count",
+]
