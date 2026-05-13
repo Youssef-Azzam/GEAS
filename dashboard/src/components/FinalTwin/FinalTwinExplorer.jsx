@@ -3701,3 +3701,1196 @@ function RawRecordsViewer({ title, records = [], maxRows = 8 }) {
   );
 }
 
+function RawDataModal({ item, onClose }) {
+  if (!item) return null;
+  return (
+    <div className="fixed inset-0 z-[7000] flex items-start justify-center overflow-y-auto bg-black/70 p-4 md:p-8" role="dialog" aria-modal="true">
+      <div className="w-full max-w-6xl rounded-3xl border border-[#424655]/50 bg-[#0b111a] p-5 shadow-[0_28px_120px_rgba(0,0,0,0.85)]">
+        <div className="flex flex-col gap-3 border-b border-[#253044] pb-4 md:flex-row md:items-start md:justify-between">
+          <div>
+            <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#7f8aa3]">Data viewer</div>
+            <h3 className="mt-2 break-words text-xl font-black text-[#eaffff]">{item.title}</h3>
+            {item.description && <p className="mt-2 max-w-3xl text-xs leading-relaxed text-[#93a3bd]">{item.description}</p>}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-11 rounded-xl border border-[#424655]/45 bg-[#101722] px-4 py-2 text-sm font-bold text-[#dfe2eb] hover:border-[#60a5fa]/50"
+          >
+            Close
+          </button>
+        </div>
+        <div className="mt-5">
+          <RawRecordsViewer title={item.title} records={item.records || []} maxRows={item.maxRows || 8} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RawActionGrid({ title = 'Data actions', items = [], onOpen }) {
+  const visible = items.filter((item) => Array.isArray(item.records));
+  if (!visible.length) return null;
+  return (
+    <section className="mt-4 rounded-2xl border border-[#424655]/35 bg-[#101722] p-4">
+      <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+        <div>
+          <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#93a3bd]">{title}</div>
+          <p className="mt-1 text-xs text-[#7f8aa3]">Open detailed rows in a focused viewer.</p>
+        </div>
+      </div>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {visible.map((item) => (
+          <button
+            key={item.title}
+            type="button"
+            onClick={() => onOpen(item)}
+            className="min-h-12 rounded-xl border border-[#60a5fa]/25 bg-[#60a5fa]/10 px-3 py-2 text-left text-xs font-bold text-[#dbeafe] transition-colors hover:border-[#60a5fa]/55 hover:bg-[#60a5fa]/15"
+          >
+            <span className="block text-[9px] uppercase tracking-[0.12em] text-[#93a3bd]">{number(item.records.length)} rows</span>
+            <span className="mt-1 block break-words">{item.label || `Open ${rawActionLabel(item.title)}`}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function AreaDataCatalog({ areaDetail }) {
+  const [rawViewer, setRawViewer] = useState(null);
+  if (!areaDetail) return null;
+  const counts = areaDetail.table_counts || {};
+  const tables = areaDetail.tables || {};
+  const topologyTables = tables.topology || {};
+  const scenarioTables = tables.scenario || {};
+  const rawItems = [
+    {
+      title: 'Topology QA',
+      label: 'Open topology QA',
+      records: areaDetail.quality?.topology_qa || [],
+      maxRows: 4,
+      description: 'Quality and provenance records for the selected-area topology bundle.',
+    },
+    {
+      title: 'Boundary ladder',
+      label: 'Open boundary ladder',
+      records: areaDetail.quality?.boundary_ladder_summary || [],
+      maxRows: 4,
+      description: 'Area boundary and feeder ladder summary records.',
+    },
+    tables.labels && {
+      title: 'Area label rows',
+      label: 'Open label rows',
+      records: tables.labels,
+      maxRows: 6,
+      description: 'Scenario-level labels for this selected area.',
+    },
+    tables.boundary_ladder_summary && {
+      title: 'Area boundary ladder rows',
+      label: 'Open area ladder rows',
+      records: tables.boundary_ladder_summary,
+      maxRows: 6,
+      description: 'Selected-area boundary ladder records loaded from the support API.',
+    },
+    ...Object.entries(topologyTables).map(([name, rows]) => ({
+      title: `Topology table: ${name}`,
+      label: `Open ${compactLabel(name, 20)}`,
+      records: rows,
+      maxRows: 5,
+      description: `Raw topology table rows for ${name}.`,
+    })),
+    ...Object.entries(scenarioTables).map(([name, rows]) => ({
+      title: `Scenario table: ${name}`,
+      label: `Open ${compactLabel(name, 20)}`,
+      records: rows,
+      maxRows: 5,
+      description: `Raw selected-scenario table rows for ${name}.`,
+    })),
+  ].filter(Boolean);
+  return (
+    <section className="rounded-3xl border border-[#424655]/25 bg-[#151a22] p-6">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#aab2c8]">Operator Area Data</div>
+          <p className="mt-2 text-xs text-[#c8d0e6]">
+            Full selected-area source rows are kept in a lazy detail chunk; scenario PF rows load from the selected scenario chunk.
+          </p>
+        </div>
+        <div className="grid grid-cols-3 gap-2 text-xs">
+          <Stat label="Label Rows" value={number(counts.labels)} />
+          <Stat label="Node PF Rows" value={number(counts.pf_node_labels)} />
+          <Stat label="Edge PF Rows" value={number(counts.pf_edge_labels)} />
+        </div>
+      </div>
+        <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        {Object.entries(counts).map(([name, count]) => (
+          <div key={name} className="rounded-2xl border border-[#424655]/25 bg-[#101722] p-3">
+            <div title={name} className="min-w-0 break-words text-[9px] font-black uppercase tracking-[0.08em] text-[#7f8aa3]">{compactLabel(name, 22)}</div>
+            <div className="mt-1 text-lg font-black text-[#dffbff]">{number(count)}</div>
+          </div>
+        ))}
+      </div>
+      <RawActionGrid title="Area data viewers" items={rawItems} onOpen={setRawViewer} />
+      <RawDataModal item={rawViewer} onClose={() => setRawViewer(null)} />
+    </section>
+  );
+}
+
+function OperatorOverviewPanel({ summary, selectedScenario, selectedRegion, metricStep, currentStep, sourceKind }) {
+  return (
+    <section className="grid gap-4 xl:grid-cols-4">
+      <StatCard label="System Severity" value={stressDisplay(selectedScenario)} sublabel={`${tierLabel(selectedScenario?.overall_tier)} at step ${Number(currentStep) + 1}`} accent={tierAccent(selectedScenario?.overall_tier)} sourceKind="scenario summary" />
+      <StatCard label="Worst Voltage" value={`${number(metricStep?.min_v_pu ?? selectedScenario?.v_min_pu, 4)} p.u.`} sublabel="Voltage result uses the active scenario source mode." accent="#60a5fa" sourceKind={sourceKind} />
+      <StatCard label="Worst Loading" value={`${number(metricStep?.max_loading_percent ?? selectedScenario?.max_loading_percent, 1)}%`} sublabel="Cable/transformer thermal loading source is labeled below." accent="#f59e0b" sourceKind={sourceKind} />
+      <StatCard label="Coverage" value={`${number(summary?.region_count)} areas`} sublabel={`${number(selectedRegion?.scenario_count)} scenarios in selected area`} accent="#22c55e" sourceKind="static topology" />
+    </section>
+  );
+}
+
+function AdminCommandCenterPanel({ summary, selectedRegion, selectedScenario, bundleInfo, opfStatus, areaDetailStatus, scenarioLoadStatus, demoPreset, videoMode = false }) {
+  const [checkResults, setCheckResults] = useState({});
+  const [commandResult, setCommandResult] = useState(null);
+  const supportBaseUrl = getFinalTwinApiBaseUrl();
+  const advisoryBaseUrl = getAdvisoryApiBaseUrl();
+  const runCheck = useCallback(async (check) => {
+    if (!check?.url) return;
+    setCheckResults((current) => ({ ...current, [check.key]: { status: 'checking', detail: check.url } }));
+    const started = performance.now();
+    try {
+      const response = await fetch(check.url, {
+        method: check.method || 'GET',
+        headers: {
+          Accept: 'application/json',
+          ...(check.body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: check.body ? JSON.stringify(check.body) : undefined,
+      });
+      const contentType = response.headers.get('content-type') || '';
+      const payload = contentType.includes('application/json') ? await response.json().catch(() => null) : await response.text().catch(() => '');
+      const verdict = payload?.verdict || payload?.status || payload?.model_status || response.status;
+      const detail = `${check.method || 'GET'} ${response.status} in ${Math.round(performance.now() - started)} ms | ${verdict}`;
+      setCheckResults((current) => ({
+        ...current,
+        [check.key]: {
+          status: response.ok ? 'safe' : 'near',
+          detail,
+          payload,
+        },
+      }));
+    } catch (error) {
+      setCheckResults((current) => ({
+        ...current,
+        [check.key]: { status: 'violation', detail: error?.message || 'Request failed' },
+      }));
+    }
+  }, []);
+  const copyState = () => {
+    copyTextToClipboard(JSON.stringify({
+      bundle: bundleInfo?.key,
+      region: selectedRegion?.region_key,
+      scenario: selectedScenario?.scenario_id,
+      support_api: supportBaseUrl,
+      advisory_api: advisoryBaseUrl,
+      opf_status: opfStatus?.status,
+    }, null, 2));
+    setCheckResults((current) => ({ ...current, state: { status: 'safe', detail: 'Current dashboard state copied.' } }));
+  };
+  const checkRows = useMemo(() => {
+    const fixtureChecks = [
+      ['advisory_ok', 'Advisory SAFE fixture', 'OK', ShieldCheck],
+      ['advisory_near', 'Advisory NEAR fixture', 'CAUTIOUS', Activity],
+      ['advisory_violation_repaired', 'VIOLATION repaired fixture', 'REJECT', Zap],
+      ['advisory_violation_unrepaired', 'VIOLATION infeasible fixture', 'OOD', Terminal],
+      ['advisory_ood', 'OOD/high uncertainty fixture', 'OOD', ShieldCheck],
+    ].map(([key, label, kind, iconComponent]) => ({
+      key,
+      label,
+      url: `${advisoryBaseUrl}/v1/proposals/evaluate`,
+      method: 'POST',
+      body: makeProposalFromFixture(fixtureByKind(kind)),
+      iconComponent,
+      sourceKind: 'fixture',
+    }));
+    return [
+      { key: 'support', label: 'Check support API', url: `${supportBaseUrl}/api/pf-surrogate/opf/status`, method: 'GET', iconComponent: Server, sourceKind: 'measured' },
+      { key: 'advisory', label: 'Check advisory API', url: `${advisoryBaseUrl}/health`, method: 'GET', iconComponent: ShieldCheck, sourceKind: 'advisory' },
+      { key: 'active_model', label: 'Active model', url: `${advisoryBaseUrl}/v1/models/active`, method: 'GET', iconComponent: Database, sourceKind: 'model-predicted' },
+      ...fixtureChecks,
+      { key: 'state', label: 'Copy current state', url: null, method: 'COPY', iconComponent: Copy, sourceKind: 'raw/debug' },
+    ];
+  }, [advisoryBaseUrl, supportBaseUrl]);
+  useEffect(() => {
+    const demoKey = {
+      admin_api: 'advisory_ok',
+      safe: 'advisory_ok',
+      near: 'advisory_near',
+      violation_repaired: 'advisory_violation_repaired',
+      violation_unrepaired: 'advisory_violation_unrepaired',
+      ood: 'advisory_ood',
+    }[normalizedDemoValue(demoPreset)];
+    if (!demoKey || checkResults[demoKey]) return;
+    const safeCheck = checkRows.find((item) => item.key === demoKey);
+    if (safeCheck) runCheck(safeCheck);
+  }, [checkResults, checkRows, demoPreset, runCheck]);
+  const runSafeCommand = (command) => {
+    const commandCheckKey = {
+      'health.support': 'support',
+      'health.advisory': 'advisory',
+      'request.safe.run': 'advisory_ok',
+      'request.near.run': 'advisory_near',
+      'request.violation.run': 'advisory_violation_repaired',
+      'request.ood.run': 'advisory_ood',
+    }[command];
+    const check = commandCheckKey ? checkRows.find((item) => item.key === commandCheckKey) : null;
+    if (check) {
+      runCheck(check);
+      setCommandResult({ command, status: 'safe', detail: `Queued predefined request ${check.label}.` });
+      return;
+    }
+    if (command === 'state.copy' || command === 'export.debug.bundle') {
+      copyState();
+      setCommandResult({ command, status: 'safe', detail: 'Copied current dashboard state/debug bundle to clipboard.' });
+      return;
+    }
+    if (command === 'area.reload') {
+      setCommandResult({ command, status: 'near', detail: 'Use the region selector or browser refresh to reload area data; no shell command is executed.' });
+      return;
+    }
+    if (command === 'object.raw.open') {
+      setCommandResult({ command, status: 'info', detail: 'Select an object and open its Raw tab. Raw viewers are Admin-only.' });
+      return;
+    }
+    setCommandResult({ command, status: 'missing', detail: 'MCP/local command execution requires explicit backend enablement and permission model.' });
+  };
+  const safeCommands = [
+    'health.support',
+    'health.advisory',
+    'state.copy',
+    'area.reload',
+    'object.raw.open',
+    'request.safe.run',
+    'request.near.run',
+    'request.violation.run',
+    'request.ood.run',
+    'export.debug.bundle',
+  ];
+  return (
+    <section className="rounded-3xl border border-[#a78bfa]/25 bg-[#090a12] p-5 shadow-[0_18px_55px_rgba(0,0,0,0.28)]">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+        <div>
+          <div className="text-[10px] font-black uppercase tracking-[0.22em] text-[#c4b5fd]">Admin command center</div>
+          <h2 className="mt-2 text-xl font-black text-[#f4f0ff]">Safe diagnostics and source visibility</h2>
+          {!videoMode && <p className="mt-2 max-w-4xl text-xs leading-relaxed text-[#b9bdd1]">
+            These controls are predefined local/demo checks. This panel does not execute arbitrary shell commands.
+          </p>}
+        </div>
+        <div className="rounded-2xl border border-[#a78bfa]/25 bg-[#11101d] px-4 py-3 font-mono text-[11px] text-[#d8ccff]">
+          <div>mode=admin</div>
+          <div>bundle={bundleInfo?.label || 'unknown'}</div>
+          <div>region={regionDisplayCode(selectedRegion)}</div>
+        </div>
+      </div>
+      <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <RoleInsightCard label="Support API" value={areaDetailStatus || 'idle'} detail={supportBaseUrl} accent="#a78bfa" icon={Server} />
+        <RoleInsightCard label="Scenario payload" value={scenarioLoadStatus || 'idle'} detail={selectedScenario?.scenario_family || 'No scenario selected'} accent="#60a5fa" icon={Database} />
+        {(!videoMode || opfStatus?.opf_controls_enabled) && (
+          <RoleInsightCard label="OPF overlays" value={opfStatus?.operator_label || opfStatus?.status || 'unknown'} detail={videoMode ? 'Planning overlays tracked separately from PF replay.' : (opfStatus?.caveat || 'No OPF caveat loaded')} accent={opfStatus?.opf_controls_enabled ? '#22c55e' : '#f59e0b'} icon={ShieldCheck} />
+        )}
+          <RoleInsightCard label="Data coverage" value={`${number(summary?.region_count)} areas`} detail={`${number(summary?.scenario_count)} scenarios, ${number(summary?.node_count || summary?.totals?.topology_nodes)} nodes`} accent="#22c55e" icon={Database} />
+        </div>
+      <div className="mt-5 rounded-2xl border border-[#a78bfa]/20 bg-[#05070d] p-3 sm:p-4">
+        <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#c4b5fd]">Safe API tester</div>
+        {!videoMode && <p className="mt-2 text-xs leading-relaxed text-[#b9bdd1]">
+          Predefined GET/POST calls only: support status, advisory health/model, and saved SAFE/NEAR/VIOLATION/OOD advisory proposal fixtures.
+        </p>}
+        <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          {checkRows.map((check) => {
+            const { key, label, url, iconComponent } = check;
+            const result = checkResults[key];
+            const palette = statusPalette(result?.status === 'checking' ? 'loading' : result?.status || 'info');
+            const iconNode = React.createElement(iconComponent, { size: 18, strokeWidth: 2.2, 'aria-hidden': 'true' });
+            return (
+              <SpotlightCard
+                as="button"
+                key={key}
+                accent="#a78bfa"
+                type="button"
+                onClick={() => (url ? runCheck(check) : copyState())}
+                className="min-h-[96px] cursor-pointer rounded-2xl border border-[#a78bfa]/20 bg-[#10111d] p-3 text-left transition-colors duration-200 hover:border-[#a78bfa]/45 sm:p-4"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#a78bfa]/30 bg-[#a78bfa]/10 text-[#c4b5fd]">
+                    {iconNode}
+                  </span>
+                  <span className="text-xs font-black uppercase leading-tight tracking-[0.12em] text-[#f4f0ff]">{label}</span>
+                </div>
+                <div className="mt-3 rounded-xl border px-3 py-2 text-[11px]" style={{ borderColor: `${palette.border}55`, backgroundColor: palette.bg, color: palette.text }}>
+                  {result?.detail || (url ? 'Not checked yet' : 'Copy bundle/region/scenario/API state')}
+                </div>
+                <div className="mt-2 text-[9px] font-black uppercase tracking-[0.14em] text-[#7f8aa3]">
+                  {check.method || 'GET'} | {statusChipMeta(check.sourceKind).label || check.sourceKind}
+                </div>
+              </SpotlightCard>
+            );
+          })}
+        </div>
+      </div>
+      {!videoMode && <div className="mt-5 rounded-2xl border border-[#a78bfa]/20 bg-[#05070d] p-3 sm:p-4">
+        <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#c4b5fd]">Safe developer console</div>
+        <p className="mt-2 text-xs leading-relaxed text-[#b9bdd1]">
+          Command palette only. These actions call predefined dashboard/API helpers and never execute arbitrary shell commands.
+        </p>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+          {safeCommands.map((command) => (
+            <SpotlightCard
+              as="button"
+              key={command}
+              accent="#a78bfa"
+              type="button"
+              onClick={() => runSafeCommand(command)}
+              className="min-h-10 cursor-pointer rounded-xl border border-[#a78bfa]/20 bg-[#10111d] px-3 py-2 text-left font-mono text-[10px] font-bold text-[#d8ccff] transition-colors hover:border-[#a78bfa]/45"
+            >
+              {command}
+            </SpotlightCard>
+          ))}
+        </div>
+        {commandResult && (
+          <div
+            className="mt-3 rounded-xl border px-3 py-2 text-xs"
+            style={{
+              borderColor: `${statusPalette(commandResult.status).border}55`,
+              backgroundColor: statusPalette(commandResult.status).bg,
+              color: statusPalette(commandResult.status).text,
+            }}
+          >
+            <span className="font-mono">{commandResult.command}</span>: {commandResult.detail}
+          </div>
+        )}
+        <div className="mt-3 rounded-xl border border-dashed border-[#64748b]/35 bg-[#0b111a] p-3 text-xs leading-relaxed text-[#93a3bd]">
+          MCP / local command execution requires explicit backend enablement and a permission model.
+        </div>
+      </div>}
+      {!videoMode && <div className="mt-5 rounded-2xl border border-dashed border-[#64748b]/35 bg-[#0b111a] p-4 text-xs leading-relaxed text-[#93a3bd]">
+        <div className="font-black uppercase tracking-[0.16em] text-[#c4b5fd]">Research/API operator tools</div>
+        <div className="mt-2">
+          Planned: model API access, PF/OPF request access, replay package export, MCP server integration, and permissioned evidence-pack downloads. Status: local-dev placeholder.
+        </div>
+      </div>}
+    </section>
+  );
+}
+
+function EvRlAlignmentPanel({
+  selectedAsset,
+  selectedScenario,
+  scenarioLoad,
+  recommendation,
+  recommendationRequest,
+  recommendationStatus,
+  recommendationError,
+  roleMode,
+  onRefresh,
+  onSelectStation,
+}) {
+  const stationId = selectedAsset?.station_id || selectedAsset?.asset_id;
+  return (
+    <>
+      <section className="mt-4 rounded-2xl border border-[#22c55e]/20 bg-[#06170f] p-4">
+        <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#bbf7d0]">EV-side RL alignment</div>
+        <p className="mt-2 text-xs leading-relaxed text-[#d7ffe5]">
+          The EV-side RL policy chooses a station/recommendation action. It does not solve power flow or predict voltage; DigitalTwin supplies physical-grid truth and advisory risk.
+        </p>
+        <StatusChipRow
+          items={[
+            { kind: stationId ? 'observed' : 'not loaded', label: 'RL action context', detail: stationId ? `Selected station action ${formatDisplayId(stationId, 'station')}` : 'Select a public station to align with the RL action space.' },
+            { kind: scenarioLoad ? 'scenario-derived' : 'not loaded', label: 'Grid feedback', detail: scenarioLoad ? `Scenario ${selectedScenario?.scenario_family || 'loaded'} supplies PF replay/risk.` : 'PF replay is not loaded yet.' },
+            { kind: recommendation?.mode === 'live' ? 'live runtime' : recommendation?.mode === 'replay' ? 'scenario-derived' : 'partial', label: 'EV-side strategy', detail: recommendation?.message || recommendationError || 'Portable context pending live integration.' },
+          ]}
+        />
+      </section>
+      <EVRecommendationPanel
+        recommendation={recommendation}
+        request={recommendationRequest}
+        status={recommendationStatus}
+        error={recommendationError}
+        onRefresh={onRefresh}
+        onSelectStation={onSelectStation}
+        onEvaluateCandidate={onSelectStation}
+        showRaw={roleMode === 'admin'}
+      />
+    </>
+  );
+}
+
+function EvOperationsPanel({
+  areaDetail,
+  scenarioLoad,
+  selectedAsset,
+  selectedScenario,
+  currentStep,
+  assets = [],
+  loads = null,
+  onSelectAsset,
+  recommendation,
+  recommendationRequest,
+  recommendationStatus,
+  recommendationError,
+  roleMode,
+  onRefreshRecommendation,
+  onSelectRecommendedStation,
+}) {
+  const [stationQuery, setStationQuery] = useState('');
+  const [evToggles, setEvToggles] = useState({
+    pccPath: true,
+    nearbyRisk: true,
+    pfReplay: true,
+    advancedElectrical: false,
+  });
+  const selected = selectedAsset?.asset || null;
+  const trace = selected ? selectedAssetTraceFor(selected, scenarioLoad, assetScenarioSeries(scenarioLoad, [selected.asset_id, selected.synthetic_bus_id, selected.asset_pcc_synthetic_bus_id])) : null;
+  const summary = trace ? sessionTraceSummary(trace, scenarioLoad) : null;
+  const stationStrictTrace = trace && selected && isPublicEvStation(selected) ? { ...trace, stationStrictMode: true } : trace;
+  const loadMaps = useMemo(() => assetLoadMaps(loads), [loads]);
+  const stations = useMemo(() => assets
+    .filter((asset) => isPublicEvStation(asset))
+    .filter((asset) => {
+      const query = stationQuery.trim().toLowerCase();
+      if (!query) return true;
+      return [asset.station_id, asset.asset_id, asset.asset_pcc_synthetic_bus_id, asset.synthetic_bus_id]
+        .some((value) => String(value || '').toLowerCase().includes(query));
+    })
+    .sort((a, b) => Number(b.assigned_kw || 0) - Number(a.assigned_kw || 0))
+    .slice(0, 18), [assets, stationQuery]);
+  const handlePickStation = (asset) => {
+    const assetKeys = [asset.asset_id, asset.synthetic_bus_id, asset.simbench_node_id, asset.asset_pcc_synthetic_bus_id];
+    const load = firstById(loadMaps.totals, assetKeys);
+    const componentKey = assetKeys.map((key) => String(key || '')).find((key) => loadMaps.components.has(key));
+    const components = componentKey ? loadMaps.components.get(componentKey) || [] : [];
+    onSelectAsset?.({ asset, load, components });
+  };
+  return (
+    <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
+      <div className="rounded-3xl border border-[#22c55e]/20 bg-[#092217]/70 p-5">
+        <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#bbf7d0]">EV Operations</div>
+        <p className="mt-2 text-xs leading-relaxed text-[#d7ffe5]">
+          Public station cards show only broad-coverage inventory and grid-placement fields first. Replay/session evidence stays behind trace detail because it is sparse and scenario-dependent.
+        </p>
+        <div className="mt-4 grid gap-3 md:grid-cols-4">
+          <Stat label="Station fields" value="80%+ coverage" />
+          <Stat label="Detail source" value={scenarioLoad ? 'API/static loaded' : 'static map'} />
+          <Stat label="Current step" value={String(Number(currentStep) + 1)} />
+          <Stat label="Scenario" value={selectedScenario?.scenario_family || 'n/a'} />
+        </div>
+        <div className="mt-5 rounded-2xl border border-[#22c55e]/20 bg-[#06170f] p-4">
+          <div className="mb-4 flex flex-wrap gap-2">
+            {[
+              ['pccPath', 'Show local PCC path'],
+              ['nearbyRisk', 'Show nearby grid risk'],
+              ['pfReplay', 'Show PF replay'],
+              ['advancedElectrical', 'Advanced electrical'],
+            ].map(([key, label]) => (
+              <Toggle
+                key={key}
+                active={evToggles[key]}
+                onClick={() => setEvToggles((current) => ({ ...current, [key]: !current[key] }))}
+              >
+                {label}
+              </Toggle>
+            ))}
+          </div>
+          <label className="flex min-h-11 items-center gap-3 rounded-xl border border-[#22c55e]/25 bg-[#0b111a] px-3 text-sm text-[#dffbff]">
+            <Search size={16} strokeWidth={2.2} aria-hidden="true" />
+            <span className="sr-only">Search public EV stations</span>
+            <input
+              value={stationQuery}
+              onChange={(event) => setStationQuery(event.target.value)}
+              placeholder="Search station, asset, PCC bus..."
+              className="min-w-0 flex-1 bg-transparent text-sm font-semibold outline-none placeholder:text-[#64748b]"
+            />
+          </label>
+          <div className="mt-3 max-h-[360px] overflow-y-auto pr-1">
+            {stations.length ? stations.map((station) => (
+              <button
+                key={station.synthetic_asset_placement_id || station.asset_id || station.station_id}
+                type="button"
+                onClick={() => handlePickStation(station)}
+                className="mb-2 flex w-full cursor-pointer items-start justify-between gap-3 rounded-2xl border border-[#22c55e]/15 bg-[#0d1117] p-3 text-left transition-colors duration-200 hover:border-[#22c55e]/45 hover:bg-[#102019]"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-[#eaffff]">{formatDisplayId(station.station_id || station.asset_id, 'station')}</div>
+                  <div className="mt-1 text-[11px] leading-relaxed text-[#93a3bd]">
+                    PCC {formatDisplayId(station.asset_pcc_synthetic_bus_id || station.synthetic_bus_id, 'node')}
+                  </div>
+                </div>
+                <div className="shrink-0 rounded-xl border border-[#22c55e]/25 bg-[#22c55e]/10 px-3 py-2 text-right text-[10px] font-black text-[#bbf7d0]">
+                  {number(station.assigned_kw || station.p_ev_capacity_kw, 0)} kW
+                </div>
+              </button>
+            )) : (
+              <div className="rounded-2xl border border-[#f59e0b]/25 bg-[#f59e0b]/10 p-4 text-xs leading-relaxed text-[#ffe8bd]">
+                No public EV station rows match this search in the selected area.
+              </div>
+            )}
+          </div>
+        </div>
+        <EvRlAlignmentPanel
+          selectedAsset={selected}
+          selectedScenario={selectedScenario}
+          scenarioLoad={scenarioLoad}
+          recommendation={recommendation}
+          recommendationRequest={recommendationRequest}
+          recommendationStatus={recommendationStatus}
+          recommendationError={recommendationError}
+          roleMode={roleMode}
+          onRefresh={onRefreshRecommendation}
+          onSelectStation={onSelectRecommendedStation}
+        />
+      </div>
+      <div>
+        <EVStationHighCoverageCard
+          asset={selected}
+          areaDetail={areaDetail}
+          showPlacement={evToggles.pccPath}
+          showSource={evToggles.advancedElectrical}
+        />
+        {selected && !evToggles.pccPath && (
+          <div className="mt-4 rounded-2xl border border-[#64748b]/25 bg-[#0b111a] p-4 text-xs leading-relaxed text-[#93a3bd]">
+            Local PCC path is hidden in this EV view. Enable the toggle or open the station workspace Network Placement tab.
+          </div>
+        )}
+        {selected && !evToggles.nearbyRisk && (
+          <div className="mt-4 rounded-2xl border border-[#64748b]/25 bg-[#0b111a] p-4 text-xs leading-relaxed text-[#93a3bd]">
+            Nearby grid risk is hidden. Enable the toggle or inspect the station Charts tab for voltage/loading timelines.
+          </div>
+        )}
+        {evToggles.advancedElectrical && <ConnectorMetadataBlock asset={selected} areaDetail={areaDetail} />}
+        {evToggles.pfReplay && <SessionReplayBlock trace={stationStrictTrace} summary={summary} />}
+        {!evToggles.advancedElectrical && selected && (
+          <div className="mt-4 rounded-2xl border border-[#22c55e]/20 bg-[#0b111a] p-4 text-xs leading-relaxed text-[#c8d0e6]">
+            Advanced electrical connector/source rows are hidden. Use the station workspace Advanced tab or enable the toggle when needed.
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function WhatIfSimulationPanel({ selectedRegionKey, selectedScenarioId, selectedAsset, currentStep, auth, opfStatus }) {
+  const [peakKw, setPeakKw] = useState(50);
+  const [durationSteps, setDurationSteps] = useState(4);
+  const [scheduleMode, setScheduleMode] = useState('window');
+  const [runRealPf, setRunRealPf] = useState(() => ['operator', 'admin', 'researcher'].includes(roleForAuth(auth)));
+  const [job, setJob] = useState(null);
+  const [jobError, setJobError] = useState('');
+  const selected = selectedAsset?.asset || selectedAsset?.bus || selectedAsset?.transformer || null;
+
+  useEffect(() => {
+    setRunRealPf(['operator', 'admin', 'researcher'].includes(roleForAuth(auth)));
+  }, [auth]);
+
+  const buildScheduleRows = () => {
+    const start = Math.max(0, Math.min(47, Number(currentStep || 0)));
+    const duration = Math.max(1, Math.min(48, Number(durationSteps) || 1));
+    const peak = Number(peakKw) || 0;
+    return Array.from({ length: 48 }, (_, step) => {
+      const inWindow = scheduleMode === 'full_day'
+        ? true
+        : scheduleMode === 'night'
+          ? step <= 12 || step >= 38
+          : step >= start && step < Math.min(48, start + duration);
+      const pKw = inWindow ? peak : 0;
+      return {
+        time_index: step,
+        p_kw: pKw,
+        q_kvar: Math.round(pKw * 0.2 * 100) / 100,
+        connector_type: 'operator-entered',
+        session_id: `dashboard_what_if_${Date.now()}_${step}`,
+        source: `operator_manual_${scheduleMode}`,
+      };
+    });
+  };
+
+  const submitJob = async () => {
+    setJobError('');
+    const rows = buildScheduleRows();
+    try {
+      const created = await createWhatIfSimulationJob({
+        region_key: selectedRegionKey,
+        scenario_id: selectedScenarioId,
+        asset_id: selected?.asset_id || selected?.station_id || selected?.synthetic_asset_placement_id || selected?.synthetic_bus_id || null,
+        pcc_bus_id: selected?.asset_pcc_synthetic_bus_id || selected?.synthetic_bus_id || selected?.electrical_node_id || null,
+        schedule_rows: rows,
+        run_real_pf: runRealPf,
+        pf_mode: runRealPf ? 'peak' : 'screening',
+      });
+      setJob(created);
+      setTimeout(async () => {
+        try {
+          setJob(await loadWhatIfSimulationJob(created.job_id));
+        } catch {
+          // The queued result will still be visible through refresh/poll.
+        }
+      }, 1500);
+    } catch (error) {
+      setJobError(error.message || String(error));
+    }
+  };
+
+  return (
+    <section className="grid gap-4">
+      <OpfStatusPanel opfStatus={opfStatus} />
+      <div className="rounded-3xl border border-[#60a5fa]/25 bg-[#0c1f34]/60 p-5">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+          <div>
+            <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#bfdbfe]">48-step PF simulation composer</div>
+            <p className="mt-2 max-w-4xl text-xs leading-relaxed text-[#dbeafe]">
+              Builds a normalized all48 schedule for the selected asset/PCC and submits it to the local support server.
+              Operator/admin roles default to pandapower replay; screening remains available when replay is unavailable.
+            </p>
+            <div className="mt-3 rounded-xl border border-[#60a5fa]/25 bg-[#111620] px-3 py-2 text-xs text-[#c8d0e6]">
+              Selected target: {selected?.asset_id || selected?.station_id || selected?.synthetic_bus_id || selected?.electrical_node_id || 'click an EV station, service terminal, or bus first'}
+            </div>
+          </div>
+          <div className="grid gap-3 md:grid-cols-5">
+            <label className="text-xs text-[#dbeafe]">
+              Added kW
+              <input value={peakKw} onChange={(event) => setPeakKw(event.target.value)} type="number" min="0" className="mt-1 w-full rounded-xl border border-[#424655]/40 bg-[#111620] px-3 py-2 text-[#eaffff]" />
+            </label>
+            <label className="text-xs text-[#dbeafe]">
+              Steps
+              <input value={durationSteps} onChange={(event) => setDurationSteps(event.target.value)} type="number" min="1" max="48" className="mt-1 w-full rounded-xl border border-[#424655]/40 bg-[#111620] px-3 py-2 text-[#eaffff]" />
+            </label>
+            <label className="text-xs text-[#dbeafe]">
+              Shape
+              <select value={scheduleMode} onChange={(event) => setScheduleMode(event.target.value)} className="mt-1 w-full rounded-xl border border-[#424655]/40 bg-[#111620] px-3 py-2 text-[#eaffff]">
+                <option value="window">Current window</option>
+                <option value="night">Night shoulders</option>
+                <option value="full_day">Full day</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 rounded-xl border border-[#424655]/40 bg-[#111620] px-3 py-2 text-xs text-[#dbeafe]">
+              <input type="checkbox" checked={runRealPf} onChange={(event) => setRunRealPf(event.target.checked)} />
+              PF replay
+            </label>
+            <button onClick={submitJob} className="rounded-xl border border-[#60a5fa]/40 bg-[#60a5fa]/15 px-4 py-2 text-xs font-black uppercase tracking-[0.16em] text-[#dbeafe]">
+              {runRealPf ? 'Run PF replay' : 'Run screening'}
+            </button>
+          </div>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3 text-xs md:grid-cols-4">
+          <Stat label="Schedule rows" value="48" />
+          <Stat label="Start step" value={String(Number(currentStep) + 1)} />
+          <Stat label="Engine" value={runRealPf ? 'pandapower PF' : 'screening'} />
+          <Stat label="OPF" value={opfStatus?.opf_controls_enabled ? 'available' : 'disabled'} />
+        </div>
+        {jobError && <div className="mt-4 rounded-2xl border border-[#ef4444]/30 bg-[#ef4444]/10 p-3 text-xs text-[#fecaca]">{jobError}</div>}
+        {job && (
+          <div className="mt-4 grid gap-3 md:grid-cols-4">
+            <Stat label="Job" value={job.job_id} />
+            <Stat label="Status" value={job.status} />
+            <Stat label="Progress" value={`${number(job.progress)}%`} />
+            <Stat label="Result" value={job.result?.state || job.result_label || 'queued'} />
+          </div>
+        )}
+        {job?.result?.baseline_vs_proposed && (
+          <div className="mt-4 rounded-2xl border border-[#424655]/35 bg-[#101722] p-4 text-xs text-[#c8d0e6]">
+            <div className="font-black uppercase tracking-[0.16em] text-[#93a3bd]">Baseline vs proposed</div>
+            <div className="mt-2 grid gap-2 md:grid-cols-3">
+              <Stat label="Voltage min" value={`${number(job.result.baseline_vs_proposed.voltage_min_pu, 4)} p.u.`} />
+              <Stat label="Max loading" value={`${number(job.result.baseline_vs_proposed.max_loading_percent, 1)}%`} />
+              <Stat label="Engine" value={job.result.engine} />
+            </div>
+            <p className="mt-3 text-[#93a3bd]">{job.result.caveat}</p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function findAreaTableRow(areaDetail, tableName, predicate) {
+  const tables = areaDetail?.tables?.topology || {};
+  const rows = tables[tableName] || [];
+  return rows.find(predicate) || null;
+}
+
+function InspectorWorkspace({ eyebrow, title, onClose, children, demoLabel = '' }) {
+  return (
+    <div className="fixed inset-0 z-[5000] overflow-y-auto overflow-x-hidden bg-[#07101a]/96 p-2 text-[#eaffff] sm:p-3 md:p-6" role="dialog" aria-modal="true">
+      <div className="mx-auto min-h-[calc(100vh-1rem)] w-full max-w-[1500px] rounded-2xl border border-[#424655]/45 bg-[#0b111a] shadow-[0_28px_120px_rgba(0,0,0,0.85)] md:min-h-[calc(100vh-3rem)] md:rounded-3xl">
+        <div className="sticky top-0 z-20 rounded-t-2xl border-b border-[#253044] bg-[#0b111a]/96 px-3 py-3 backdrop-blur md:rounded-t-3xl md:px-6 md:py-4">
+          <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="text-[10px] font-black uppercase tracking-[0.22em] text-[#7f8aa3]">{eyebrow}</div>
+                {demoLabel && <DataSourceChip kind="support api" label={demoLabel} detail="Pinned PR-D2 golden demo route." />}
+              </div>
+              <h2 className="mt-2 min-w-0 break-words text-xl font-black leading-tight md:text-2xl">{title || 'Selected object'}</h2>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-11 rounded-xl border border-[#424655]/45 bg-[#101722] px-4 py-2 text-sm font-bold text-[#dfe2eb] transition-colors hover:border-[#60a5fa]/50"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+        <div className="min-w-0 p-3 sm:p-4 md:p-6">
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AssetDetailPanel({
+  selection,
+  onClose,
+  canReadRaw = true,
+  roleMode = 'grid_operator',
+  opfStatus = null,
+  opfEvidence = null,
+  opfOverlay = null,
+  opfOverlayStatus = '',
+  opfOverlayError = '',
+  fallbackJob = null,
+  fallbackJobError = '',
+  initialDetailTab = null,
+  demoLabel = '',
+  advisoryLastKind = '',
+  onEvaluateAdvisory,
+  onEvaluateLiveAdvisory,
+  onEvaluateEvCompanySchedule,
+  onCancelFallback,
+}) {
+  const [detailTab, setDetailTab] = useState('summary');
+  const [rawViewer, setRawViewer] = useState(null);
+  const selectedIsEvStation = Boolean(selection?.asset && isPublicEvStation(selection.asset));
+  const selectionKey = selection
+    ? selection.area?.region_key
+      || selection.asset?.asset_id
+      || selection.asset?.station_id
+      || selection.bus?.synthetic_bus_id
+      || selection.edge?.synthetic_cable_id
+      || selection.edge?.electrical_edge_id
+      || 'selection'
+    : '';
+  useEffect(() => {
+    setRawViewer(null);
+    setDetailTab(initialDetailTab || 'summary');
+  }, [initialDetailTab, selectionKey]);
+  if (!selection) return null;
+  const {
+    area,
+    asset,
+    bus,
+    edge,
+    load,
+    components,
+    stepComponents,
+    nodeStepLoad,
+    busStepLoad,
+    busResult,
+    timeSeries,
+    metricSeries,
+    currentStep,
+    selectedAssetScope,
+    selectedAssetTrace,
+    sessionTraceSummary: sessionSummary,
+    stationTraceResponse,
+    stationTraceStatus,
+    stationTraceError,
+    advisoryResult,
+    advisoryStatus,
+    advisoryError,
+    advisoryProposalMapping,
+    advisoryContext,
+    advisoryContextStatus,
+    advisoryContextError,
+    selectedBusScope,
+    localNetwork,
+    scenarioGlobal,
+    topologyMetadata,
+    areaDetail,
+    serverObjectDetail,
+    objectDetailStatus,
+    rawTopologyRecord,
+    rawScenarioRecords,
+    scenarioLoadStatus,
+    scenarioLoadError,
+    scenarioChartSourceKind,
+    scenarioChartEmptyReason,
+  } = selection;
+  const selectedAssetActive = selectedAssetScope?.active_in_selected_scenario !== false;
+  if (area) {
+    return (
+      <InspectorWorkspace eyebrow="Area workspace" title={regionDisplayCode(area)} onClose={onClose} demoLabel={demoLabel}>
+        <ServerObjectInspector detail={serverObjectDetail} status={objectDetailStatus} currentStep={currentStep} canReadRaw={canReadRaw} />
+        <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
+          <InspectorStat label="Nodes" value={number(area.node_count)} status="info" />
+          <InspectorStat label="Cables" value={number(area.cable_count)} status="info" />
+          <InspectorStat label="Assets" value={number(area.asset_count)} status="safe" />
+          <InspectorStat label="Scenarios" value={number(area.scenario_count)} status="safe" />
+        </div>
+        <ScenarioCharts metrics={metricSeries} activeStep={currentStep} scopeLabel="Area selected scenario" sourceKind={scenarioChartSourceKind} emptyReason={scenarioChartEmptyReason} />
+        <CriticalElementDetails scenarioGlobal={scenarioGlobal} />
+        <TopologyMetadataBlock metadata={topologyMetadata} />
+        {canReadRaw && <AreaDataCatalog areaDetail={areaDetail} />}
+      </InspectorWorkspace>
+    );
+  }
+  if (edge) {
+    const edgeSeries = rawScenarioRecords?.line_step_results || [];
+    const maxLoading = edgeSeries.reduce((maxValue, row) => Math.max(maxValue, Number(row.loading_percent || 0)), 0);
+    const edgeRawItems = [
+      {
+        title: 'Raw edge topology row',
+        label: 'Open topology row',
+        records: rawTopologyRecord ? [rawTopologyRecord] : [edge],
+        maxRows: 1,
+        description: 'The topology row used to draw this selected cable or transformer link.',
+      },
+      {
+        title: 'Raw PF edge rows in selected scenario',
+        label: 'Open PF rows',
+        records: edgeSeries,
+        maxRows: 6,
+        description: 'Per-step solved PF rows matched to this edge in the selected scenario.',
+      },
+    ];
+    return (
+      <InspectorWorkspace eyebrow="Edge workspace" title={formatDisplayId(edge.synthetic_cable_id || edge.electrical_edge_id, 'node')} onClose={onClose} demoLabel={demoLabel}>
+        <DetailTabs active={detailTab} onChange={setDetailTab} tabs={canReadRaw ? [...GENERAL_OBJECT_TABS, ['raw', 'Raw']] : GENERAL_OBJECT_TABS} />
+        {detailTab === 'summary' && <ServerObjectInspector detail={serverObjectDetail} status={objectDetailStatus} currentStep={currentStep} canReadRaw={false} />}
+        {detailTab === 'metrics' ? (
+          <>
+            <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
+              <InspectorStat label="Max Loading" value={valueWithUnit(maxLoading, 1, '%')} status={severityForLoading(maxLoading)} />
+              <InspectorStat label="Length" value={valueWithUnit(edge.route_length_km ?? edge.length_km, 4, 'km')} status="info" />
+              <InspectorStat label="R total" value={valueWithUnit(edge.r_total_ohm, 5, 'ohm')} status="info" />
+              <InspectorStat label="X total" value={valueWithUnit(edge.x_total_ohm, 5, 'ohm')} status="info" />
+              <InspectorStat label="Rating" value={valueWithUnit(edge.max_i_ka, 3, 'kA')} status="info" />
+              <InspectorStat label="Rows" value={number(edgeSeries.length)} status="safe" />
+            </div>
+            <DataProfileChart
+              title="Selected-edge loading profile"
+              series={edgeSeries.map((row) => ({ step: row.step, active_power_kw: row.loading_percent }))}
+              activeStep={currentStep}
+              valueKey="active_power_kw"
+              unit="%"
+              color="#f59e0b"
+              noDataReason={
+                scenarioLoadStatus === 'unavailable'
+                  ? `Scenario payload is unavailable from the local PF API, so selected-edge PF rows cannot be resolved. ${scenarioLoadError || ''}`.trim()
+                  : 'No PF edge row was found for this clicked cable in the selected critical-state scenario.'
+              }
+            />
+          </>
+        ) : detailTab === 'charts' || detailTab === 'network' ? (
+          <>
+            <ScenarioCharts metrics={metricSeries} activeStep={currentStep} scopeLabel="Scenario-global" sourceKind={scenarioChartSourceKind} emptyReason={scenarioChartEmptyReason} />
+            <CriticalElementDetails scenarioGlobal={scenarioGlobal} />
+          </>
+        ) : detailTab === 'provenance' ? (
+          <TopologyMetadataBlock metadata={topologyMetadata} />
+        ) : detailTab === 'advanced' ? (
+          <>
+            <ServerObjectInspector detail={serverObjectDetail} status={objectDetailStatus} currentStep={currentStep} canReadRaw={canReadRaw} />
+          </>
+        ) : detailTab === 'raw' && canReadRaw ? (
+          <RawActionGrid title="Edge data viewers" items={edgeRawItems} onOpen={setRawViewer} />
+        ) : (
+          null
+        )}
+        <TopologyMetadataBlock metadata={topologyMetadata} />
+        <div className="mt-4 rounded-2xl border border-[#424655]/35 bg-[#101722] p-4 text-xs leading-relaxed text-[#c8d0e6]">
+          <div><strong>From:</strong> {edge.from_synthetic_bus_id || edge.from_node_id || 'n/a'}</div>
+          <div><strong>To:</strong> {edge.to_synthetic_bus_id || edge.to_node_id || 'n/a'}</div>
+          <div><strong>Type:</strong> {edge.edge_type || edge.cable_role || 'n/a'}</div>
+          <div><strong>Route truth:</strong> {edge.route_truth_status || 'n/a'}</div>
+          <div><strong>Electrical truth:</strong> {edge.electrical_truth_status || 'n/a'}</div>
+        </div>
+        <RawDataModal item={rawViewer} onClose={() => setRawViewer(null)} />
+      </InspectorWorkspace>
+    );
+  }
+  if (bus) {
+    const busRawItems = [
+      {
+        title: 'Raw node topology row',
+        label: 'Open topology row',
+        records: rawTopologyRecord ? [rawTopologyRecord] : [bus],
+        maxRows: 1,
+        description: 'The topology/source row used to draw this selected bus.',
+      },
+      {
+        title: 'Raw injection rows on this bus',
+        label: 'Open injection rows',
+        records: rawScenarioRecords?.injections || [],
+        maxRows: 6,
+        description: 'Scenario injection rows matched to this bus.',
+      },
+      {
+        title: 'Raw PF node rows in selected scenario',
+        label: 'Open PF rows',
+        records: rawScenarioRecords?.pf_node_labels || [],
+        maxRows: 6,
+        description: 'Per-step solved PF node rows matched to this bus.',
+      },
+    ];
+    return (
+      <InspectorWorkspace eyebrow="Bus workspace" title={formatDisplayId(bus.synthetic_bus_id, 'node')} onClose={onClose} demoLabel={demoLabel}>
+        <DetailTabs active={detailTab} onChange={setDetailTab} tabs={canReadRaw ? [...GENERAL_OBJECT_TABS, ['raw', 'Raw']] : GENERAL_OBJECT_TABS} />
+        {detailTab === 'summary' && <ServerObjectInspector detail={serverObjectDetail} status={objectDetailStatus} currentStep={currentStep} canReadRaw={false} />}
+        {detailTab === 'metrics' ? (
+          <>
+            <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
+              <InspectorStat label="Solved V" value={`${number(busResult?.vm_pu, 4)} p.u.`} status={severityForVoltage(busResult?.vm_pu)} />
+              <InspectorStat label="Step P" value={valueWithUnit(busStepLoad?.active_power_kw, 1, 'kW')} status="info" />
+              <InspectorStat label="Step Q" value={valueWithUnit(busStepLoad?.reactive_power_kvar, 1, 'kvar')} status="info" />
+              <InspectorStat label="P Load" value={`${number(busResult?.p_load_mw, 4)} MW`} status="info" />
+              <InspectorStat label="Q Load" value={`${number(busResult?.q_load_mvar, 4)} Mvar`} status="info" />
+              <InspectorStat label="Min V" value={`${number(selectedBusScope?.min_vm_pu, 4)} p.u.`} status={severityForVoltage(selectedBusScope?.min_vm_pu)} />
+            </div>
+            <DataProfileChart
+              title="Selected-local bus load profile"
+              series={timeSeries}
+              activeStep={currentStep}
+              color="#60a5fa"
+              noDataReason={
+                scenarioLoadStatus === 'unavailable'
+                  ? `Scenario payload is unavailable from the local PF API, so selected-bus PF rows cannot be resolved. ${scenarioLoadError || ''}`.trim()
+                  : 'No PF bus time-series row was found for this bus in the selected critical-state scenario.'
+              }
+            />
+          </>
+        ) : detailTab === 'charts' || detailTab === 'network' ? (
+          <>
+            <LocalNetworkCharts localNetwork={localNetwork} activeStep={currentStep} />
+            <ScenarioCharts metrics={metricSeries} activeStep={currentStep} scopeLabel="Scenario-global" sourceKind={scenarioChartSourceKind} emptyReason={scenarioChartEmptyReason} />
+            <CriticalElementDetails scenarioGlobal={scenarioGlobal} />
+          </>
+        ) : detailTab === 'provenance' ? (
+          <TopologyMetadataBlock metadata={topologyMetadata} />
+        ) : detailTab === 'advanced' ? (
+          <ServerObjectInspector detail={serverObjectDetail} status={objectDetailStatus} currentStep={currentStep} canReadRaw={canReadRaw} />
+        ) : detailTab === 'raw' && canReadRaw ? (
+          <RawActionGrid title="Bus data viewers" items={busRawItems} onOpen={setRawViewer} />
+        ) : (
+          null
+        )}
+        <TopologyMetadataBlock metadata={topologyMetadata} />
+        <div className="mt-4 rounded-2xl border border-[#424655]/35 bg-[#101722] p-4 text-xs leading-relaxed text-[#c8d0e6]">
+          <div><strong>Bus kind:</strong> {bus.bus_kind || 'n/a'}</div>
+          <div><strong>Voltage level:</strong> {number(bus.nominal_voltage_kv, 2)} kV</div>
+          <div><strong>Region:</strong> {compactRegionCode(bus.ukpn_region_id) || 'n/a'}</div>
+          <div><strong>Truth status:</strong> {bus.truth_status || 'synthetic/representative bus'}</div>
+          <div><strong>Current step:</strong> {Number(currentStep) + 1}</div>
+        </div>
+        <RawDataModal item={rawViewer} onClose={() => setRawViewer(null)} />
+      </InspectorWorkspace>
+    );
+  }
+  const assetRawItems = [
+    {
+      title: 'Raw asset / terminal row',
+      label: 'Open asset row',
+      records: rawTopologyRecord ? [rawTopologyRecord] : [asset],
+      maxRows: 1,
+      description: 'The source placement row for this clicked station, load point, or service terminal.',
+    },
+    {
+      title: 'Raw injection rows in selected scenario',
+      label: 'Open injection rows',
+      records: rawScenarioRecords?.injections || [],
+      maxRows: 6,
+      description: 'Scenario injection rows matched to this selected point or its PCC fallback.',
+    },
+  ];
+  if (selectedIsEvStation) {
+    const evTabs = canReadRaw ? [...EV_STATION_TABS, ['raw', 'Raw']] : EV_STATION_TABS;
+    const activeEvTab = evTabs.some(([key]) => key === detailTab) ? detailTab : 'summary';
+    return (
+      <InspectorWorkspace eyebrow="EV station workspace" title={assetDisplayName(asset)} onClose={onClose} demoLabel={demoLabel}>
+        <DetailTabs active={activeEvTab} onChange={setDetailTab} tabs={evTabs} />
+
+        {activeEvTab === 'summary' && (
+          <StationSummaryPanel
+            asset={asset}
+            areaDetail={areaDetail}
+            selectedAssetScope={selectedAssetScope}
+            busResult={busResult}
+            currentStep={currentStep}
+          />
+        )}
+
+        {activeEvTab === 'charts' && (
+          <StationChartsPanel
+            timeSeries={timeSeries}
+            currentStep={currentStep}
+            selectedAssetScope={selectedAssetScope}
+            localNetwork={localNetwork}
+            metricSeries={metricSeries}
+            scenarioChartSourceKind={scenarioChartSourceKind}
+            scenarioChartEmptyReason={scenarioChartEmptyReason}
+          />
+        )}
+
+        {activeEvTab === 'metrics' && (
+          <StationMetricsPanel
+            asset={asset}
+            selectedAssetScope={selectedAssetScope}
+            nodeStepLoad={nodeStepLoad}
+            busResult={busResult}
+            localNetwork={localNetwork}
+            load={load}
+            areaDetail={areaDetail}
+            stationTraceResponse={stationTraceResponse}
+          />
+        )}
+
+        {activeEvTab === 'sessions' && (
+          <StationSessionsPanel
+            selectedAssetTrace={selectedAssetTrace}
+            sessionSummary={sessionSummary}
+            stationTraceResponse={stationTraceResponse}
+            stationTraceStatus={stationTraceStatus}
+            stationTraceError={stationTraceError}
+            currentStep={currentStep}
+            roleMode={roleMode}
+          />
+        )}
+
+        {activeEvTab === 'advisory' && (
+          <StationAdvisoryPanel
+            asset={asset}
+            selectedAssetScope={selectedAssetScope}
+            opfStatus={opfStatus}
+            opfEvidence={opfEvidence}
+            opfOverlay={opfOverlay}
+            opfOverlayStatus={opfOverlayStatus}
+            opfOverlayError={opfOverlayError}
+            fallbackJob={fallbackJob}
+            fallbackJobError={fallbackJobError}
+            advisoryResult={advisoryResult}
+            advisoryStatus={advisoryStatus}
+            advisoryError={advisoryError}
+            advisoryLastKind={advisoryLastKind}
+            advisoryProposalMapping={advisoryProposalMapping}
+            advisoryContext={advisoryContext}
+            advisoryContextStatus={advisoryContextStatus}
+            advisoryContextError={advisoryContextError}
+            roleMode={roleMode}
+            onEvaluateAdvisory={onEvaluateAdvisory}
+            onEvaluateLiveAdvisory={onEvaluateLiveAdvisory}
+            onEvaluateEvCompanySchedule={onEvaluateEvCompanySchedule}
+            onCancelFallback={onCancelFallback}
+          />
+        )}
+
+        {activeEvTab === 'network' && (
+          <StationNetworkPlacementPanel asset={asset} topologyMetadata={topologyMetadata} roleMode={roleMode} />
+        )}
+
+        {activeEvTab === 'advanced' && (
+          <div className="grid gap-4">
+            <ServerObjectInspector detail={serverObjectDetail} status={objectDetailStatus} currentStep={currentStep} canReadRaw={canReadRaw} />
+            <ConnectorMetadataBlock asset={asset} areaDetail={areaDetail} />
+            <TopologyMetadataBlock metadata={topologyMetadata} />
+          </div>
+        )}
+
+        {activeEvTab === 'raw' && canReadRaw && (
+          <RawActionGrid title="Load point data viewers" items={assetRawItems} onOpen={setRawViewer} />
+        )}
+
+        <RawDataModal item={rawViewer} onClose={() => setRawViewer(null)} />
+      </InspectorWorkspace>
+    );
+  }
+  return (
+    <InspectorWorkspace eyebrow="Selected load point" title={assetDisplayName(asset)} onClose={onClose} demoLabel={demoLabel}>
+      <DetailTabs active={detailTab} onChange={setDetailTab} tabs={canReadRaw ? [...GENERAL_OBJECT_TABS, ['raw', 'Raw']] : GENERAL_OBJECT_TABS} />
+      {detailTab === 'summary' && <ServerObjectInspector detail={serverObjectDetail} status={objectDetailStatus} currentStep={currentStep} canReadRaw={false} />}
+      {detailTab === 'metrics' ? (
+        <>
+          {selectedAssetScope?.active_in_selected_scenario === false && (
+            <div className="mt-4 rounded-2xl border border-[#f59e0b]/35 bg-[#f59e0b]/10 p-4 text-sm font-semibold text-[#ffe8bd]">
+              {selectedAssetScope.no_data_reason}
+            </div>
+          )}
+          {selectedAssetScope?.trace_is_fallback && (
+            <div className="mt-4 rounded-2xl border border-[#60a5fa]/35 bg-[#60a5fa]/10 p-4 text-sm leading-relaxed text-[#dbeafe]">
+              This clicked point has no direct station-level injection row in the selected scenario. Showing the electrically solved PCC/area EV replay trace instead, so the load is still inspectable without inventing a station-specific value.
+            </div>
+          )}
+          <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
+            <InspectorStat label="Step P" value={valueWithUnit(selectedAssetScope?.current_p_kw, 1, 'kW')} status="info" />
+            <InspectorStat label="Step Q" value={valueWithUnit(selectedAssetScope?.current_q_kvar, 1, 'kvar')} status="info" />
+            <InspectorStat label="Peak P" value={valueWithUnit(selectedAssetScope?.peak_p_kw, 1, 'kW')} status="info" />
+            <InspectorStat label="Mean P" value={valueWithUnit(selectedAssetScope?.mean_p_kw, 1, 'kW')} status="info" />
+            <InspectorStat label="Node/PCC P" value={valueWithUnit(nodeStepLoad?.active_power_kw ?? selectedAssetScope?.current_p_kw, 1, 'kW')} status="info" />
+            <InspectorStat label="Scenarios" value={number(load?.scenario_count ?? areaDetail?.table_counts?.labels)} status="safe" />
+            <InspectorStat label="Bus V" value={`${number(busResult?.vm_pu, 3)} p.u.`} status={severityForVoltage(busResult?.vm_pu)} />
+            <InspectorStat label="Local max loading" value={valueWithUnit(localNetwork?.local_critical_element?.loading_percent, 1, '%')} status={severityForLoading(localNetwork?.local_critical_element?.loading_percent)} />
+            <InspectorStat label="Trace rows" value={number(selectedAssetScope?.trace_row_count)} status="safe" />
+            {!isPublicEvStation(asset) && <InspectorStat label="Session IDs" value={number(sessionSummary?.session_id_count)} status="safe" />}
+          </div>
+          <DataProfileChart
+            title="Selected-local load point profile"
+            series={timeSeries}
+            activeStep={currentStep}
+            color="#fb7185"
+            yMaxHint={Math.max(Number(load?.peak_kw || 0), Number(asset?.assigned_kw || 0))}
+            noDataReason={selectedAssetScope?.no_data_reason}
+          />
+          <div className="mt-4 rounded-2xl border border-[#424655]/35 bg-[#101722] p-4">
+            <LoadBars components={stepComponents?.length ? stepComponents.map((row) => ({
+              component: row.injection_type || row.component || selectedAssetScope?.trace_label,
+              peak_kw: row.active_power_kw,
+            })) : selectedAssetActive ? components : []} />
+          </div>
+          <SessionReplayBlock
+            trace={selectedAssetTrace && isPublicEvStation(asset) ? { ...selectedAssetTrace, stationStrictMode: true } : selectedAssetTrace}
+            summary={sessionSummary}
+          />
+          <ConnectorMetadataBlock asset={asset} areaDetail={areaDetail} />
+        </>
+      ) : detailTab === 'charts' || detailTab === 'network' ? (
+        <>
+          <LocalNetworkCharts localNetwork={localNetwork} activeStep={currentStep} />
+          <ScenarioCharts metrics={metricSeries} activeStep={currentStep} scopeLabel="Scenario-global" sourceKind={scenarioChartSourceKind} emptyReason={scenarioChartEmptyReason} />
+          <CriticalElementDetails scenarioGlobal={scenarioGlobal} />
+        </>
+      ) : detailTab === 'provenance' ? (
+        <TopologyMetadataBlock metadata={topologyMetadata} />
+      ) : detailTab === 'advanced' ? (
+        <ServerObjectInspector detail={serverObjectDetail} status={objectDetailStatus} currentStep={currentStep} canReadRaw={canReadRaw} />
+      ) : detailTab === 'raw' && canReadRaw ? (
+        <RawActionGrid title="Load point data viewers" items={assetRawItems} onOpen={setRawViewer} />
+      ) : (
+        null
+      )}
+      <TopologyMetadataBlock metadata={topologyMetadata} />
+      {!isPublicEvStation(asset) && <div className="mt-4 rounded-2xl border border-[#424655]/35 bg-[#101722] p-4 text-xs leading-relaxed text-[#c8d0e6]">
+        <div><strong>Asset ID:</strong> {asset.asset_id}</div>
+        <div><strong>Synthetic bus:</strong> {asset.synthetic_bus_id || 'n/a'}</div>
+        <div><strong>Feeder bus:</strong> {asset.feeder_synthetic_bus_id || 'n/a'}</div>
+        <div><strong>PCC bus:</strong> {asset.asset_pcc_synthetic_bus_id || 'n/a'}</div>
+        <div><strong>SimBench node:</strong> {asset.simbench_node_id || 'n/a'}</div>
+        <div><strong>Service edge:</strong> {asset.service_edge_id || 'n/a'}</div>
+        <div><strong>Bus voltage:</strong> {number(busResult?.vm_pu, 4)} p.u.</div>
+        <div><strong>Selected-local critical loading:</strong> {number(localNetwork?.local_critical_element?.loading_percent, 1)}%</div>
+        <div><strong>Loading scope:</strong> {localNetwork?.local_metric_scope || 'Unavailable in current V3 payload'}</div>
+        <div><strong>Assigned capacity:</strong> {number(asset.assigned_kw, 1)} kW</div>
+        <div><strong>Placement truth:</strong> {asset.placement_truth_status || 'n/a'}</div>
+        <div><strong>Trace scope:</strong> {selectedAssetScope?.trace_scope || 'n/a'}</div>
+        <div><strong>Trace source:</strong> {selectedAssetScope?.local_profile_source || 'n/a'}</div>
+        <div><strong>Current step:</strong> {Number(currentStep) + 1}</div>
+      </div>}
+      <RawDataModal item={rawViewer} onClose={() => setRawViewer(null)} />
+    </InspectorWorkspace>
+  );
+}
+
