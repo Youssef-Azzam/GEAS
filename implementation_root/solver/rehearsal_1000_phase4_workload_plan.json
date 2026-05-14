@@ -1,0 +1,43 @@
+{
+  "scenario_batch_id": "phase4_rehearsal_1000_001",
+  "topology_snapshot_id": "phase39_rehearsal_1000_topology_001",
+  "selection_file": "implementation_root\\topology\\phase3_9\\rehearsal_1000_canonical_selection.parquet",
+  "selected_canonical_production_candidates": 404,
+  "selected_secondary_areas": 404,
+  "excluded_non_production_rows": 596,
+  "scenario_families": [
+    "base_no_ev",
+    "current_known_ev",
+    "public_ev_pressure_low",
+    "public_ev_pressure_medium"
+  ],
+  "public_ev_pressure_high_included": false,
+  "depot_historical_replay_included": false,
+  "depot_area_count_in_selected_candidates": 1,
+  "public_ev_bearing_selected_candidates": 200,
+  "scenario_count": 1616,
+  "horizon_steps": 48,
+  "time_resolution_minutes": 30,
+  "expected_solver_step_rows": 77568,
+  "expected_bus_step_rows": 1079424,
+  "expected_line_step_rows": 924288,
+  "expected_trafo_step_rows": 77568,
+  "mean_buses_per_candidate": 13.916,
+  "mean_line_like_edges_per_candidate": 11.916,
+  "mean_transformers_per_candidate": 1.0,
+  "expected_disk_gb_estimate": 1.269,
+  "expected_runtime_minutes_range": [
+    12.9,
+    77.6
+  ],
+  "checkpoint_every_scenarios": 100,
+  "checkpoint_count_estimate": 17,
+  "gates": {
+    "qa_pass_only": true,
+    "production_eligible_only": true,
+    "exclude_reinforcement_only": true,
+    "exclude_stress_only": true,
+    "no_gnn_training": true,
+    "no_full_london_10888_run": true
+  }
+}
