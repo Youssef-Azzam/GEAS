@@ -528,3 +528,524 @@ function edgeStyle(edge, statusRow, options = {}) {
   return { color: STATUS_COLORS[statusRow?.loading_status] || '#38bdf8', weight: 3, opacity: 0.9 };
 }
 
+function LayerToggle({ checked, disabled = false, label, onChange }) {
+  return (
+    <label className={`flex min-w-0 items-center gap-2 rounded-md border border-[#334155] bg-[#111827] px-2 py-2 text-xs ${disabled ? 'text-[#64748b]' : 'text-[#dbeafe]'}`}>
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+        className="h-4 w-4 accent-[#38bdf8]"
+      />
+      <span className="truncate">{label}</span>
+    </label>
+  );
+}
+
+function ModeButton({ active, icon, label, onClick }) {
+  const ButtonIcon = icon;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`inline-flex items-center gap-2 rounded-md border px-3 py-2 text-xs ${
+        active
+          ? 'border-[#38bdf8] bg-[#0c4a6e] text-[#e0f2fe]'
+          : 'border-[#334155] bg-[#111827] text-[#cbd5e1]'
+      }`}
+    >
+      <ButtonIcon size={15} />
+      {label}
+    </button>
+  );
+}
+
+function TopologyLegend() {
+  const rows = [
+    ['#f59e0b', 'observed UKPN anchor'],
+    ['#94a3b8', 'OS road/civil prior'],
+    ['#38bdf8', 'generated RNM-lite LV feeder trunk'],
+    ['#14b8a6', 'PyLoVo-style street tree'],
+    ['#86efac', 'service/PCC approximation'],
+    ['#22c55e', 'public EV station'],
+    ['#fb7185', 'load cluster'],
+    ['#c084fc', 'transformer'],
+    ['#fb923c', 'reinforcement/stress-only edge'],
+    ['#fb7185', 'selected critical element'],
+  ];
+  return (
+    <div className="grid gap-2 text-xs text-[#94a3b8] md:grid-cols-3 xl:grid-cols-4">
+      {rows.map(([color, label]) => (
+        <div key={label} className="flex items-center gap-2">
+          <span className="h-2.5 w-5 rounded-sm" style={{ backgroundColor: color }} />
+          <span>{label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TopologyMapView({ topology, alternativeTopologies, pylovoComparison, chunk, layers, selectedCandidateId }) {
+  const [basemapEventState, setBasemapEventState] = useState({ key: '', loaded: 0, failed: 0 });
+  const maps = useMemo(() => buildNodeMaps(topology), [topology]);
+  const boundary = useMemo(() => deriveBoundary(topology), [topology]);
+  const edgeStatus = useMemo(() => {
+    const map = new Map();
+    [...(chunk?.line_step_results || []), ...(chunk?.trafo_step_results || [])].forEach((row) => {
+      const id = row.line_ref || row.synthetic_cable_id || row.trafo_ref || row.synthetic_transformer_link_id;
+      if (id) map.set(id, row);
+    });
+    return map;
+  }, [chunk]);
+  const activeEvAssets = useMemo(() => {
+    const ids = new Set();
+    (chunk?.nodal_injections || []).forEach((row) => {
+      if (row.active_ev_station && row.asset_id) ids.add(String(row.asset_id));
+    });
+    return ids;
+  }, [chunk]);
+  const points = useMemo(() => {
+    const base = collectTopologyPoints(topology);
+    boundary.positions.forEach((point) => base.push(point));
+    if (layers.pylovoComparison) {
+      (pylovoComparison?.edges || []).forEach((edge) => {
+        edgePositions(edge).forEach((point) => base.push(point));
+      });
+    }
+    return base;
+  }, [boundary.positions, layers.pylovoComparison, pylovoComparison, topology]);
+  const center = points[0] || [51.5074, -0.1278];
+  const selectedEdges = useMemo(() => topology?.edges || [], [topology]);
+  const displayableSelectedEdges = useMemo(() => selectedEdges.filter((edge) => {
+    const statusRow = edgeStatus.get(edgeId(edge));
+    const showCritical = layers.selectedCriticalElement && statusRow?.is_critical_element;
+    return layerAllowed(edge, layers) || showCritical;
+  }), [edgeStatus, layers, selectedEdges]);
+  const selectedEdgeSummary = useMemo(
+    () => (layers.summarizeDenseTopology ? summarizeDenseEdges(displayableSelectedEdges, edgeStatus) : {
+      edges: displayableSelectedEdges,
+      summarized: false,
+      hiddenCount: 0,
+    }),
+    [displayableSelectedEdges, edgeStatus, layers.summarizeDenseTopology],
+  );
+  const comparisonEdges = (layers.alternativeCandidates && !layers.selectedCandidateOnly)
+    ? alternativeTopologies.flatMap((item) => item?.edges || [])
+    : [];
+  const pylovoComparisonEdges = layers.pylovoComparison
+    ? (pylovoComparison?.edges || []).filter((edge) => edge?.display_layer !== 'pylovo_style_service_connector')
+    : [];
+  const basemapKey = selectedCandidateId || 'phase39-map';
+  const basemapState = basemapEventState.key === basemapKey ? basemapEventState : { key: basemapKey, loaded: 0, failed: 0 };
+  const recordTileEvent = (field) => {
+    setBasemapEventState((current) => {
+      const base = current.key === basemapKey ? current : { key: basemapKey, loaded: 0, failed: 0 };
+      return { ...base, [field]: base[field] + 1 };
+    });
+  };
+
+  return (
+    <div className="relative overflow-hidden rounded-md border border-[#334155] bg-[#020617]" style={{ minHeight: 520 }}>
+      <MapContainer
+        key={selectedCandidateId || 'phase39-map'}
+        center={center}
+        zoom={15}
+        scrollWheelZoom
+        className="w-full"
+        style={{ height: 520, minHeight: 520, width: '100%', background: '#07111f' }}
+      >
+        <TileLayer
+          url={ROAD_BASEMAP.url}
+          attribution={ROAD_BASEMAP.attribution}
+          eventHandlers={{
+            tileload: () => recordTileEvent('loaded'),
+            tileerror: () => recordTileEvent('failed'),
+          }}
+        />
+        <LeafletSizeInvalidator sizeKey={selectedCandidateId} />
+        <LeafletBoundsFitter points={points} focusKey={selectedCandidateId} />
+        {layers.secondaryBoundary && boundary.positions.length >= 3 ? (
+          <Polygon
+            positions={boundary.positions}
+            pathOptions={{
+              color: boundary.source === 'stored_secondary_area_boundary' ? '#facc15' : '#fbbf24',
+              weight: 2,
+              opacity: 0.8,
+              fillOpacity: 0.05,
+              dashArray: boundary.source === 'stored_secondary_area_boundary' ? undefined : '6 6',
+            }}
+          >
+            <Tooltip sticky>
+              {boundary.source === 'stored_secondary_area_boundary'
+                ? 'Selected secondary area boundary'
+                : 'Generated review envelope; stored secondary area boundary unavailable'}
+            </Tooltip>
+          </Polygon>
+        ) : null}
+        {layers.roadPrior ? selectedEdges.filter(edgeUsesRoadPrior).map((edge) => {
+          const positions = edgePositions(edge, maps.byId);
+          if (positions.length < 2) return null;
+          return (
+            <Polyline key={`road-${edge.electrical_edge_id}`} positions={positions} pathOptions={edgeStyle(edge, null, { roadPrior: true })}>
+              <Tooltip sticky>OS road/civil prior cue, not cable truth</Tooltip>
+            </Polyline>
+          );
+        }) : null}
+        {comparisonEdges.map((edge) => {
+          const positions = edgePositions(edge, buildNodeMaps({ nodes: alternativeTopologies.find((item) => (item?.edges || []).includes(edge))?.nodes || [] }).byId);
+          if (positions.length < 2) return null;
+          return (
+            <Polyline key={`alt-${edge.electrical_edge_id}`} positions={positions} pathOptions={edgeStyle(edge, null, { alternative: true })}>
+              <Tooltip sticky>{`Alternative candidate: ${displayText(edge.topology_candidate_id)}`}</Tooltip>
+            </Polyline>
+          );
+        })}
+        {pylovoComparisonEdges.map((edge) => {
+          const positions = edgePositions(edge);
+          if (positions.length < 2) return null;
+          return (
+            <Polyline key={edge.comparison_edge_id} positions={positions} pathOptions={edgeStyle(edge, null, { pylovoComparison: true })}>
+              <Tooltip sticky>{`${displayText(edge.edge_role)} | PyLoVo-style street graph route prior`}</Tooltip>
+              <Popup>
+                <div className="space-y-1 text-xs">
+                  <div className="font-semibold">PyLoVo-style comparison edge</div>
+                  <div>Role: {displayText(edge.edge_role)}</div>
+                  <div>Length: {formatValue(edge.length_m, 'm', 1)}</div>
+                  <div>Truth: {displayText(edge.route_truth_status)}</div>
+                </div>
+              </Popup>
+            </Polyline>
+          );
+        })}
+        {selectedEdgeSummary.edges.map((edge) => {
+          const statusRow = edgeStatus.get(edgeId(edge));
+          const positions = edgePositions(edge, maps.byId);
+          if (positions.length < 2) return null;
+          return (
+            <Polyline key={edgeId(edge)} positions={positions} pathOptions={edgeStyle(edge, statusRow)}>
+              <Tooltip sticky>{`${edgeRole(edge)} | ${displayText(edge.route_truth_status)}`}</Tooltip>
+              <Popup>
+                <EdgeMetadata edge={edge} statusRow={statusRow} />
+              </Popup>
+            </Polyline>
+          );
+        })}
+        {layers.transformerAnchor ? (topology?.nodes || [])
+          .filter((node) => ['mv_anchor', 'lv_transformer_bus'].includes(node.bus_role))
+          .map((node) => {
+            const position = nodePosition(node);
+            if (!position) return null;
+            return (
+              <CircleMarker
+                key={node.electrical_node_id}
+                center={position}
+                radius={node.bus_role === 'mv_anchor' ? 7 : 5}
+                pathOptions={{ color: node.bus_role === 'mv_anchor' ? '#f59e0b' : '#c084fc', fillColor: node.bus_role === 'mv_anchor' ? '#f59e0b' : '#c084fc', fillOpacity: 0.92, weight: 2 }}
+              >
+                <Tooltip sticky>{`${node.bus_role} | ${displayText(node.truth_status)}`}</Tooltip>
+              </CircleMarker>
+            );
+          }) : null}
+        {(topology?.assets || []).map((asset) => {
+          const isPublicEv = asset.display_layer === 'public_ev_station' || asset.asset_type === 'public_ev';
+          if (isPublicEv && !layers.publicEvStations) return null;
+          if (!isPublicEv && !layers.loadClusters) return null;
+          const { position, source } = assetPosition(asset, maps.byDemand);
+          if (!position) return null;
+          const active = activeEvAssets.has(String(asset.asset_id)) || activeEvAssets.has(String(asset.source_asset_id));
+          return (
+            <CircleMarker
+              key={asset.asset_id || asset.source_asset_id || asset.demand_point_id}
+              center={position}
+              radius={isPublicEv ? 6 : 5}
+              pathOptions={{
+                color: isPublicEv ? '#bbf7d0' : '#fecdd3',
+                fillColor: isPublicEv ? (active ? '#22c55e' : '#14532d') : '#fb7185',
+                fillOpacity: isPublicEv ? 0.95 : 0.82,
+                weight: 1.6,
+              }}
+            >
+              <Tooltip sticky>{assetTooltip(asset, source, active)}</Tooltip>
+            </CircleMarker>
+          );
+        })}
+      </MapContainer>
+      {basemapState.failed > 3 && basemapState.loaded === 0 ? (
+        <div className="pointer-events-none absolute right-3 top-3 z-[500] max-w-sm rounded-md border border-[#7c2d12] bg-[#1c1208]/95 px-3 py-2 text-xs text-[#fed7aa]">
+          Road basemap tiles are unavailable in this browser session; topology vectors are still drawn in WGS84 map coordinates.
+        </div>
+      ) : null}
+      {selectedEdgeSummary.summarized ? (
+        <div className="pointer-events-none absolute bottom-3 left-3 z-[500] max-w-xl rounded-md border border-[#334155] bg-[#0f172a]/95 px-3 py-2 text-xs text-[#cbd5e1]">
+          Dense topology summarized: showing {selectedEdgeSummary.edges.length} of {displayableSelectedEdges.length} visible edges. Turn off "Summarize dense topology" to inspect every edge.
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function SchematicTopologyView({ topology, chunk, layers }) {
+  const project = useMemo(() => buildProjection(topology), [topology]);
+  const maps = useMemo(() => buildNodeMaps(topology), [topology]);
+  const busStatus = useMemo(() => {
+    const map = new Map();
+    (chunk?.bus_step_results || []).forEach((row) => {
+      if (row.bus_ref) map.set(row.bus_ref, row.voltage_status || 'unknown');
+      if (row.synthetic_bus_id) map.set(row.synthetic_bus_id, row.voltage_status || 'unknown');
+    });
+    return map;
+  }, [chunk]);
+  const edgeStatus = useMemo(() => {
+    const map = new Map();
+    [...(chunk?.line_step_results || []), ...(chunk?.trafo_step_results || [])].forEach((row) => {
+      const id = row.line_ref || row.synthetic_cable_id || row.trafo_ref || row.synthetic_transformer_link_id;
+      if (id) map.set(id, row);
+    });
+    return map;
+  }, [chunk]);
+  const displayableEdges = useMemo(() => (topology?.edges || []).filter((edge) => {
+    const statusRow = edgeStatus.get(edgeId(edge));
+    const showCritical = layers.selectedCriticalElement && statusRow?.is_critical_element;
+    return layerAllowed(edge, layers) || showCritical;
+  }), [edgeStatus, layers, topology]);
+  const edgeSummary = useMemo(
+    () => (layers.summarizeDenseTopology ? summarizeDenseEdges(displayableEdges, edgeStatus) : {
+      edges: displayableEdges,
+      summarized: false,
+      hiddenCount: 0,
+    }),
+    [displayableEdges, edgeStatus, layers.summarizeDenseTopology],
+  );
+
+  return (
+    <div className="relative">
+      <svg viewBox="0 0 720 420" className="h-[420px] w-full rounded-md border border-[#334155] bg-[#020617]">
+        <rect x="0" y="0" width="720" height="420" fill="#020617" />
+        {edgeSummary.edges.map((edge) => {
+        const statusRow = edgeStatus.get(edgeId(edge));
+        const positions = edgePositions(edge, maps.byId).map((position) => project(position[0], position[1])).filter(Boolean);
+        if (positions.length < 2) return null;
+        const style = edgeStyle(edge, statusRow);
+        const path = positions.map((point) => point.join(',')).join(' ');
+        return (
+          <polyline
+            key={edge.electrical_edge_id}
+            points={path}
+            fill="none"
+            stroke={style.color}
+            strokeWidth={style.weight}
+            strokeDasharray={style.dashArray}
+            opacity={style.opacity}
+          >
+            <title>{[
+              `edge_id: ${displayText(edge.electrical_edge_id)}`,
+              `element_type: ${displayText(edge.element_type)}`,
+              `topology_candidate_id: ${displayText(edge.topology_candidate_id)}`,
+              `candidate_type: ${displayText(edge.candidate_type)}`,
+              `source_class: ${displayText(edge.source_class)}`,
+              `route_truth_status: ${displayText(edge.route_truth_status)}`,
+              `electrical_truth_status: ${displayText(edge.electrical_truth_status)}`,
+              `geometry_source: ${displayText(edge.geometry_source || 'schematic_endpoint_projection')}`,
+              `length_km: ${displayText(edge.length_km)}`,
+              `voltage level: ${edgeVoltageLevel(edge)}`,
+              `cable_type_id: ${displayText(edge.cable_type_id)}`,
+              `edge_role: ${edgeRole(edge)}`,
+            ].join('\n')}</title>
+          </polyline>
+        );
+      })}
+        {(topology?.nodes || []).map((node) => {
+        const position = nodePosition(node);
+        const projected = position ? project(position[0], position[1]) : null;
+        if (!projected) return null;
+        const status = busStatus.get(node.electrical_node_id) || 'unknown';
+        const radius = node.bus_role === 'mv_anchor' ? 6 : node.bus_role === 'lv_transformer_bus' ? 5 : 3.5;
+        return (
+          <circle
+            key={node.electrical_node_id}
+            cx={projected[0]}
+            cy={projected[1]}
+            r={radius}
+            fill={STATUS_COLORS[status] || '#e2e8f0'}
+            stroke="#020617"
+            strokeWidth="1.5"
+          >
+            <title>{`${node.bus_role || 'bus'} | ${node.truth_status || ''}`}</title>
+          </circle>
+        );
+      })}
+      </svg>
+      {edgeSummary.summarized ? (
+        <div className="pointer-events-none absolute bottom-3 left-3 rounded-md border border-[#334155] bg-[#0f172a]/95 px-3 py-2 text-xs text-[#cbd5e1]">
+          Dense topology summarized: showing {edgeSummary.edges.length} of {displayableEdges.length} visible edges.
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function TopologyView({
+  topology,
+  alternativeTopologies,
+  alternativeTopologyState,
+  pylovoComparison,
+  pylovoComparisonState,
+  chunk,
+  viewMode,
+  onViewModeChange,
+  layers,
+  onLayerChange,
+  selectedCandidateId,
+  emptyReason,
+}) {
+  const gisAvailable = hasGisCoordinates(topology);
+  const storedCableGeometry = hasStoredCableGeometry(topology);
+  const boundary = useMemo(() => deriveBoundary(topology), [topology]);
+  const hasPylovoComparison = Boolean(pylovoComparison?.edges?.length);
+  const pylovoMetrics = pylovoComparison?.metrics || {};
+
+  if (!topology) {
+    return (
+      <div className="flex h-[420px] flex-col items-center justify-center gap-2 rounded-md border border-[#334155] bg-[#0b1120] px-6 text-center text-sm text-[#94a3b8]">
+        <div className="font-semibold text-[#e5edf6]">
+          {selectedCandidateId ? 'Loading selected topology candidate...' : 'No topology candidate is selected.'}
+        </div>
+        <div>{emptyReason || 'Choose an area/lane with a dashboard-visible topology candidate.'}</div>
+      </div>
+    );
+  }
+
+  const setLayer = (key) => (checked) => onLayerChange({ ...layers, [key]: checked });
+  const comparisonBlocked = layers.alternativeCandidates && layers.selectedCandidateOnly;
+  const effectiveMode = viewMode === 'gis' && !gisAvailable ? 'schematic' : viewMode;
+
+  return (
+    <section className="rounded-md border border-[#334155]/70 bg-[#0b1120] p-4">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold text-[#e5edf6]">
+            {effectiveMode === 'gis' ? 'GIS Map View' : 'Schematic Topology View'}
+          </h2>
+          <p className="mt-1 text-xs text-[#94a3b8]">
+            {effectiveMode === 'gis'
+              ? 'Geographic WGS84 context with explicit labels for generated feeder trunks and service/PCC approximations.'
+              : 'schematic layout, not geographic geometry.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <ModeButton active={viewMode === 'gis'} icon={MapIcon} label="GIS Map View" onClick={() => onViewModeChange('gis')} />
+          <ModeButton active={viewMode === 'schematic'} icon={Network} label="Schematic Topology View" onClick={() => onViewModeChange('schematic')} />
+        </div>
+      </div>
+
+      <div className="mb-3 grid gap-2 md:grid-cols-2 xl:grid-cols-5">
+        <LayerToggle label="Show secondary area boundary" checked={layers.secondaryBoundary} onChange={setLayer('secondaryBoundary')} />
+        <LayerToggle label="Show road prior" checked={layers.roadPrior} onChange={setLayer('roadPrior')} />
+        <LayerToggle label="Show generated LV feeder trunks" checked={layers.lvFeederTrunks} onChange={setLayer('lvFeederTrunks')} />
+        <LayerToggle label="Show service/PCC approximations" checked={layers.servicePcc} onChange={setLayer('servicePcc')} />
+        <LayerToggle label="Show transformer anchor" checked={layers.transformerAnchor} onChange={setLayer('transformerAnchor')} />
+        <LayerToggle label="Show public EV stations" checked={layers.publicEvStations} onChange={setLayer('publicEvStations')} />
+        <LayerToggle label="Show load clusters" checked={layers.loadClusters} onChange={setLayer('loadClusters')} />
+        <LayerToggle label="Show selected critical element" checked={layers.selectedCriticalElement} onChange={setLayer('selectedCriticalElement')} />
+        <LayerToggle label="Show alternative candidates" checked={layers.alternativeCandidates} onChange={setLayer('alternativeCandidates')} />
+        <LayerToggle label="Show only selected candidate" checked={layers.selectedCandidateOnly} onChange={setLayer('selectedCandidateOnly')} />
+        <LayerToggle label="Show PyLoVo-style street tree" checked={layers.pylovoComparison && hasPylovoComparison} disabled={!hasPylovoComparison} onChange={setLayer('pylovoComparison')} />
+        <LayerToggle label="Summarize dense topology" checked={layers.summarizeDenseTopology} onChange={setLayer('summarizeDenseTopology')} />
+      </div>
+
+      <div className="mb-3 flex flex-wrap gap-2 text-xs">
+        {!gisAvailable ? (
+          <span className="rounded-md border border-[#7f1d1d] bg-[#450a0a] px-3 py-2 text-[#fecaca]">
+            GIS geometry unavailable for this candidate; showing schematic only.
+          </span>
+        ) : null}
+        {gisAvailable && !storedCableGeometry ? (
+          <span className="rounded-md border border-[#7c2d12] bg-[#1c1208] px-3 py-2 text-[#fed7aa]">
+            Stored cable polylines unavailable; GIS Map View uses node coordinates and straight endpoint lines. Service/PCC lines are approximations.
+          </span>
+        ) : null}
+        {boundary.source !== 'stored_secondary_area_boundary' ? (
+          <span className="rounded-md border border-[#7c2d12] bg-[#1c1208] px-3 py-2 text-[#fed7aa]">
+            Stored secondary area boundary unavailable; showing a generated review envelope.
+          </span>
+        ) : null}
+        {comparisonBlocked ? (
+          <span className="rounded-md border border-[#334155] bg-[#111827] px-3 py-2 text-[#cbd5e1]">
+            Alternative candidates are not overlaid while selected-candidate-only is on.
+          </span>
+        ) : null}
+        {alternativeTopologyState?.loading ? (
+          <span className="inline-flex items-center gap-2 rounded-md border border-[#334155] bg-[#111827] px-3 py-2 text-[#cbd5e1]">
+            <Layers size={14} /> Loading alternative comparison candidates...
+          </span>
+        ) : null}
+        {alternativeTopologyState?.error ? (
+          <span className="rounded-md border border-[#7f1d1d] bg-[#450a0a] px-3 py-2 text-[#fecaca]">{alternativeTopologyState.error}</span>
+        ) : null}
+        {pylovoComparisonState?.loading ? (
+          <span className="inline-flex items-center gap-2 rounded-md border border-[#334155] bg-[#111827] px-3 py-2 text-[#cbd5e1]">
+            <Layers size={14} /> Loading PyLoVo-style street-tree comparison...
+          </span>
+        ) : null}
+        {hasPylovoComparison ? (
+          <span className="rounded-md border border-[#115e59] bg-[#042f2e] px-3 py-2 text-[#99f6e4]">
+            PyLoVo-style overlay loaded: RNM chords {formatValue(pylovoMetrics.rnm_lite_endpoint_chord_crossing_count, '', 0)} crossings; street tree {formatValue(pylovoMetrics.pylovo_street_tree_edge_count, '', 0)} road edges.
+          </span>
+        ) : (
+          <span className="rounded-md border border-[#334155] bg-[#111827] px-3 py-2 text-[#94a3b8]">
+            No PyLoVo-style comparison payload for this candidate.
+          </span>
+        )}
+        <span className="inline-flex items-center gap-2 rounded-md border border-[#334155] bg-[#111827] px-3 py-2 text-[#cbd5e1]">
+          {layers.servicePcc ? <Eye size={14} /> : <EyeOff size={14} />}
+          Service/PCC approximations are {layers.servicePcc ? 'visible at low opacity' : 'hidden by default'}
+        </span>
+      </div>
+
+      {effectiveMode === 'gis' ? (
+        <TopologyMapView
+          topology={topology}
+          alternativeTopologies={alternativeTopologies}
+          pylovoComparison={pylovoComparison}
+          chunk={chunk}
+          layers={layers}
+          selectedCandidateId={selectedCandidateId}
+        />
+      ) : (
+        <SchematicTopologyView topology={topology} chunk={chunk} layers={layers} />
+      )}
+
+      <div className="mt-3">
+        <TopologyLegend />
+      </div>
+    </section>
+  );
+}
+
+function TimestepScrubber({ stepOptions, currentStep, onStepChange }) {
+  if (!stepOptions.length) {
+    return <div className="text-xs text-[#64748b]">No timestep series for this topology-only view.</div>;
+  }
+  if (stepOptions.length === 1) {
+    return <div className="text-xs text-[#94a3b8]">Step {stepOptions[0].value}</div>;
+  }
+  const selectedIndex = Math.max(0, stepOptions.findIndex((option) => Number(option.value) === Number(currentStep)));
+  return (
+    <div className="flex min-w-[260px] flex-col gap-1">
+      <div className="flex items-center justify-between text-xs text-[#94a3b8]">
+        <span>Step {currentStep}</span>
+        <span>{selectedIndex + 1} / {stepOptions.length}</span>
+      </div>
+      <input
+        type="range"
+        min="0"
+        max={stepOptions.length - 1}
+        value={selectedIndex}
+        onChange={(event) => onStepChange(Number(stepOptions[Number(event.target.value)]?.value || 0))}
+        className="h-2 w-full accent-[#38bdf8]"
+      />
+    </div>
+  );
+}
+
