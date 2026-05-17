@@ -1049,3 +1049,542 @@ function TimestepScrubber({ stepOptions, currentStep, onStepChange }) {
   );
 }
 
+function ScenarioCharts({ scenarioSummary, currentStep, stepOptions, onStepChange }) {
+  const timeSeries = scenarioSummary?.time_series || {};
+  return (
+    <section className="rounded-md border border-[#334155]/70 bg-[#0f172a] p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h3 className="text-sm font-semibold text-[#e5edf6]">Scenario Timeline</h3>
+        <TimestepScrubber stepOptions={stepOptions} currentStep={currentStep} onStepChange={onStepChange} />
+      </div>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <MiniSeries label="Total load" series={timeSeries.total_load} valueKey="total_incremental_kw" color="#38bdf8" />
+        <MiniSeries label="Public EV load" series={timeSeries.public_ev_load} valueKey="public_ev_kw" color="#22c55e" />
+        <MiniSeries label="Max line loading" series={timeSeries.max_line_loading} valueKey="loading_percent" color="#facc15" />
+        <MiniSeries label="Max transformer loading" series={timeSeries.max_transformer_loading} valueKey="loading_percent" color="#c084fc" />
+        <MiniSeries label="Minimum voltage" series={timeSeries.min_voltage} valueKey="v_min_pu" color="#60a5fa" />
+        <div className="rounded-md border border-[#334155]/70 bg-[#111827] p-3 text-xs text-[#cbd5e1]">
+          <div className="font-semibold text-[#e5edf6]">Violation markers</div>
+          <div className="mt-2 max-h-16 overflow-auto">
+            {(timeSeries.violation_markers || []).length
+              ? timeSeries.violation_markers.map((marker) => `step ${marker.step}`).join(', ')
+              : 'none'}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function buildSelectedAssetScope(asset, chunk, currentStep) {
+  if (!asset) {
+    return {
+      active: false,
+      current: null,
+      peak: null,
+      mean: null,
+      reason: 'unavailable',
+      series: [],
+    };
+  }
+  const ids = new Set([
+    asset.asset_id,
+    asset.source_asset_id,
+    asset.demand_point_id,
+  ].filter(Boolean).map(String));
+  const rows = (chunk?.nodal_injections || []).filter((row) => ids.has(String(row.asset_id)));
+  if (!rows.length) {
+    return {
+      active: false,
+      current: null,
+      peak: null,
+      mean: null,
+      reason: 'not active in selected scenario or outside loaded timestep chunk',
+      series: [],
+    };
+  }
+  const series = rows.map((row) => ({
+    step: row.step,
+    p_kw: finite(row.active_power_kw),
+    component: row.component,
+  }));
+  const currentRows = rows.filter((row) => Number(row.step) === Number(currentStep));
+  const current = currentRows.reduce((total, row) => total + (finite(row.active_power_kw) ?? 0), 0);
+  const values = series.map((row) => row.p_kw).filter((value) => value !== null);
+  const mean = values.length ? values.reduce((total, value) => total + value, 0) / values.length : null;
+  return {
+    active: true,
+    current,
+    peak: values.length ? Math.max(...values) : null,
+    mean,
+    reason: null,
+    series,
+  };
+}
+
+function Phase39RehearsalExplorer() {
+  const [startup, setStartup] = useState({ manifest: null, areaIndex: [], loading: true, error: null });
+  const [selectedAreaId, setSelectedAreaId] = useState('');
+  const [lane, setLane] = useState('production');
+  const [candidateType, setCandidateType] = useState('all');
+  const [selectedCandidateId, setSelectedCandidateId] = useState('');
+  const [scenarioFamily, setScenarioFamily] = useState('');
+  const [selectedScenarioId, setSelectedScenarioId] = useState('');
+  const [currentStep, setCurrentStep] = useState(0);
+  const [selectedAssetId, setSelectedAssetId] = useState('');
+  const [topologyViewMode, setTopologyViewMode] = useState('gis');
+  const [layerVisibility, setLayerVisibility] = useState(DEFAULT_LAYER_VISIBILITY);
+  const [alternativeTopologyState, setAlternativeTopologyState] = useState({ data: [], loading: false, error: null });
+
+  useEffect(() => {
+    let cancelled = false;
+    loadPhase39Startup()
+      .then((data) => {
+        if (cancelled) return;
+        setStartup({ ...data, loading: false, error: null });
+        const firstArea = data.areaIndex.find((area) => area.production_lane_available && Number(area.public_ev_count || 0) > 0)
+          || data.areaIndex.find((area) => area.production_lane_available)
+          || data.areaIndex[0];
+        setSelectedAreaId(firstArea?.secondary_area_id || '');
+      })
+      .catch((error) => {
+        if (!cancelled) setStartup({ manifest: null, areaIndex: [], loading: false, error: error.message });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const selectedAreaRow = useMemo(
+    () => startup.areaIndex.find((area) => area.secondary_area_id === selectedAreaId) || null,
+    [selectedAreaId, startup.areaIndex],
+  );
+  const areaState = useJsonLoad(loadPhase39Area, selectedAreaRow);
+  const areaSummary = areaState.data;
+
+  const laneCandidateCounts = useMemo(() => {
+    const counts = { production: 0, stress_reinforcement: 0 };
+    (areaSummary?.candidates || []).forEach((candidate) => {
+      LANE_OPTIONS.forEach((option) => {
+        if (candidateSelectableForLane(candidate, option.value)) counts[option.value] += 1;
+      });
+    });
+    return counts;
+  }, [areaSummary]);
+
+  const fallbackLane = useMemo(
+    () => LANE_OPTIONS.find((option) => laneCandidateCounts[option.value] > 0)?.value || lane,
+    [lane, laneCandidateCounts],
+  );
+  const activeLane = laneCandidateCounts[lane] > 0 ? lane : fallbackLane;
+
+  const candidateTypeOptions = useMemo(() => {
+    const types = new Set((areaSummary?.candidates || [])
+      .filter((candidate) => candidateSelectableForLane(candidate, activeLane))
+      .map((candidate) => candidate.candidate_type)
+      .filter(Boolean));
+    return [{ value: 'all', label: 'All candidate types' }, ...Array.from(types).sort().map((type) => ({ value: type, label: type }))];
+  }, [activeLane, areaSummary]);
+
+  const filteredCandidates = useMemo(() => {
+    return (areaSummary?.candidates || []).filter((candidate) => {
+      if (!candidateSelectableForLane(candidate, activeLane)) return false;
+      if (candidateType !== 'all' && candidate.candidate_type !== candidateType) return false;
+      return true;
+    });
+  }, [activeLane, areaSummary, candidateType]);
+
+  useEffect(() => {
+    if (!candidateTypeOptions.some((option) => option.value === candidateType)) {
+      setCandidateType('all');
+    }
+  }, [candidateType, candidateTypeOptions]);
+
+  useEffect(() => {
+    if (!filteredCandidates.length) {
+      setSelectedCandidateId('');
+      return;
+    }
+    if (!filteredCandidates.some((candidate) => candidate.topology_candidate_id === selectedCandidateId)) {
+      setSelectedCandidateId(filteredCandidates[0].topology_candidate_id);
+    }
+  }, [filteredCandidates, selectedCandidateId]);
+
+  const selectedCandidate = useMemo(
+    () => filteredCandidates.find((candidate) => candidate.topology_candidate_id === selectedCandidateId) || null,
+    [filteredCandidates, selectedCandidateId],
+  );
+  const topologyState = useJsonLoad(loadPhase39CandidateTopology, selectedCandidate);
+  const pylovoComparisonState = useJsonLoad(loadPhase39PylovoComparison, selectedCandidate);
+
+  useEffect(() => {
+    let cancelled = false;
+    const comparisonCandidates = filteredCandidates
+      .filter((candidate) => candidate.topology_candidate_id !== selectedCandidateId)
+      .slice(0, 8);
+    const shouldLoadAlternatives = layerVisibility.alternativeCandidates
+      && !layerVisibility.selectedCandidateOnly
+      && comparisonCandidates.length > 0;
+    if (!shouldLoadAlternatives) {
+      setAlternativeTopologyState({ data: [], loading: false, error: null });
+      return undefined;
+    }
+    setAlternativeTopologyState((current) => ({ ...current, loading: true, error: null }));
+    Promise.all(comparisonCandidates.map((candidate) => loadPhase39CandidateTopology(candidate)))
+      .then((data) => {
+        if (!cancelled) setAlternativeTopologyState({ data, loading: false, error: null });
+      })
+      .catch((error) => {
+        if (!cancelled) setAlternativeTopologyState({ data: [], loading: false, error: error.message });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [filteredCandidates, layerVisibility.alternativeCandidates, layerVisibility.selectedCandidateOnly, selectedCandidateId]);
+
+  const scenarioFamilyOptions = useMemo(() => {
+    const families = new Set((areaSummary?.scenarios || [])
+      .filter((scenario) => scenario.topology_candidate_id === selectedCandidateId)
+      .map((scenario) => scenario.scenario_family)
+      .filter(Boolean));
+    return Array.from(families).sort().map((family) => ({ value: family, label: family }));
+  }, [areaSummary, selectedCandidateId]);
+
+  useEffect(() => {
+    if (!scenarioFamilyOptions.length) {
+      setScenarioFamily('');
+      return;
+    }
+    if (!scenarioFamilyOptions.some((option) => option.value === scenarioFamily)) {
+      setScenarioFamily(scenarioFamilyOptions[0].value);
+    }
+  }, [scenarioFamily, scenarioFamilyOptions]);
+
+  const filteredScenarios = useMemo(() => {
+    return (areaSummary?.scenarios || []).filter((scenario) => (
+      scenario.topology_candidate_id === selectedCandidateId
+      && (!scenarioFamily || scenario.scenario_family === scenarioFamily)
+    ));
+  }, [areaSummary, scenarioFamily, selectedCandidateId]);
+
+  useEffect(() => {
+    if (!filteredScenarios.length) {
+      setSelectedScenarioId('');
+      return;
+    }
+    if (!filteredScenarios.some((scenario) => scenario.scenario_id === selectedScenarioId)) {
+      setSelectedScenarioId(filteredScenarios[0].scenario_id);
+    }
+  }, [filteredScenarios, selectedScenarioId]);
+
+  const selectedScenario = useMemo(
+    () => filteredScenarios.find((scenario) => scenario.scenario_id === selectedScenarioId) || null,
+    [filteredScenarios, selectedScenarioId],
+  );
+  const scenarioState = useJsonLoad(loadPhase39ScenarioSummary, selectedScenario);
+  const timestepIndexState = useJsonLoad(loadPhase39ScenarioTimestepIndex, selectedScenario);
+
+  useEffect(() => {
+    const firstChunk = timestepIndexState.data?.[0];
+    if (firstChunk) setCurrentStep(firstChunk.step_start || 0);
+  }, [selectedScenarioId, timestepIndexState.data]);
+
+  const activeChunkRef = useMemo(() => {
+    const chunks = timestepIndexState.data || [];
+    return chunks.find((chunk) => Number(currentStep) >= Number(chunk.step_start) && Number(currentStep) <= Number(chunk.step_end))
+      || chunks[0]
+      || null;
+  }, [currentStep, timestepIndexState.data]);
+  const chunkState = useJsonLoad(loadPhase39TimestepChunk, activeChunkRef);
+
+  const assetOptions = useMemo(() => {
+    return (areaSummary?.assets || []).map((asset) => ({
+      value: asset.asset_id || asset.source_asset_id,
+      label: `${asset.asset_type || asset.load_class || 'asset'} | ${compactId(asset.asset_id || asset.source_asset_id)}`,
+    }));
+  }, [areaSummary]);
+
+  useEffect(() => {
+    if (!assetOptions.length) {
+      setSelectedAssetId('');
+      return;
+    }
+    if (!assetOptions.some((option) => option.value === selectedAssetId)) {
+      setSelectedAssetId(assetOptions[0].value);
+    }
+  }, [assetOptions, selectedAssetId]);
+
+  const selectedAssetSummary = useMemo(
+    () => (areaSummary?.assets || []).find((asset) => (asset.asset_id || asset.source_asset_id) === selectedAssetId) || null,
+    [areaSummary, selectedAssetId],
+  );
+  const assetState = useJsonLoad(loadPhase39AssetDetail, selectedAssetSummary);
+  const selectedAssetScope = useMemo(
+    () => buildSelectedAssetScope(assetState.data || selectedAssetSummary, chunkState.data, currentStep),
+    [assetState.data, chunkState.data, currentStep, selectedAssetSummary],
+  );
+
+  const scenarioSummary = scenarioState.data;
+  const timeSeries = scenarioSummary?.time_series || {};
+  const currentOverallTier = pickSeriesValue(timeSeries.violation_markers, currentStep, 'overall_tier') || scenarioSummary?.scenario?.overall_tier || 'safe';
+  const healthState = useMemo(() => ({
+    label: currentOverallTier === 'violation' ? 'Screening violation' : 'Pilot review',
+    accent: STATUS_COLORS[currentOverallTier] || '#60a5fa',
+    depotName: 'Phase 3.9 rehearsal',
+    scenarioId: selectedScenarioId || 'No scenario selected',
+    networkId: selectedCandidateId || 'No candidate selected',
+    bundleLabel: 'Phase 3.9 / Phase 4',
+  }), [currentOverallTier, selectedCandidateId, selectedScenarioId]);
+
+  const stepOptions = useMemo(() => {
+    const chunks = timestepIndexState.data || [];
+    const options = [];
+    chunks.forEach((chunk) => {
+      for (let step = Number(chunk.step_start); step <= Number(chunk.step_end); step += 1) {
+        options.push({ value: String(step), label: `Step ${step}` });
+      }
+    });
+    return options;
+  }, [timestepIndexState.data]);
+
+  const topologyEmptyReason = useMemo(() => {
+    if (areaState.loading) return 'Loading selected secondary area candidates.';
+    if (!areaSummary) return 'The selected secondary area has not loaded yet.';
+    if (!laneCandidateCounts.production && !laneCandidateCounts.stress_reinforcement) {
+      return 'This area has no dashboard-visible Phase 3.9 topology candidate.';
+    }
+    if (!laneCandidateCounts[activeLane]) {
+      return `${laneLabel(activeLane)} has no dashboard-visible topology for this area. Available lane: ${
+        LANE_OPTIONS.filter((option) => laneCandidateCounts[option.value] > 0).map((option) => option.label).join(', ') || 'none'
+      }.`;
+    }
+    if (!filteredCandidates.length) {
+      return `${laneLabel(activeLane)} has candidates, but none match candidate type "${candidateType}".`;
+    }
+    return 'The selected topology payload is still loading.';
+  }, [activeLane, areaState.loading, areaSummary, candidateType, filteredCandidates.length, laneCandidateCounts]);
+
+  const noScenarioLabel = selectedCandidate
+    ? 'No Phase 4 scenario for selected topology'
+    : 'Select topology first';
+
+  if (startup.loading) {
+    return (
+      <Layout activeTab="phase39-rehearsal" healthState={healthState}>
+        <div className="flex h-72 items-center justify-center text-[#94a3b8]">Loading Phase 3.9 rehearsal manifest and area index...</div>
+      </Layout>
+    );
+  }
+
+  if (startup.error) {
+    return (
+      <Layout activeTab="phase39-rehearsal" healthState={healthState}>
+        <div className="rounded-md border border-[#7f1d1d] bg-[#450a0a] p-6 text-[#fecaca]">{startup.error}</div>
+      </Layout>
+    );
+  }
+
+  const manifest = startup.manifest || {};
+  const metadata = scenarioSummary?.metadata || {};
+
+  return (
+    <Layout activeTab="phase39-rehearsal" healthState={healthState}>
+      <div className="flex flex-col gap-5">
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold text-[#f8fafc]">Phase 3.9 Rehearsal Twin</h1>
+            <p className="mt-1 max-w-4xl text-sm text-[#94a3b8]">
+              {manifest.area_count?.toLocaleString()} secondary areas, {manifest.scenario_count?.toLocaleString()} Phase 4 scenarios, lazy-loaded by selected scope.
+            </p>
+          </div>
+          <div className="rounded-md border border-[#334155] bg-[#111827] px-4 py-3 text-xs text-[#cbd5e1]">
+            <div>Startup files: {(manifest.startup_files || []).join(', ')}</div>
+            <div>Full details: loaded only after selection</div>
+          </div>
+        </header>
+
+        <section className="rounded-md border border-[#7c2d12]/70 bg-[#1c1208] p-4">
+          <div className="flex flex-wrap gap-2">
+            {(manifest.caveats || CAVEAT_TEXT).map((caveat) => (
+              <span key={caveat} className="rounded-md border border-[#f59e0b]/30 bg-[#451a03] px-2 py-1 text-xs text-[#fed7aa]">
+                {caveat}
+              </span>
+            ))}
+          </div>
+        </section>
+
+        <section className="grid gap-3 rounded-md border border-[#334155]/70 bg-[#0f172a] p-4 lg:grid-cols-4 xl:grid-cols-7">
+          <SelectControl
+            label="Secondary area"
+            value={selectedAreaId}
+            onChange={setSelectedAreaId}
+            options={startup.areaIndex.map((area) => ({
+              value: area.secondary_area_id,
+              label: `${area.secondary_site_id || compactId(area.secondary_area_id)} | EV ${area.public_ev_count || 0}`,
+            }))}
+          />
+          <SelectControl label="Lane" value={activeLane} onChange={setLane} options={LANE_OPTIONS} />
+          <SelectControl label="Candidate type" value={candidateType} onChange={setCandidateType} options={candidateTypeOptions} />
+          <SelectControl
+            label="Topology candidate"
+            value={selectedCandidateId}
+            onChange={setSelectedCandidateId}
+            disabled={!filteredCandidates.length}
+            options={filteredCandidates.length
+              ? filteredCandidates.map((candidate) => ({
+                value: candidate.topology_candidate_id,
+                label: `${candidate.candidate_type} | ${candidate.candidate_status}`,
+              }))
+              : [{ value: '', label: `No ${laneLabel(activeLane)} topology candidate` }]}
+          />
+          <SelectControl
+            label="Scenario family"
+            value={scenarioFamily}
+            onChange={setScenarioFamily}
+            disabled={!scenarioFamilyOptions.length}
+            options={scenarioFamilyOptions.length ? scenarioFamilyOptions : [{ value: '', label: noScenarioLabel }]}
+          />
+          <SelectControl
+            label="Scenario id"
+            value={selectedScenarioId}
+            onChange={setSelectedScenarioId}
+            disabled={!filteredScenarios.length}
+            options={filteredScenarios.length
+              ? filteredScenarios.map((scenario) => ({ value: scenario.scenario_id, label: compactId(scenario.scenario_id) }))
+              : [{ value: '', label: noScenarioLabel }]}
+          />
+          <SelectControl
+            label="Timestep"
+            value={String(currentStep)}
+            onChange={(value) => setCurrentStep(Number(value))}
+            disabled={!stepOptions.length}
+            options={stepOptions.length ? stepOptions : [{ value: '0', label: selectedCandidate ? 'No timestep series' : 'Select topology first' }]}
+          />
+          <SelectControl
+            label="Asset / EV station"
+            value={selectedAssetId}
+            onChange={setSelectedAssetId}
+            disabled={!assetOptions.length}
+            options={assetOptions.length ? assetOptions : [{ value: '', label: 'No asset' }]}
+          />
+          <div className="rounded-md border border-[#334155] bg-[#111827] px-3 py-2 xl:col-span-3">
+            <div className="mb-1 text-xs text-[#9aa8bd]">Timestep scrubber</div>
+            <TimestepScrubber stepOptions={stepOptions} currentStep={currentStep} onStepChange={setCurrentStep} />
+          </div>
+        </section>
+
+        {areaState.error || topologyState.error || scenarioState.error || timestepIndexState.error || chunkState.error || assetState.error ? (
+          <section className="rounded-md border border-[#7f1d1d] bg-[#450a0a] p-4 text-sm text-[#fecaca]">
+            {[areaState.error, topologyState.error, scenarioState.error, timestepIndexState.error, chunkState.error, assetState.error].filter(Boolean).join(' | ')}
+          </section>
+        ) : null}
+
+        {selectedCandidate && !filteredScenarios.length ? (
+          <section className="rounded-md border border-[#7c2d12] bg-[#1c1208] p-4 text-sm text-[#fed7aa]">
+            Topology-only view: this selected candidate has no Phase 4 scenario/timestep payload, so the map still shows topology but scenario charts and stress metrics remain unavailable.
+          </section>
+        ) : null}
+
+        <div className="grid gap-4 lg:grid-cols-4">
+          <MetricTile label="Selected area EV count" value={formatValue(selectedAreaRow?.public_ev_count, '', 0)} subtext={selectedAreaRow?.selected_scope_bucket} />
+          <MetricTile label="Candidate QA" value={selectedCandidate?.qa_pass ? 'qa_pass' : 'unavailable'} subtext={selectedCandidate?.candidate_status} tone={selectedCandidate?.qa_pass ? 'good' : 'warn'} />
+          <MetricTile label="Current public EV load" value={formatValue(pickSeriesValue(timeSeries.public_ev_load, currentStep, 'public_ev_kw'), 'kW', 1)} subtext={scenarioFamily || 'topology-only: no Phase 4 scenario'} />
+          <MetricTile
+            label="Current max loading"
+            value={formatValue(pickSeriesValue(timeSeries.max_line_loading, currentStep, 'loading_percent'), '%', 1)}
+            subtext={`Peak ${formatValue(seriesMax(timeSeries.max_line_loading, 'loading_percent'), '%', 1)}`}
+            tone={currentOverallTier === 'violation' ? 'bad' : 'neutral'}
+          />
+        </div>
+
+        <TopologyView
+          topology={topologyState.data}
+          alternativeTopologies={alternativeTopologyState.data}
+          alternativeTopologyState={alternativeTopologyState}
+          pylovoComparison={pylovoComparisonState.data}
+          pylovoComparisonState={pylovoComparisonState}
+          chunk={chunkState.data}
+          viewMode={topologyViewMode}
+          onViewModeChange={setTopologyViewMode}
+          layers={layerVisibility}
+          onLayerChange={setLayerVisibility}
+          selectedCandidateId={selectedCandidateId}
+          emptyReason={topologyEmptyReason}
+        />
+
+        <ScenarioCharts scenarioSummary={scenarioSummary} currentStep={currentStep} stepOptions={stepOptions} onStepChange={setCurrentStep} />
+
+        <div className="grid gap-4 xl:grid-cols-4">
+          <ScopePanel title="Selected Asset">
+            <div className="space-y-2 text-sm text-[#cbd5e1]">
+              <div>{compactId(selectedAssetId) || 'No asset selected'}</div>
+              <div className="text-xs text-[#94a3b8]">{assetState.data?.truth_status || selectedAssetSummary?.truth_status || 'unavailable'}</div>
+              <MetricTile label="Current P" value={formatValue(selectedAssetScope.current, 'kW', 2)} subtext={selectedAssetScope.reason || 'computed from loaded timestep chunk'} />
+              <MetricTile label="Peak P" value={formatValue(selectedAssetScope.peak, 'kW', 2)} subtext="Unavailable is never rendered as zero" />
+            </div>
+          </ScopePanel>
+
+          <ScopePanel title="Selected Local Network">
+            <div className="space-y-2 text-sm text-[#cbd5e1]">
+              <MetricTile label="Incident line headroom" value="unavailable" subtext={scenarioSummary?.selected_local_network?.no_data_reason || 'selected asset incident mapping unavailable'} />
+              <MetricTile label="Parent transformer" value="unavailable" subtext="Not substituted with scenario-global values" />
+            </div>
+          </ScopePanel>
+
+          <ScopePanel title="Selected Secondary Area">
+            <div className="space-y-2 text-sm text-[#cbd5e1]">
+              <MetricTile label="Area total load" value={formatValue(pickSeriesValue(timeSeries.total_load, currentStep, 'total_incremental_kw'), 'kW', 1)} />
+              <MetricTile label="Area min voltage" value={formatValue(pickSeriesValue(timeSeries.min_voltage, currentStep, 'v_min_pu'), 'pu', 3)} subtext={`Minimum ${formatValue(seriesMin(timeSeries.min_voltage, 'v_min_pu'), 'pu', 3)}`} />
+            </div>
+          </ScopePanel>
+
+          <ScopePanel title="Scenario Global">
+            <div className="space-y-2 text-sm text-[#cbd5e1]">
+              <MetricTile label="Global critical element" value={compactId(scenarioSummary?.scenario_global?.global_critical_element_id)} subtext={scenarioSummary?.scenario_global?.global_critical_element_type || 'unavailable'} />
+              <MetricTile label="Global headroom" value={formatValue(pickSeriesValue(scenarioSummary?.scenario_global?.global_headroom_series, currentStep, 'headroom_percent'), '%', 1)} subtext="Scenario-global scope" />
+            </div>
+          </ScopePanel>
+        </div>
+
+        <section className="rounded-md border border-[#334155]/70 bg-[#0f172a] p-4">
+          <h3 className="text-sm font-semibold text-[#e5edf6]">Critical Element Attribution</h3>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[760px] text-left text-xs text-[#cbd5e1]">
+              <thead className="text-[#94a3b8]">
+                <tr>
+                  <th className="py-2 pr-3">Step</th>
+                  <th className="py-2 pr-3">Type</th>
+                  <th className="py-2 pr-3">Element</th>
+                  <th className="py-2 pr-3">Source class</th>
+                  <th className="py-2 pr-3">Layer</th>
+                  <th className="py-2 pr-3">Installation</th>
+                  <th className="py-2 pr-3">Label</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(scenarioSummary?.critical_elements || []).slice(0, 8).map((element, index) => (
+                  <tr key={`${element.critical_element_id}-${index}`} className="border-t border-[#334155]/50">
+                    <td className="py-2 pr-3">{element.critical_step ?? 'unavailable'}</td>
+                    <td className="py-2 pr-3">{element.critical_element_type || 'unavailable'}</td>
+                    <td className="py-2 pr-3">{compactId(element.critical_element_id)}</td>
+                    <td className="py-2 pr-3">{element.critical_element_source_class || 'unavailable'}</td>
+                    <td className="py-2 pr-3">{element.critical_element_voltage_layer || 'unavailable'}</td>
+                    <td className="py-2 pr-3">{element.critical_element_installation_type || 'unavailable'}</td>
+                    <td className="py-2 pr-3">{metadata.screening_label_not_operational_approval ? 'Screening label, not operational approval.' : 'unavailable'}</td>
+                  </tr>
+                ))}
+                {!(scenarioSummary?.critical_elements || []).length ? (
+                  <tr>
+                    <td colSpan="7" className="py-3 text-[#64748b]">No critical element in the selected scenario summary.</td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </Layout>
+  );
+}
+
+export default Phase39RehearsalExplorer;
