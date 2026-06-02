@@ -1,0 +1,366 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=0.72in]{geometry}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{setspace}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{xurl}
+\usepackage{cite}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+
+\definecolor{DTBlue}{HTML}{173B66}
+\definecolor{DTTeal}{HTML}{0E8A83}
+\definecolor{DTGreen}{HTML}{3AA76D}
+\definecolor{DTGold}{HTML}{E5A93D}
+\definecolor{DTRed}{HTML}{D85D52}
+\definecolor{DTLight}{HTML}{EEF5F7}
+\definecolor{DTGray}{HTML}{56616B}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=DTBlue,
+  citecolor=DTBlue,
+  urlcolor=DTTeal,
+  pdftitle={From Grid-EV Advisory to Digital Twin 2.0},
+  pdfauthor={USSEE Grid Team}
+}
+
+\setstretch{1.02}
+\setlength{\parindent}{1.1em}
+\setlength{\parskip}{0.15em}
+\setlist{nosep,leftmargin=*}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\emergencystretch=2em
+\graphicspath{{figures/}}
+
+\titleformat{\section}{\large\bfseries\color{DTBlue}}{\thesection}{0.55em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{DTTeal}}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.0em}{0.35em}
+\titlespacing*{\subsection}{0pt}{0.75em}{0.25em}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small From Grid-EV Advisory to Digital Twin 2.0}
+\rhead{\small Project paper}
+\cfoot{\thepage}
+\setlength{\headheight}{13pt}
+
+\newcommand{\project}{Digital Twin 2.0}
+\newcommand{\statusdate}{18 June 2026}
+\newcommand{\safe}{\textsc{safe}}
+\newcommand{\near}{\textsc{near}}
+\newcommand{\violation}{\textsc{violation}}
+\newcommand{\infeasible}{\textsc{infeasible}}
+
+\title{\vspace{-1.1cm}\textbf{\color{DTBlue}From Grid-EV Advisory to a Physics-Labeled Hybrid Digital Twin}\\
+\large An Evidence-First Evolution for Electric-Vehicle Load Integration}
+\author{USSEE Grid Team\\
+\small Smart Grid Optimization with EV Load Integration}
+\date{\small Project status synthesized through \statusdate}
+
+\begin{document}
+\maketitle
+\vspace{-0.8em}
+
+\begin{abstract}
+This paper summarizes the evolution of a smart-grid electric-vehicle (EV) research project across three implementation generations. The first generation, Grid-EV Advisory, established a modular simulation pipeline around SimBench, graph analysis, scenario generation, balanced AC power flow, stress labeling, and a dashboard. It proved that the software workflow could run end to end, but technical audits exposed a realism gap: the electrical network was German benchmark data, EV behavior was partly imported from California charging records, and several physical assumptions were too weak for publication-grade claims. The second generation, \texttt{DigitalTwin\_final}, replaced the single-source worldview with a hybrid representative twin. Optimise Prime supplied real UK fleet and depot behavior, UK Power Networks (UKPN) supplied public geographic and asset context, and SimBench remained the executable electrical surrogate. Explicit canonical and bridge layers connected nine depots to UKPN contexts and surrogate feeders while preserving confidence and review status.
+
+The current generation, Digital Twin 2.0, generalizes that idea into a full evidence pipeline. It introduces raw-data custody, schema and lineage registries, polygon-first public-EV assignment, road-routed and premises-enriched representative low-voltage topology, QA-gated AC power-flow labels, balanced 48-step training datasets, temporal graph surrogates, uncertainty and out-of-distribution gates, an OPF-aware repair path, a typed advisory API, and an operator dashboard. Measured artifacts include 56,889 normalized UKPN secondary polygons, 62,826 balanced temporal sequences, and 113,540 classification rows. The work also demonstrates why failure analysis is central to digital-twin construction: sparse topology, transformer-star artifacts, cross-boundary EV assignment, no-load candidates, and false-safe machine-learning behavior were treated as reasons to redesign or block outputs rather than hide them. The resulting system is best described as a UKPN-anchored, physics-labeled, representative planning and advisory twin. It supports scenario screening and research, but it does not claim exact hidden UKPN cable topology or autonomous operational approval.
+\end{abstract}
+
+\noindent\textbf{Keywords:} digital twin, electric vehicles, distribution networks, SimBench, UKPN, Optimise Prime, PyLoVo, power flow, graph neural networks, demand response.
+
+\section{Introduction}
+
+The grid side of EV integration has a deceptively simple question: if an EV operator proposes a charging schedule, can the local distribution network accept it? The EV side describes vehicles, stations, time windows, energy requirements, and customer priorities. The grid side describes buses, lines, transformers, voltages, currents, thermal limits, convergence, and uncertainty. A useful advisory system must translate between these two languages without confusing computational output with physical truth.
+
+This project began as a benchmark-feeder advisory prototype and grew into a much larger research program. The growth was not only an increase in file count or feature count. Each generation changed the project's definition of evidence. Grid-EV Advisory asked whether a reusable simulation and dashboard pipeline could be built. \texttt{DigitalTwin\_final} asked whether real UK operational and geographic context could be connected to an executable feeder model. Digital Twin 2.0 asks whether that connection can become a reproducible, uncertainty-aware, physics-labeled platform for topology construction, scenario generation, surrogate learning, and operator-facing advice.
+
+The contribution of this paper is therefore historical and architectural. It explains why the project changed, which parts survived each redesign, what the current implementation can demonstrate, and where its scientific boundary remains. The synthesis is grounded in project-authored master plans, audit reports, implementation reports, thesis chapters, manifests, model metrics, and generated figures. Generated duplicates, dependency documentation, archived copies, and transient worker files were excluded from the narrative unless they supplied unique measured evidence.
+
+\begin{figure}[t]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tikzpicture}[
+  stage/.style={draw=DTBlue, very thick, rounded corners=2mm, minimum width=3.8cm, minimum height=1.25cm, align=center, fill=DTLight},
+  lesson/.style={font=\small, align=center, text width=3.8cm},
+  arrow/.style={-{Latex[length=3mm]}, very thick, draw=DTTeal}
+]
+\node[stage, fill=DTGold!23] (g1) at (0,0) {\textbf{Generation 1}\\Grid-EV Advisory};
+\node[stage, fill=DTTeal!15] (g2) at (5.3,0) {\textbf{Generation 2}\\\texttt{DigitalTwin\_final}};
+\node[stage, fill=DTGreen!17] (g3) at (10.6,0) {\textbf{Generation 3}\\Digital Twin 2.0};
+\draw[arrow] (g1.east) -- node[above=4pt,font=\small,align=center]{realism\\audit} (g2.west);
+\draw[arrow] (g2.east) -- node[above=4pt,font=\small,align=center]{scale and evidence\\redesign} (g3.west);
+\node[lesson] at (0,-1.65) {SimBench-centered simulation, graph analysis, AC-PF labels, dashboard};
+\node[lesson] at (5.3,-1.65) {Optimise Prime behavior + UKPN context + SimBench surrogate, explicit bridge};
+\node[lesson] at (10.6,-1.65) {Polygon-first topology, QA-gated label factory, temporal GNN, API and advisory runtime};
+\draw[DTRed, very thick] (-1.8,-2.45) -- (12.4,-2.45);
+\node[font=\small\color{DTRed}, align=center] at (5.3,-2.78) {Useful software is preserved; unsupported claims are narrowed at every redesign.};
+\end{tikzpicture}}
+\caption{The three implementation generations and the engineering reason for each transition.}
+\label{fig:evolution}
+\end{figure}
+
+\section{Generation One: Grid-EV Advisory}
+
+\subsection{What the prototype established}
+
+The first repository established the project's software backbone. It ingested SimBench network data \cite{simbench2020}, constructed graph and pandapower representations \cite{pandapower2018}, injected EV demand, generated scenarios, evaluated network stress, exported machine-learning data, and served dashboard-ready outputs. Its documentation reported 1,008 simulated scenarios, with 708 \safe{}, 214 \near{}, and 86 \violation{} cases, together with 42 passing unit tests and more than 80\% reported code coverage \cite{gridevrepo2026}.
+
+An early technical report also framed capacity allocation as a graph-theoretic maximum-flow problem. Lines and transformers became capacity-constrained edges, baseline demand reduced residual capacity, and minimum-cut analysis identified bottlenecks. This was computationally clear and useful for explanation, but it was explicitly an abstraction: radial breadth-first routing, near-unity power factor, static snapshots, and lossless capacity logic were used in place of full feeder physics.
+
+The durable strengths of this generation were architectural. The code separated network building, EV injection, scenario generation, simulation, output generation, tests, and dashboarding. Those boundaries survived into later generations. The first implementation also created the project's central product idea: the grid side should return an interpretable risk class rather than expose a raw solver dump.
+
+\subsection{Why the project could not stop there}
+
+The March 2026 consolidated technical audit separated software readiness from scientific readiness \cite{gridevaudit2026}. It found that a clean repository and passing tests did not make the generated labels publication-ready. The main problems were:
+
+\begin{itemize}
+  \item a California workplace-charging dataset was combined with a German benchmark feeder, creating temporal, geographic, voltage, and behavioral mismatch;
+  \item balanced positive-sequence power flow could not represent phase unbalance from single-phase LV charging;
+  \item constant-power loads, missing OLTC behavior, weak reactive-power assumptions, and heuristic fallback values reduced physical fidelity;
+  \item scenario counts, penetration claims, stress-score mathematics, and output schemas needed stronger contracts;
+  \item there was no empirical bridge from benchmark buses to real UK depots or utility areas.
+\end{itemize}
+
+The audit's most important effect was conceptual. SimBench was no longer treated as ``the grid.'' It became one useful source with a specific role: an executable electrical benchmark. Real EV behavior and real UK grid context would need different sources. This decision initiated the second generation.
+
+\section{Generation Two: The Hybrid Representative Twin}
+
+\subsection{Three sources, three truth roles}
+
+\texttt{DigitalTwin\_final} reorganized the project around three source families:
+
+\begin{enumerate}
+  \item \textbf{Optimise Prime} supplied UK fleet, depot, charging, building-load, and flexibility evidence \cite{optimiseprime}.
+  \item \textbf{UKPN public data} supplied geographic containers, substation and transformer context, voltage classes, smart-meter aggregates, and regional calibration evidence \cite{ukpnopendata}.
+  \item \textbf{SimBench} supplied executable electrical topology and profile archetypes where public UK data did not reveal lower-level feeder structure.
+\end{enumerate}
+
+The design intentionally avoided pretending that the source systems shared native keys. Raw files were preserved, source-specific tables were canonicalized, and cross-system relationships were written as explicit bridge tables with confidence, evidence components, review states, and provenance. A generic bridge score can be summarized as
+\begin{equation}
+S(d,c)=\sum_{k=1}^{K}w_k s_k(d,c), \qquad \sum_{k=1}^{K}w_k=1,
+\end{equation}
+where depot \(d\) is compared with candidate grid context \(c\) using geography, region, voltage, capacity, demand size, and data-quality evidence. Low margins or missing evidence remain review outputs rather than disappearing inside code.
+
+\subsection{Measured implementation snapshot}
+
+The hybrid pipeline validated 988 raw files totaling 143.85 GB, including approximately 1.296 billion Optimise Prime rows, 18.77 million UKPN rows, and 412,274 SimBench rows. It produced 50 canonical tables, matched nine depots, and created a presentation-scale 50-scenario AC power-flow batch \cite{dtwalkthrough2026}. The final v3 presentation bundle contained 2,838 nodes, 935 lines, 15 transformers, and 21 explicit bridge edges. Scenario outcomes were 33 \safe{}, 16 \near{}, one \violation{}, and zero \infeasible{}.
+
+The bridge also improved in quality. A full pool of 443 SimBench candidates was scored for nine UKPN contexts. Three large depots were represented by composed two-node placements instead of being forced into weak single-bus matches. The system could now tell a coherent story: real depot behavior was anchored to public UK context and evaluated on a representative electrical surrogate.
+
+Yet this version remained small and depot-centric. Its geography was seeded or partially inferred, its SimBench realization was still visibly a surrogate, and its dashboard geometry was cloned around UKPN anchors rather than reconstructed from authoritative LV cables. Digital Twin 2.0 was created to address the harder problem: constructing representative local topology and labels across thousands of areas without erasing uncertainty.
+
+\begin{table}[t]
+\centering
+\caption{Comparison of the three project generations.}
+\label{tab:generations}
+\small
+\begin{tabularx}{\textwidth}{@{}p{0.17\textwidth}XXX@{}}
+\toprule
+\textbf{Dimension} & \textbf{Grid-EV Advisory} & \textbf{\texttt{DigitalTwin\_final}} & \textbf{Digital Twin 2.0} \\
+\midrule
+Primary question & Can the simulation and dashboard workflow run? & Can real UK behavior and context be bridged to an executable surrogate? & Can representative topology, labels, models, and advisory services scale under explicit QA? \\
+Electrical role & SimBench as central network & SimBench as selected feeder surrogate & Road-routed, premises-enriched representative LV graph; SimBench mainly contributes normalized profile evidence \\
+Reality layer & Synthetic/borrowed EV behavior & Optimise Prime depots and UKPN context & UKPN polygons, Optimise Prime, UPRN/buildings, roads, public EV, scenario and solver evidence \\
+Core safeguard & Tests and modular code & Explicit canonical and bridge tables & Lineage, polygon-first assignment, topology/PF gates, UQ/OOD, scenario-truth status \\
+Main limitation & Scientific mismatch and weak physical assumptions & Nine-depot scope and surrogate geometry & Representative rather than exact topology; final model and fallback promotion incomplete \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Generation Three: Digital Twin 2.0}
+
+\subsection{Evidence-first topology construction}
+
+The current system treats topology generation as a sequence of falsifiable modeling decisions. UKPN secondary-area polygons define authoritative assignment containers, not cable routes. OS UPRN and building evidence indicate premises density. Road geometry and PyLoVo-derived routing provide civil-routing priors \cite{pylovo2024}. Public EV stations remain a separate controllable load layer. SimBench profiles supply normalized temporal shape evidence rather than London cable truth.
+
+This separation was learned through failure. Sparse PyLoVo-derived candidates underrepresented demand density. A UPRN/building sidecar increased density but produced a transformer-star structure. The first road-routed hybrid improved geometry but still generated implausible electrical stress because shared backbones used weak cable assumptions and too much load concentrated through a single root. The Fix1 pipeline added downstream-load cable sizing, multiple root feeders, explicit after-diversity maximum demand calibration, and 48-step production power flow.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{topology_evolution.png}
+\caption{A representative failure-driven topology comparison. The sparse baseline lacks premises density; the sidecar creates a star; the Fix1 version uses road-routed shared feeders and short service laterals.}
+\label{fig:topology}
+\end{figure}
+
+The redesign had measurable geometric consequences. In a 20-area comparison, RNM-lite chord geometry produced 6,232 crossings while the PyLoVo-backed geometry produced 21, a reduction of approximately 99.66\%. This does not prove the location of buried cables. It demonstrates that the chosen representative geometry is materially less contradictory to roads, premises, and local feeder structure.
+
+\subsection{Polygon-first public-EV assignment}
+
+One of the strongest lessons was that topology quality is not enough if load is assigned to the wrong area. The current workflow normalized 56,889 UKPN secondary feeding polygons, including 11,768 London Power Networks polygons. An audit of 919 public-EV rows found that only 133 remained in the same area under the old assignment; 786 moved to a different authoritative area and 160 lay outside all authoritative polygons. In several previously stressed areas, the correction reduced assigned EV counts from hundreds to one or two.
+
+This finding changed the project's interpretation of violations. A converged high-loading case is useful only when topology, demand, assignment, and critical-element attribution are credible. Otherwise the ``violation'' may be a mapping artifact. The system therefore distinguishes valid normal cases, valid violations, modeling artifacts, no-load review cases, and infeasible solver states.
+
+\subsection{Scenario and label factory}
+
+For a representative graph \(G=(V,E)\), the scenario builder combines baseline demand, EV demand, and distributed generation:
+\begin{align}
+P_i(t) &= P_{i,\mathrm{base}}(t)+P_{i,\mathrm{EV}}(t)-P_{i,\mathrm{DER}}(t),\\
+Q_i(t) &= P_i(t)\tan\!\left(\cos^{-1}(\mathrm{pf}_i)\right).
+\end{align}
+The default horizon contains 48 half-hour steps. AC power flow produces node voltage, line loading, transformer loading, convergence status, stress summaries, and class labels \cite{pandapower2018}. The surrogate-learning problem is
+\begin{equation}
+\widehat{\mathbf{Y}}_{1:48}=f_{\theta}\!\left(G,\mathbf{X}_{1:48}\right),
+\end{equation}
+where \(\mathbf{X}\) contains known proposed injections and graph features, while \(\mathbf{Y}\) contains solver-derived responses. Solved labels are never allowed to re-enter the runtime features.
+
+The current balanced dataset contains 55,755 static rows and 62,826 temporal sequences. Each temporal primary class---\safe{}, \near{}, and \violation{}---contains 20,942 sequences. A separate classification pool retains 113,540 rows, including statuses unsuitable for regression. This distinction allows failures to remain scientifically visible without contaminating physical target training.
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}[t]{0.57\textwidth}
+\centering
+\includegraphics[width=\linewidth]{pf_label_evolution.png}
+\caption{PF label distributions across topology generations.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.40\textwidth}
+\centering
+\includegraphics[width=\linewidth]{primary_class_balance.pdf}
+\caption{Strict balancing of the final temporal classes.}
+\end{subfigure}
+\caption{The label factory evolved from diagnostic batches into a balanced training corpus.}
+\label{fig:labels}
+\end{figure}
+
+\section{Current End-to-End Architecture}
+
+The current architecture has four coupled but separable layers:
+
+\begin{enumerate}
+  \item \textbf{Evidence and physical twin:} source custody, canonicalization, bridge construction, representative topology, demand assignment, and QA.
+  \item \textbf{Physics label factory:} 48-step scenario generation, AC-PF labels, OPF/repair evidence, and explicit failure taxonomy.
+  \item \textbf{Learning and safety:} static and temporal graph models, area-held-out evaluation, uncertainty calibration, OOD detection, false-safe analysis, and model registry.
+  \item \textbf{Runtime delivery:} typed advisory API, selected-station mapping, counter-offer envelopes, audit records, support-backed dashboard replay, and a separate EV-side RL boundary.
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.94\textwidth]{runtime_advisory_architecture.pdf}
+\caption{Runtime architecture. The surrogate is a fast screening component, while gates, policy, audit, and physics fallback preserve the decision boundary. An editable PlantUML source is shipped with this paper.}
+\label{fig:runtime}
+\end{figure}
+
+The runtime design is deliberately conservative. A model may propose \textsc{ok}, \textsc{cautious}, \textsc{reject}, or escalation, but uncertain, OOD, unsupported, or high-risk requests should route to AC-PF/OPF or block safely. Counter-offers are constraints or revised envelopes, not direct dispatch commands. The EV-side reinforcement-learning system chooses or ranks stations; it does not become the source of voltage or line-loading truth.
+
+The dashboard follows the same principle. Its V3 physical bundle is the default topology and scenario-summary source, while detailed PF charts require support-backed solved payloads. Static topology, summary-only labels, proxy data, and invalid scenarios must be visually distinct. Empty charts are treated as missing evidence, never as zero demand.
+
+\section{Measured Results and Research Interpretation}
+
+\subsection{Scale and data quality}
+
+Table~\ref{tab:evidence} collects the most useful measured checkpoints. The numbers are not directly comparable as a single growth curve: some count files, some areas, some scenarios, and some trainable sequences. Their value is that they show how the project moved from one benchmark experiment to an evidence estate, a topology campaign, and a learning/advisory system.
+
+\begin{table}[t]
+\centering
+\caption{Selected measured evidence across the project.}
+\label{tab:evidence}
+\small
+\begin{tabularx}{\textwidth}{@{}p{0.34\textwidth}p{0.18\textwidth}X@{}}
+\toprule
+\textbf{Metric} & \textbf{Value} & \textbf{Interpretation} \\
+\midrule
+Generation-one simulated scenarios & 1,008 & End-to-end benchmark prototype output \\
+Hybrid raw snapshot & 988 files; 143.85 GB & Multi-source data custody and lineage baseline \\
+Hybrid canonical/bridge state & 50 tables; 9 depots & Explicit source normalization and cross-system mapping \\
+Normalized UKPN secondary polygons & 56,889 & Authoritative public-EV assignment containers \\
+Public-EV rows audited & 919 & 786 moved area; 160 outside all polygons \\
+V3 physical dashboard regions & 4,245 & Default topology/scenario-summary bundle \\
+Empirical-balanced regions/scenarios & 4,395 / 61,530 & Training diversity bundle, not universal solved-dashboard truth \\
+Balanced temporal sequences & 62,826 & 20,942 each for \safe{}, \near{}, and \violation{} \\
+Classification pool & 113,540 rows & Includes status evidence not eligible for regression \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Surrogate evidence and the false-safe problem}
+
+The model program has two distinct evidence levels. A local proof-of-workflow circuit GNN reached 91.75\% test accuracy, 0.752 macro-F1, 94.62\% violation recall, and zero false-safe test cases in its particular dataset. It demonstrates that graph-based screening is feasible. It is not the final authority.
+
+On the broader 48-step temporal benchmark, EdgeTemporalPFNet achieved voltage MAE 0.0099 p.u., line-loading MAE 6.24 percentage points, macro-F1 0.498, violation recall 0.698, and false-safe rate 0.301. GConvGRU/T-GCN achieved line-loading MAE 5.25, macro-F1 0.492, violation recall 0.660, and false-safe rate 0.321. These architectures draw on the wider spatio-temporal graph-learning family represented by recurrent diffusion and graph-temporal convolution models \cite{dcrnn2018,stgcn2018}. Naive persistence and time-index baselines had false-safe rate 1.0. These results show that temporal graph models learn meaningful physics structure, but they also show why ordinary accuracy is an insufficient deployment criterion.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.86\textwidth]{temporal_model_safety_scatter.pdf}
+\caption{Measured model trade-off between false-safe behavior and violation recall. The current temporal models remain research-useful rather than production-authoritative.}
+\label{fig:model}
+\end{figure}
+
+The project therefore evaluates models using voltage and loading error, macro-F1, \near{} performance, violation recall, false-safe rate, calibration coverage, and OOD behavior. Conformal calibration and explicit OOD detection provide the research basis for abstention and escalation \cite{conformal2008,ood2017}. A model is promoted only if its artifact, split, calibration, and safety report pass together.
+
+\subsection{OPF-aware repair evidence}
+
+The final repair direction distinguishes three objects that were previously easy to conflate: AC power flow evaluates a proposed schedule; heuristic shift rules provide a baseline; and an OPF-aware path searches for a feasible repair. The current scalable workflow uses a radial branch-flow second-order cone relaxation, checks relaxation tightness and energy accounting, and then validates the controlled schedule with nonlinear AC power flow \cite{farivar2013,gan2015}.
+
+Filtered canary batches achieved 16 valid labels from 20 cases (80\%) in selected runs, but other batches failed because the formulation was inapplicable, there was no controllable EV load, relaxation checks failed, or post-control PF remained infeasible. These are useful outcomes: a failed repair should become an explicit status, not a fabricated feasible label.
+
+\section{Scientific Honesty and Claim Boundary}
+
+The project's maturity claim is a Level-2 context-calibrated representative feeder twin. The phrase is not cosmetic. It defines what the evidence authorizes.
+
+\begin{table}[t]
+\centering
+\caption{Current claim boundary as of \statusdate.}
+\label{tab:claims}
+\small
+\begin{tabularx}{\textwidth}{@{}XX@{}}
+\toprule
+\textbf{Supported claims} & \textbf{Unsupported claims} \\
+\midrule
+Representative UK LV scenario screening & Exact hidden UKPN LV cable topology \\
+Physics-backed comparison of charging scenarios & Real-time operational control or protection study \\
+Explicit bridge confidence and review status & Fully automatic approval without expert or fallback gates \\
+Balanced PF-label data for surrogate research & A final production-authoritative temporal surrogate \\
+Support-backed dashboard examples and live service contracts & Full solved replay, OPF overlay, or real per-car sessions for every scenario \\
+Operator-facing advisory and counter-offer architecture & Certified accuracy or guaranteed generalization outside the evidence estate \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Several remaining gaps are already represented as implementation plans rather than vague future work \cite{completionmatrix2026}. The priority gaps are a canonical scenario-truth index, promotion of a calibrated advisory model, service-level AC-PF/OPF fallback, validated OPF overlays, a station-session ledger with proven joins, and live EV-side recommendation integration. The dashboard and advisory runtime exist, but source status must remain visible so that fixtures, summary-only data, support-backed solves, model output, and physics fallback cannot be confused.
+
+\section{Discussion}
+
+Three broader lessons emerge from the project.
+
+\textbf{First, a digital twin is a trust pipeline, not a large graph.} Raw-file custody, canonical semantics, bridge provenance, assignment authority, topology QA, solver status, model calibration, and dashboard source labels all affect whether a result means anything. The implementation became stronger when these were treated as first-class artifacts.
+
+\textbf{Second, failed generations are research evidence.} The sparse topology, UPRN star, RNM-lite crossings, cross-polygon EV assignment, no-load cases, and unsafe baselines each identified a missing invariant. The value was not that every experiment succeeded; it was that the project created gates strong enough to reject attractive but misleading outputs.
+
+\textbf{Third, the role of machine learning is narrower and safer than ``replace the solver.''} The surrogate accelerates screening and supports interactive exploration. Uncertainty, OOD detection, policy rules, and physics fallback determine whether its output can be acted upon. This architecture is particularly suitable for EV demand response, where a fast answer is useful only if a dangerous false-safe answer is rare, visible, and escalated.
+
+The current project is consequently more than the original advisory prototype, but less than an operational utility twin. That middle position is productive. It supports reproducible experiments on representative UK LV areas, controlled scenario generation, PF/OPF label research, graph-surrogate development, and operator-interface studies while remaining honest about unavailable utility topology and incomplete production promotion.
+
+\section{Conclusion}
+
+The project began with a SimBench-centered Grid-EV Advisory workflow, moved through a nine-depot UK hybrid twin, and arrived at Digital Twin 2.0: a UKPN-anchored, road-routed, premises-enriched, physics-labeled, QA-gated platform for EV charging research and advisory development. The technical progression was driven by evidence rather than renaming. Realism audits forced the move beyond benchmark-only data. Bridge ambiguity forced explicit provenance and review. Topology and assignment failures forced polygon-first and failure-driven QA. Dataset imbalance and false-safe behavior forced safety-oriented evaluation. Dashboard ambiguity forced source-truth labels.
+
+The present system can credibly screen and compare representative EV charging scenarios, generate large balanced PF-label corpora, train and audit graph surrogates, expose typed advisory services, and demonstrate operator-facing workflows. Its next milestone is not another broad feature layer. It is disciplined promotion: clean scenario truth, calibrated model registration, integrated physics fallback, validated OPF overlays, and end-to-end audited station proposals. Preserving that boundary is what makes the current twin scientifically useful.
+
+\section*{Reproducibility Note}
+
+The paper folder includes the LaTeX source, selected project-generated figures, an editable Mermaid evolution diagram, and the PlantUML source for the runtime architecture. The companion \texttt{SOURCE\_NOTES.md} records the main repository evidence used in the synthesis. Local paths are intentionally documented there rather than embedded as fragile absolute paths in the paper.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
