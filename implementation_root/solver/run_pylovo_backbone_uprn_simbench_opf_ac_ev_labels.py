@@ -1563,3 +1563,699 @@ def solve_single_step_ac_opf(
             solver_termination_status="exception",
             diagnostic_detail={"node_alignment": node_alignment_report},
         )
+
+
+def _not_applicable_result(
+    scenario: pd.Series,
+    formulation_type: str,
+    engine_name: str,
+    reason: str,
+    *,
+    expected_steps: int,
+    time_step_hours: float,
+    availability_mode: str,
+    diagnostic_detail: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    return _status_result(
+        scenario,
+        formulation_type,
+        engine_name,
+        "formulation_not_applicable",
+        reason,
+        expected_steps=expected_steps,
+        time_step_hours=time_step_hours,
+        availability_mode=availability_mode,
+        availability_model="not_checked",
+        diagnostic_detail=diagnostic_detail,
+    )
+
+
+def _status_result(
+    scenario: pd.Series,
+    formulation_type: str,
+    engine_name: str,
+    solver_status_detail: str,
+    invalid_reason: str,
+    *,
+    expected_steps: int,
+    time_step_hours: float,
+    availability_mode: str,
+    availability_model: str,
+    runtime_seconds: float = 0.0,
+    solver_name: str | None = None,
+    solver_termination_status: str | None = None,
+    diagnostic_detail: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    common = base_label_record(
+        scenario_id=str(scenario["scenario_id"]),
+        secondary_area_id=str(scenario["secondary_area_id"]),
+        scenario_family=_scenario_family(scenario),
+        source_root_id=str(scenario.get("source_root_id")) if scenario.get("source_root_id") is not None else None,
+        source_zip_hf_path=str(scenario.get("source_zip_hf_path")) if scenario.get("source_zip_hf_path") is not None else None,
+        formulation_type=formulation_type,
+        engine_name=engine_name,
+        solver_status_detail=solver_status_detail,
+        invalid_reason=invalid_reason,
+        availability_mode_requested=availability_mode,
+        availability_model=availability_model,
+        expected_steps=expected_steps,
+        time_step_hours=time_step_hours,
+        timesteps_attempted=0,
+        timesteps_solved=0,
+        timesteps_post_pf_converged=0,
+        opf_relaxation_exactness_status="not_applicable",
+        valid_for_regression=False,
+        valid_for_status_classification=True,
+        valid_for_policy_training=False,
+    )
+    return _frames_from_records(
+        common,
+        schedule_extra={
+            "graph_id": f"{scenario['scenario_id']}__opf_ac_ev",
+            "selected_time_index": None,
+            "total_original_ev_kwh": 0.0,
+            "total_optimized_ev_kwh": 0.0,
+            "total_served_ev_kwh": 0.0,
+            "total_unserved_ev_kwh": 0.0,
+            "energy_conservation_error_kwh": 0.0,
+        },
+        solver_extra={
+            "runtime_seconds": runtime_seconds,
+            "solver_name": solver_name,
+            "solver_termination_status": solver_termination_status,
+            "solver_iterations": None,
+            "pf_runs_used": 0,
+            "failure_count_at_write": None,
+            "batch_id": None,
+            "resume_skipped": False,
+            "diagnostic_detail": json.dumps(diagnostic_detail or {}, default=str),
+        },
+    )
+
+
+def _solved_result(
+    scenario: pd.Series,
+    formulation_type: str,
+    engine_name: str,
+    solver_status_detail: str,
+    *,
+    expected_steps: int,
+    time_step_hours: float,
+    availability_mode: str,
+    availability_model: str,
+    session_window_enforced: bool,
+    total_original_ev_kwh: float,
+    total_optimized_ev_kwh: float,
+    total_unserved_ev_kwh: float,
+    optimized_ev_kw: np.ndarray | None,
+    original_ev_kw: np.ndarray | None,
+    ev_cap_kw: np.ndarray | None,
+    active_window: np.ndarray | None,
+    node_ids: list[str],
+    post: dict[str, Any],
+    runtime_seconds: float,
+    solver_name: str | None,
+    solver_termination_status: str | None,
+    exactness_status: str = "not_checked",
+    socp_max_slack: float | None = None,
+    socp_mean_slack: float | None = None,
+    objective_values: dict[str, Any] | None = None,
+    selected_time_index: int | None = None,
+    diagnostic_detail: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    is_valid = bool(solver_status_detail == "solved" and post.get("post_pf_valid"))
+    common = base_label_record(
+        scenario_id=str(scenario["scenario_id"]),
+        secondary_area_id=str(scenario["secondary_area_id"]),
+        scenario_family=_scenario_family(scenario),
+        source_root_id=str(scenario.get("source_root_id")) if scenario.get("source_root_id") is not None else None,
+        source_zip_hf_path=str(scenario.get("source_zip_hf_path")) if scenario.get("source_zip_hf_path") is not None else None,
+        formulation_type=formulation_type,
+        engine_name=engine_name,
+        solver_status_detail=solver_status_detail,
+        invalid_reason="" if is_valid else solver_status_detail,
+        availability_mode_requested=availability_mode,
+        availability_model=availability_model,
+        expected_steps=expected_steps,
+        time_step_hours=time_step_hours,
+        timesteps_attempted=expected_steps,
+        timesteps_solved=expected_steps if solver_status_detail in {"solved", "post_pf_infeasible", "relaxation_failed_validation"} else 0,
+        timesteps_post_pf_converged=int(post.get("timesteps_post_pf_converged", 0)),
+        socp_max_slack=socp_max_slack,
+        socp_mean_slack=socp_mean_slack,
+        post_pf_voltage_max_abs_error=0.0,
+        post_pf_loading_max_abs_error=0.0,
+        post_pf_validation_gap=0.0 if is_valid else 1.0,
+        opf_relaxation_exactness_status=exactness_status if exactness_status in EXACTNESS_STATUS else "not_checked",
+        valid_for_regression=is_valid,
+        valid_for_status_classification=True,
+        valid_for_policy_training=is_valid,
+    )
+    pre_class = {
+        "primary_class_canonical": scenario.get("primary_class_canonical"),
+        "primary_subclass": scenario.get("primary_subclass"),
+        "v_min_pu": _finite_or_none(scenario.get("v_min_pu")),
+        "v_max_pu": None,
+        "max_line_loading_percent": _finite_or_none(scenario.get("max_line_loading_percent")),
+        "max_trafo_loading_percent": _finite_or_none(scenario.get("max_trafo_loading_percent")),
+    }
+    energy_error = abs(float(total_original_ev_kwh) - float(total_optimized_ev_kwh) - float(total_unserved_ev_kwh))
+    schedule_extra = {
+        "graph_id": f"{scenario['scenario_id']}__opf_ac_ev",
+        "selected_time_index": selected_time_index,
+        "total_original_ev_kwh": float(total_original_ev_kwh),
+        "total_optimized_ev_kwh": float(total_optimized_ev_kwh),
+        "total_served_ev_kwh": float(total_optimized_ev_kwh),
+        "total_unserved_ev_kwh": float(total_unserved_ev_kwh),
+        "energy_conservation_error_kwh": float(energy_error),
+        "pre_control_primary_class_canonical": pre_class["primary_class_canonical"],
+        "post_control_primary_class_canonical": post.get("primary_class_canonical"),
+        "pre_control_primary_subclass": pre_class["primary_subclass"],
+        "post_control_primary_subclass": post.get("primary_subclass"),
+        "pre_control_v_min_pu": pre_class["v_min_pu"],
+        "pre_control_v_max_pu": pre_class["v_max_pu"],
+        "pre_control_max_line_loading_percent": pre_class["max_line_loading_percent"],
+        "pre_control_max_trafo_loading_percent": pre_class["max_trafo_loading_percent"],
+        "post_control_v_min_pu": post.get("post_control_v_min_pu"),
+        "post_control_v_max_pu": post.get("post_control_v_max_pu"),
+        "post_control_max_line_loading_percent": post.get("post_control_max_line_loading_percent"),
+        "post_control_max_trafo_loading_percent": post.get("post_control_max_trafo_loading_percent"),
+    }
+    solver_extra = {
+        "runtime_seconds": runtime_seconds,
+        "solver_name": solver_name,
+        "solver_termination_status": solver_termination_status,
+        "solver_iterations": None,
+        "pf_runs_used": int(post.get("timesteps_post_pf_converged", 0)),
+        "failure_count_at_write": None,
+        "batch_id": None,
+        "resume_skipped": False,
+        "diagnostic_detail": json.dumps(
+            {"class_policy_version": CLASS_POLICY_VERSION, **(diagnostic_detail or {})},
+            default=str,
+        ),
+    }
+    frames = _frames_from_records(common, schedule_extra=schedule_extra, solver_extra=solver_extra, objective_extra=objective_values or {})
+    terminal_rows: list[dict[str, Any]] = []
+    if optimized_ev_kw is not None and original_ev_kw is not None and ev_cap_kw is not None and active_window is not None:
+        for node_idx, node_id in enumerate(node_ids):
+            if float(np.sum(original_ev_kw[node_idx, :]) + np.sum(optimized_ev_kw[node_idx, :])) <= 1e-9:
+                continue
+            for time_index in range(optimized_ev_kw.shape[1]):
+                if not bool(active_window[node_idx, time_index]) and optimized_ev_kw[node_idx, time_index] <= 1e-9:
+                    continue
+                served = float(optimized_ev_kw[node_idx, time_index] * time_step_hours)
+                original = float(original_ev_kw[node_idx, time_index])
+                terminal_rows.append(
+                    {
+                        **common,
+                        "controllable_terminal_id": node_id,
+                        "time_index": int(time_index),
+                        "original_ev_p_kw": original,
+                        "optimized_ev_p_kw": float(optimized_ev_kw[node_idx, time_index]),
+                        "optimized_ev_q_kvar": float(optimized_ev_kw[node_idx, time_index] * math.tan(math.acos(0.97))),
+                        "ev_cap_kw": float(ev_cap_kw[node_idx, time_index]),
+                        "served_energy_kwh": served,
+                        "unserved_energy_kwh": max(original * time_step_hours - served, 0.0),
+                        "availability_window_active": bool(active_window[node_idx, time_index]),
+                        "session_window_enforced": bool(session_window_enforced),
+                        "charger_power_satisfied": bool(optimized_ev_kw[node_idx, time_index] <= ev_cap_kw[node_idx, time_index] + 1e-6),
+                        "energy_conservation_satisfied": bool(energy_error <= 1e-3),
+                    }
+                )
+    frames["opf_ac_terminal_labels.parquet"] = pd.DataFrame(terminal_rows)
+    constraint_rows = []
+    for pf in post.get("pfs", []) or []:
+        time_index = _safe_int(pf.get("time_index"), len(constraint_rows))
+        _, voltage_ok, thermal_ok = _constraints_satisfied(pf, OpfConstraintPolicy())
+        constraint_rows.append(
+            {
+                **common,
+                "time_index": time_index,
+                "post_control_pf_converged": bool(pf.get("converged", False)),
+                "post_control_primary_class_canonical": pf.get("primary_class_canonical"),
+                "post_control_primary_subclass": pf.get("primary_subclass"),
+                "post_control_v_min_pu": pf.get("v_min_pu"),
+                "post_control_v_max_pu": pf.get("v_max_pu"),
+                "post_control_max_line_loading_percent": pf.get("max_line_loading_percent"),
+                "post_control_max_trafo_loading_percent": pf.get("max_trafo_loading_percent"),
+                "voltage_constraints_satisfied": voltage_ok,
+                "thermal_constraints_satisfied": thermal_ok,
+                "line_constraints_satisfied": bool(_safe_float(pf.get("max_line_loading_percent"), 0.0) <= OpfConstraintPolicy().line_max_percent),
+                "trafo_constraints_satisfied": bool(_safe_float(pf.get("max_trafo_loading_percent"), 0.0) <= OpfConstraintPolicy().trafo_max_percent),
+                "socp_max_step_slack": socp_max_slack,
+                "post_pf_step_validation_gap": 0.0 if voltage_ok and thermal_ok else 1.0,
+            }
+        )
+    frames["opf_ac_constraint_labels.parquet"] = pd.DataFrame(constraint_rows)
+    node_rows = pd.DataFrame(post.get("node_rows", []) or [])
+    edge_rows = pd.DataFrame(post.get("edge_rows", []) or [])
+    for frame in (node_rows, edge_rows):
+        if not frame.empty:
+            frame["formulation_type"] = formulation_type
+            frame["engine_name"] = engine_name
+            frame["valid_for_regression"] = is_valid
+    frames["opf_ac_post_pf_node_labels.parquet"] = node_rows
+    frames["opf_ac_post_pf_edge_labels.parquet"] = edge_rows
+    return _ensure_contract_frames(frames)
+
+
+def _frames_from_records(
+    common: dict[str, Any],
+    *,
+    schedule_extra: dict[str, Any],
+    solver_extra: dict[str, Any],
+    objective_extra: dict[str, Any] | None = None,
+) -> dict[str, pd.DataFrame]:
+    objective_extra = objective_extra or {}
+    schedule = pd.DataFrame([{**common, **schedule_extra}])
+    solver = pd.DataFrame([{**common, **solver_extra}])
+    objective = pd.DataFrame(
+        [
+            {
+                **common,
+                "objective_total": objective_extra.get("objective_total"),
+                "objective_method": objective_extra.get("objective_method"),
+                "emergency_slack_norm": objective_extra.get("emergency_slack_norm"),
+                "transformer_slack_norm": objective_extra.get("transformer_slack_norm"),
+                "transformer_slack_max_pu": objective_extra.get("transformer_slack_max_pu"),
+                "transformer_slack_sum_pu": objective_extra.get("transformer_slack_sum_pu"),
+                "unserved_ev_kwh_norm": objective_extra.get("unserved_ev_kwh_norm"),
+                "deviation_kwh_norm": objective_extra.get("deviation_kwh_norm"),
+                "smoothness_norm": objective_extra.get("smoothness_norm"),
+                "losses_pu_norm": objective_extra.get("losses_pu_norm"),
+                "total_loss_kw": objective_extra.get("total_loss_kw"),
+            }
+        ]
+    )
+    return _ensure_contract_frames(
+        {
+            "opf_ac_schedule_labels.parquet": schedule,
+            "opf_ac_terminal_labels.parquet": empty_frame("opf_ac_terminal_labels.parquet"),
+            "opf_ac_constraint_labels.parquet": empty_frame("opf_ac_constraint_labels.parquet"),
+            "opf_ac_objective_labels.parquet": objective,
+            "opf_ac_solver_status.parquet": solver,
+            "opf_ac_post_pf_node_labels.parquet": empty_frame("opf_ac_post_pf_node_labels.parquet"),
+            "opf_ac_post_pf_edge_labels.parquet": empty_frame("opf_ac_post_pf_edge_labels.parquet"),
+        }
+    )
+
+
+def _ensure_contract_frames(frames: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+    required = required_columns_by_file()
+    out: dict[str, pd.DataFrame] = {}
+    for file_name, columns in required.items():
+        if not file_name.endswith(".parquet"):
+            continue
+        frame = frames.get(file_name, pd.DataFrame()).copy()
+        for column in columns:
+            if column not in frame.columns:
+                frame[column] = None
+        out[file_name] = frame[list(columns)]
+    return out
+
+
+def _write_scenario_partials(output_root: Path, scenario_id: str, frames: dict[str, pd.DataFrame]) -> None:
+    safe_id = "".join(ch if ch.isalnum() or ch in {"-", "_"} else "_" for ch in str(scenario_id))[-180:]
+    partial_dir = Path(output_root) / "_partials" / safe_id
+    partial_dir.mkdir(parents=True, exist_ok=True)
+    for file_name, frame in _ensure_contract_frames(frames).items():
+        frame.to_parquet(partial_dir / file_name, index=False)
+
+
+def _merge_partials(output_root: Path) -> None:
+    output_root = Path(output_root)
+    partial_root = output_root / "_partials"
+    required = required_columns_by_file()
+    for file_name, columns in required.items():
+        if not file_name.endswith(".parquet"):
+            continue
+        parts = sorted(partial_root.glob(f"*/{file_name}"))
+        frames = [pd.read_parquet(path) for path in parts if path.exists()]
+        frame = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=list(columns))
+        for column in columns:
+            if column not in frame.columns:
+                frame[column] = None
+        if "scenario_id" in frame.columns:
+            subset = [column for column in ["scenario_id", "time_index", "controllable_terminal_id", "node_id", "edge_id"] if column in frame.columns]
+            if subset:
+                frame = frame.drop_duplicates(subset=subset, keep="last")
+        frame[list(columns)].to_parquet(output_root / file_name, index=False)
+
+
+def run_opf_ac_ev_labels(
+    topology_root: Path,
+    scenario_root: Path,
+    pf_label_root: Path,
+    output_root: Path | None = None,
+    *,
+    engine: str = "all48_radial_branch_flow_socp",
+    sampling_strategy: str = "mixed_opf_training",
+    stress_share: float = 0.70,
+    high_ev_safe_share: float = 0.20,
+    ordinary_safe_share: float = 0.10,
+    source_vm_pu: float = 1.02,
+    expected_steps: int = 48,
+    time_step_hours: float = 0.5,
+    max_scenarios: int | None = None,
+    solver_timeout_seconds: int = 900,
+    max_runtime_per_scenario: int = 1200,
+    max_failures_before_abort: int = 20,
+    resume_if_output_exists: bool = True,
+    batch_size_scenarios: int = 10,
+    availability_mode: str = "session_aware_then_terminal_aggregate",
+    v_max_hard: float = 1.05,
+    write_post_pf_details: bool = True,
+    radialization_mode: str = "auto_spanning_tree",
+    skip_known_bad_areas: bool = False,
+    skip_area_ids: list[str] | tuple[str, ...] | None = None,
+    only_area_ids: list[str] | tuple[str, ...] | None = None,
+    scenario_ids: list[str] | tuple[str, ...] | set[str] | None = None,
+) -> dict[str, Any]:
+    start = time.perf_counter()
+    if engine not in {"single_step_ac_opf", "all48_radial_branch_flow_socp", "validate_only"}:
+        raise ValueError(f"Unsupported engine={engine!r}")
+    output_root = Path(output_root or (Path(pf_label_root) / OPF_AC_EV_DIR))
+    output_root.mkdir(parents=True, exist_ok=True)
+    failed_path = output_root / "failed_scenarios.csv"
+    completed_path = output_root / "completed_scenarios.json"
+    if not failed_path.exists():
+        empty_frame("failed_scenarios.csv").to_csv(failed_path, index=False)
+    if not completed_path.exists():
+        _write_completed(completed_path, set())
+
+    if engine == "validate_only":
+        _merge_partials(output_root)
+        validation = validate_opf_ac_ev_contract(output_root, write_report_files=True)
+        return validation
+
+    inputs = _read_inputs(Path(topology_root), Path(scenario_root), Path(pf_label_root))
+    manifest = inputs["manifest"].copy()
+    manifest["source_root_id"] = _root_id(Path(scenario_root))
+    policy = OpfConstraintPolicy(v_max_hard=float(v_max_hard))
+    has_area_filter = bool(skip_known_bad_areas or skip_area_ids or only_area_ids)
+    selection_cap = int(max_scenarios) * 3 if max_scenarios and has_area_filter else max_scenarios
+    scenario_id_list = [str(item) for item in (scenario_ids or []) if str(item).strip()]
+    scenario_id_order = {scenario_id: idx for idx, scenario_id in enumerate(dict.fromkeys(scenario_id_list))}
+    scenario_id_filter = set(scenario_id_order)
+    if scenario_id_filter:
+        selected = manifest[manifest["scenario_id"].astype(str).isin(scenario_id_filter)].copy()
+        selected["_assigned_order"] = selected["scenario_id"].astype(str).map(
+            scenario_id_order
+        )
+        selected = selected.sort_values("_assigned_order", kind="mergesort").drop(columns=["_assigned_order"])
+    else:
+        selected = select_scenarios(
+            manifest,
+            inputs["labels"],
+            inputs["injections"],
+            sampling_strategy=sampling_strategy,
+            stress_share=stress_share,
+            high_ev_safe_share=high_ev_safe_share,
+            ordinary_safe_share=ordinary_safe_share,
+            max_scenarios=selection_cap,
+        )
+    selected, selection_manifest = filter_scenarios_for_opf_eligibility(
+        selected,
+        skip_known_bad_areas=skip_known_bad_areas,
+        skip_area_ids=skip_area_ids,
+        only_area_ids=only_area_ids,
+    )
+    selected = _limit_selected(selected, max_scenarios)
+    selection_manifest.to_csv(output_root / "opf_ac_ev_selection_manifest.csv", index=False)
+    if scenario_id_filter:
+        assigned_present = set(selected["scenario_id"].astype(str)) if "scenario_id" in selected.columns else set()
+        missing_assigned = sorted(scenario_id_filter - assigned_present)
+        pd.DataFrame({"scenario_id": missing_assigned}).to_csv(
+            output_root / "opf_ac_ev_assigned_scenarios_missing_from_root.csv",
+            index=False,
+        )
+    completed = _load_completed(completed_path) if resume_if_output_exists else set()
+    selected_scenario_ids = selected["scenario_id"].astype(str) if "scenario_id" in selected.columns else pd.Series(dtype=str)
+    total_to_process = int((~selected_scenario_ids.isin(completed)).sum())
+    progress_start = time.perf_counter()
+    eta_progress_path = output_root / "opf_ac_ev_progress_eta.jsonl"
+    eta_tracker = _LoopEtaTracker(
+        total=total_to_process,
+        historical_seconds=_load_solver_eta_seed(output_root, engine),
+    )
+    _append_jsonl(
+        eta_progress_path,
+        {
+            "event": "run_start",
+            "engine": engine,
+            "requested_scenario_count": int(len(selected)),
+            "total_to_process": int(total_to_process),
+            "resume_if_output_exists": bool(resume_if_output_exists),
+            "historical_seconds_per_scenario": eta_tracker.historical_seconds,
+            "initial_eta_seconds": eta_tracker.eta_seconds(),
+        },
+    )
+    nodes_by_area = {str(area_id): group.copy() for area_id, group in inputs["nodes"].groupby("secondary_area_id", sort=False)}
+    edges_by_area = {str(area_id): group.copy() for area_id, group in inputs["edges"].groupby("secondary_area_id", sort=False)}
+    injections_by_scenario = {
+        str(scenario_id): group.copy()
+        for scenario_id, group in inputs["injections"].groupby("scenario_id", sort=False)
+    }
+    candidates_by_area = inputs["candidates"].set_index("secondary_area_id").to_dict("index")
+    failure_count = 0
+    processed = 0
+    for row_idx, scenario in selected.iterrows():
+        scenario_id = str(scenario["scenario_id"])
+        area_id = str(scenario["secondary_area_id"])
+        if scenario_id in completed:
+            continue
+        scenario_start = time.perf_counter()
+        try:
+            area_nodes = nodes_by_area.get(area_id, pd.DataFrame())
+            area_edges = edges_by_area.get(area_id, pd.DataFrame())
+            scenario_injections = injections_by_scenario.get(scenario_id, pd.DataFrame())
+            transformer_kva = _safe_float(candidates_by_area.get(area_id, {}).get("onan_kva_total"), 630.0)
+            if engine == "single_step_ac_opf":
+                frames = solve_single_step_ac_opf(
+                    scenario=scenario,
+                    area_nodes=area_nodes,
+                    area_edges=area_edges,
+                    scenario_injections=scenario_injections,
+                    transformer_kva=transformer_kva,
+                    source_vm_pu=source_vm_pu,
+                    expected_steps=expected_steps,
+                    time_step_hours=time_step_hours,
+                    policy=policy,
+                    availability_mode=availability_mode,
+                    write_post_pf_details=write_post_pf_details,
+                )
+            else:
+                frames = solve_all48_radial_branch_flow_socp(
+                    scenario=scenario,
+                    area_nodes=area_nodes,
+                    area_edges=area_edges,
+                    scenario_injections=scenario_injections,
+                    transformer_kva=transformer_kva,
+                    source_vm_pu=source_vm_pu,
+                    expected_steps=expected_steps,
+                    time_step_hours=time_step_hours,
+                    policy=policy,
+                    availability_mode=availability_mode,
+                    solver_timeout_seconds=solver_timeout_seconds,
+                    write_post_pf_details=write_post_pf_details,
+                    radialization_mode=radialization_mode,
+                )
+            elapsed = time.perf_counter() - scenario_start
+            if elapsed > float(max_runtime_per_scenario):
+                failure_count += 1
+                _append_failure(
+                    failed_path,
+                    {
+                        "scenario_id": scenario_id,
+                        "secondary_area_id": area_id,
+                        "scenario_family": _scenario_family(scenario),
+                        "solver_status_detail": "solver_timeout",
+                        "invalid_reason": f"scenario_runtime_seconds={elapsed:.3f}",
+                        "failed_at_utc": now_utc(),
+                        "attempted_engine": engine,
+                    },
+                )
+            _write_scenario_partials(output_root, scenario_id, frames)
+            completed.add(scenario_id)
+            _write_completed(completed_path, completed)
+            processed += 1
+            if processed % max(int(batch_size_scenarios), 1) == 0:
+                _merge_partials(output_root)
+                validate_opf_ac_ev_contract(output_root, write_report_files=True)
+            progress_elapsed = time.perf_counter() - progress_start
+            eta_snapshot = eta_tracker.update(elapsed)
+            avg_seconds = eta_snapshot["avg_seconds"]
+            weighted_seconds = eta_snapshot["weighted_avg_seconds"]
+            eta_seconds = eta_snapshot["eta_seconds"]
+            total_estimate = eta_snapshot["estimated_total_seconds"]
+            overall_completed = len(completed)
+            _append_jsonl(
+                eta_progress_path,
+                {
+                    "event": "scenario_complete",
+                    "engine": engine,
+                    "scenario_id": scenario_id,
+                    "secondary_area_id": area_id,
+                    "processed": int(processed),
+                    "total_to_process": int(total_to_process),
+                    "overall_completed": int(overall_completed),
+                    "selected_count": int(len(selected)),
+                    **eta_snapshot,
+                },
+            )
+            print(
+                "OPF AC EV "
+                f"{engine}: run {processed}/{total_to_process} complete "
+                f"(overall {overall_completed}/{len(selected)}), "
+                f"last={_format_duration(elapsed)}, "
+                f"avg={avg_seconds:.1f}s/scenario, "
+                f"weighted={weighted_seconds:.1f}s/scenario, "
+                f"elapsed={_format_duration(progress_elapsed)}, "
+                f"eta={_format_duration(eta_seconds)}, "
+                f"est_total={_format_duration(total_estimate)}",
+                flush=True,
+            )
+        except Exception as exc:
+            failure_count += 1
+            _append_failure(
+                failed_path,
+                {
+                    "scenario_id": scenario_id,
+                    "secondary_area_id": area_id,
+                    "scenario_family": _scenario_family(scenario),
+                    "solver_status_detail": "solver_exception",
+                    "invalid_reason": f"{type(exc).__name__}: {str(exc)[:300]}",
+                    "failed_at_utc": now_utc(),
+                    "attempted_engine": engine,
+                },
+            )
+            if failure_count >= int(max_failures_before_abort):
+                break
+    _merge_partials(output_root)
+    validation = validate_opf_ac_ev_contract(output_root, write_report_files=True)
+    summary = summarize_contract(output_root)
+    eta_summary = {
+        "generated_at_utc": now_utc(),
+        "engine": engine,
+        "processed_this_run": int(processed),
+        "total_to_process": int(total_to_process),
+        "elapsed_seconds": float(time.perf_counter() - progress_start),
+        "avg_seconds_per_scenario": float(np.mean(eta_tracker.durations)) if eta_tracker.durations else None,
+        "weighted_avg_seconds_per_scenario": eta_tracker.weighted_avg_seconds(),
+        "progress_path": str(eta_progress_path),
+    }
+    write_json(output_root / "opf_ac_ev_progress_eta_summary.json", eta_summary)
+    summary.update(
+        {
+            "artifact": "pylovo_backbone_uprn_simbench_opf_ac_ev_labels",
+            "engine": engine,
+            "requested_scenario_count": int(len(selected)),
+            "processed_this_run": int(processed),
+            "completed_scenario_count": int(len(_load_completed(completed_path))),
+            "failure_count_this_run": int(failure_count),
+            "runtime_seconds": float(time.perf_counter() - start),
+            "eta_summary": eta_summary,
+            "validation_pass": bool(validation.get("pass")),
+            "claim_language": (
+                "The project uses pandapower AC OPF for single-step AC optimization evidence and a radial "
+                "branch-flow SOCP relaxation for scalable all48 EV scheduling, with all accepted labels "
+                "validated by nonlinear AC PF."
+            ),
+        }
+    )
+    write_report(output_root, summary, validation_report=validation)
+    return summary
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--topology-root", type=Path)
+    parser.add_argument("--scenario-root", type=Path)
+    parser.add_argument("--pf-label-root", type=Path)
+    parser.add_argument("--output-root", type=Path, default=None)
+    parser.add_argument("--implementation-root", type=Path, default=None)
+    parser.add_argument("--snapshot-id", type=str, default=None)
+    parser.add_argument("--engine", choices=["single_step_ac_opf", "all48_radial_branch_flow_socp", "validate_only"], default="all48_radial_branch_flow_socp")
+    parser.add_argument("--sampling-strategy", default="mixed_opf_training")
+    parser.add_argument("--stress-share", type=float, default=0.70)
+    parser.add_argument("--high-ev-safe-share", type=float, default=0.20)
+    parser.add_argument("--ordinary-safe-share", type=float, default=0.10)
+    parser.add_argument("--source-vm-pu", type=float, default=1.02)
+    parser.add_argument("--expected-steps", type=int, default=48)
+    parser.add_argument("--time-step-hours", type=float, default=0.5)
+    parser.add_argument("--max-scenarios", type=int, default=None)
+    parser.add_argument("--solver-timeout-seconds", type=int, default=900)
+    parser.add_argument("--max-runtime-per-scenario", type=int, default=1200)
+    parser.add_argument("--max-failures-before-abort", type=int, default=20)
+    parser.add_argument("--resume-if-output-exists", type=_str_to_bool, default=True)
+    parser.add_argument("--batch-size-scenarios", type=int, default=10)
+    parser.add_argument("--availability-mode", default="session_aware_then_terminal_aggregate")
+    parser.add_argument("--v-max-hard", type=float, default=1.05)
+    parser.add_argument("--write-post-pf-details", type=_str_to_bool, default=True)
+    parser.add_argument("--radialization-mode", choices=["strict", "auto_spanning_tree"], default="auto_spanning_tree")
+    parser.add_argument("--skip-known-bad-areas", type=_str_to_bool, default=False)
+    parser.add_argument("--skip-area-id", action="append", default=[])
+    parser.add_argument("--only-area-id", action="append", default=[])
+    parser.add_argument("--scenario-id", action="append", default=[])
+    parser.add_argument("--scenario-ids-file", type=Path, default=None)
+    return parser.parse_args(argv)
+
+
+def _resolve_roots(args: argparse.Namespace) -> tuple[Path, Path, Path]:
+    if args.topology_root and args.scenario_root and args.pf_label_root:
+        return Path(args.topology_root), Path(args.scenario_root), Path(args.pf_label_root)
+    if not args.implementation_root or not args.snapshot_id:
+        raise ValueError("Pass either all explicit roots or --implementation-root with --snapshot-id.")
+    implementation_root = Path(args.implementation_root)
+    snapshot = f"snapshot={args.snapshot_id}"
+    return (
+        implementation_root / "topology" / "phase3_9" / snapshot,
+        implementation_root / "scenario_factory" / snapshot,
+        implementation_root / "solver" / snapshot,
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    topology_root, scenario_root, pf_label_root = _resolve_roots(args)
+    scenario_ids = list(args.scenario_id or [])
+    if args.scenario_ids_file:
+        frame = pd.read_csv(args.scenario_ids_file)
+        if "scenario_id" not in frame.columns:
+            raise ValueError(f"scenario ids file must contain scenario_id column: {args.scenario_ids_file}")
+        scenario_ids.extend(frame["scenario_id"].dropna().astype(str).tolist())
+    result = run_opf_ac_ev_labels(
+        topology_root,
+        scenario_root,
+        pf_label_root,
+        args.output_root,
+        engine=args.engine,
+        sampling_strategy=args.sampling_strategy,
+        stress_share=args.stress_share,
+        high_ev_safe_share=args.high_ev_safe_share,
+        ordinary_safe_share=args.ordinary_safe_share,
+        source_vm_pu=args.source_vm_pu,
+        expected_steps=args.expected_steps,
+        time_step_hours=args.time_step_hours,
+        max_scenarios=args.max_scenarios,
+        solver_timeout_seconds=args.solver_timeout_seconds,
+        max_runtime_per_scenario=args.max_runtime_per_scenario,
+        max_failures_before_abort=args.max_failures_before_abort,
+        resume_if_output_exists=args.resume_if_output_exists,
+        batch_size_scenarios=args.batch_size_scenarios,
+        availability_mode=args.availability_mode,
+        v_max_hard=args.v_max_hard,
+        write_post_pf_details=args.write_post_pf_details,
+        radialization_mode=args.radialization_mode,
+        skip_known_bad_areas=args.skip_known_bad_areas,
+        skip_area_ids=args.skip_area_id,
+        only_area_ids=args.only_area_id,
+        scenario_ids=scenario_ids,
+    )
+    print(json.dumps(result, indent=2, default=str))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
