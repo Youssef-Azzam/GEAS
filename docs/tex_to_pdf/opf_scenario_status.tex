@@ -1,0 +1,37 @@
+\begingroup
+\setlength{\tabcolsep}{2pt}
+\tiny
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.12\linewidth}>{\raggedright\arraybackslash}p{0.17\linewidth}>{\raggedright\arraybackslash}p{0.12\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.06\linewidth}>{\raggedright\arraybackslash}p{0.07\linewidth}>{\raggedright\arraybackslash}p{0.13\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}@{}}
+\caption{OPF AC-\allowbreak{}EV scenario-\allowbreak{}level solver status for filtered canary}\label{tab:opf_scenario_status}\\
+\toprule
+\textbf{Area} & \textbf{Scenario family} & \textbf{Status} & \textbf{Post class} & \textbf{Valid} & \textbf{Runtime} & \textbf{Termination} & \textbf{SOCP slack} & \textbf{Served kWh} & \textbf{Unserved kWh}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Area} & \textbf{Scenario family} & \textbf{Status} & \textbf{Post class} & \textbf{Valid} & \textbf{Runtime} & \textbf{Termination} & \textbf{SOCP slack} & \textbf{Served kWh} & \textbf{Unserved kWh}\\
+\midrule
+\endhead
+LPN-\allowbreak{}S000000040001 & active\_\allowbreak{}learning\_\allowbreak{}boundary\_\allowbreak{}uncerta & solved & NEAR & True & 62.2 & optimal\_\allowbreak{}inaccurate & 0.000058 & 758.61 & 0.0001\\
+LPN-\allowbreak{}S000000040001 & boundary\_\allowbreak{}near\_\allowbreak{}fleet\_\allowbreak{}mix & solved & NEAR & True & 66.8 & optimal\_\allowbreak{}inaccurate & 0.000045 & 889.26 & 0.0001\\
+LPN-\allowbreak{}S000000040001 & boundary\_\allowbreak{}near\_\allowbreak{}thermal\_\allowbreak{}2 & solved & NEAR & True & 64.1 & optimal\_\allowbreak{}inaccurate & 0.000074 & 730.39 & 0.0001\\
+LPN-\allowbreak{}S000000040001 & boundary\_\allowbreak{}near\_\allowbreak{}voltage\_\allowbreak{}evening & solved & NEAR & True & 61.6 & optimal\_\allowbreak{}inaccurate & 0.000017 & 796.64 & 0.0001\\
+LPN-\allowbreak{}S000000040001 & boundary\_\allowbreak{}violation\_\allowbreak{}thermal\_\allowbreak{}2 & relaxation\_\allowbreak{}failed\_\allowbreak{}validation & VIOLATION & False & 70.8 & optimal\_\allowbreak{}inaccurate & 0.000104 & 1,624.3 & 0.0001\\
+LPN-\allowbreak{}S000000040001 & boundary\_\allowbreak{}violation\_\allowbreak{}voltage\_\allowbreak{}eveni & relaxation\_\allowbreak{}failed\_\allowbreak{}validation & NEAR & False & 113.9 & optimal\_\allowbreak{}inaccurate & 0.000130 & 1,707.7 & 0.0002\\
+LPN-\allowbreak{}S000000040001 & rare\_\allowbreak{}infeasible\_\allowbreak{}probe & solved & NEAR & True & 67.5 & optimal\_\allowbreak{}inaccurate & 0.000060 & 702.07 & 0.0001\\
+LPN-\allowbreak{}S000000040002 & active\_\allowbreak{}learning\_\allowbreak{}boundary\_\allowbreak{}uncerta & post\_\allowbreak{}pf\_\allowbreak{}infeasible & VIOLATION & False & 2.4 & optimal & 0.000000 & 2,257.5 & 0.0000\\
+LPN-\allowbreak{}S000000040002 & boundary\_\allowbreak{}near\_\allowbreak{}thermal\_\allowbreak{}1 & solved & NEAR & True & 2.3 & optimal & 0.000001 & 1,365.5 & 0.0000\\
+LPN-\allowbreak{}S000000040002 & boundary\_\allowbreak{}violation\_\allowbreak{}fleet\_\allowbreak{}depot & solved & NEAR & True & 2.2 & optimal & 0.000000 & 2,228.6 & 0.0000\\
+LPN-\allowbreak{}S000000040002 & boundary\_\allowbreak{}violation\_\allowbreak{}thermal\_\allowbreak{}1 & solved & NEAR & True & 2.2 & optimal & 0.000000 & 1,731.5 & 0.0000\\
+LPN-\allowbreak{}S000000040003 & active\_\allowbreak{}learning\_\allowbreak{}boundary\_\allowbreak{}uncerta & relaxation\_\allowbreak{}failed\_\allowbreak{}validation & NEAR & False & 13.8 & optimal\_\allowbreak{}inaccurate & 0.000165 & 3,420.8 & 0.0000\\
+LPN-\allowbreak{}S000000040003 & boundary\_\allowbreak{}near\_\allowbreak{}thermal\_\allowbreak{}1 & solved & NEAR & True & 14.1 & optimal\_\allowbreak{}inaccurate & 0.000045 & 2,304.3 & 0.0000\\
+LPN-\allowbreak{}S000000040003 & boundary\_\allowbreak{}near\_\allowbreak{}thermal\_\allowbreak{}2 & solved & NEAR & True & 13.6 & optimal\_\allowbreak{}inaccurate & 0.000052 & 2,468.1 & 0.0000\\
+LPN-\allowbreak{}S000000040003 & boundary\_\allowbreak{}near\_\allowbreak{}voltage\_\allowbreak{}evening & solved & NEAR & True & 13.7 & optimal\_\allowbreak{}inaccurate & 0.000018 & 2,742.8 & 0.0000\\
+LPN-\allowbreak{}S000000040003 & boundary\_\allowbreak{}violation\_\allowbreak{}voltage\_\allowbreak{}eveni & solved & NEAR & True & 13.3 & optimal\_\allowbreak{}inaccurate & 0.000042 & 1,849.6 & 0.0000\\
+LPN-\allowbreak{}S000000040006 & active\_\allowbreak{}learning\_\allowbreak{}boundary\_\allowbreak{}uncerta & solved & NEAR & True & 0.8 & optimal & 0.000006 & 3,578.4 & 0.0000\\
+LPN-\allowbreak{}S000000040006 & boundary\_\allowbreak{}violation\_\allowbreak{}thermal\_\allowbreak{}2 & solved & NEAR & True & 0.8 & optimal & 0.000006 & 4,513.4 & 0.0000\\
+LPN-\allowbreak{}S000000040010 & boundary\_\allowbreak{}near\_\allowbreak{}thermal\_\allowbreak{}2 & solved & NEAR & True & 1.3 & optimal & 0.000001 & 2,725.6 & 0.0000\\
+LPN-\allowbreak{}S000000040010 & boundary\_\allowbreak{}violation\_\allowbreak{}thermal\_\allowbreak{}2 & solved & NEAR & True & 1.2 & optimal & 0.000001 & 2,671.0 & 0.0000\\
+\bottomrule
+\end{longtable}
+\normalsize
+\endgroup

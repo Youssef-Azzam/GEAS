@@ -1,0 +1,73 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.78in]{geometry}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{xparse}
+\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single}
+\setlist{itemsep=2pt,topsep=2pt}
+\emergencystretch=2em
+\sloppy
+\titleformat{\section}{\Large\bfseries}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.6em}{}
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{Grid EV Advisory Digital Twin}
+\rhead{Final Technical Report}
+\cfoot{\thepage}
+\let\Originalincludegraphics\includegraphics
+\RenewDocumentCommand{\includegraphics}{O{}m}{%
+	\IfFileExists{#2}{%
+		\Originalincludegraphics[#1]{#2}%
+	}{%
+		\fbox{\parbox[c][4cm][c]{\linewidth}{Missing figure: \texttt{\detokenize{#2}}}}%
+	}%
+}
+\title{Grid EV Advisory Digital Twin:\\A Physics-Labeled Spatio-Temporal Surrogate and AC-OPF-Aware Runtime System}
+\author{Smart Grid EV Load Integration Research Implementation}
+\date{Generated 2026-06-13 22:19 UTC}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+\input{01_abstract.tex}
+\input{02_executive_summary.tex}
+\input{03_research_problem.tex}
+\input{04_architecture.tex}
+\input{05_data_lake.tex}
+\input{06_physical_labeling.tex}
+\input{07_class_policy.tex}
+\input{08_static_training.tex}
+\input{09_temporal_training.tex}
+\input{10_balancing_sequences.tex}
+\input{11_model_architecture.tex}
+\input{12_uq_ood.tex}
+\input{13_runtime_api.tex}
+\input{14_counter_offer.tex}
+\input{15_dashboard.tex}
+\input{16_ev_side.tex}
+\input{17_deployment.tex}
+\input{18_final_evaluation.tex}
+\input{19_request_response.tex}
+\input{20_decision_register.tex}
+\input{21_limitations.tex}
+\input{22_appendix.tex}
+\input{23_processed_evidence_appendix.tex}
+\newpage
+\nocite{*}
+\bibliographystyle{plain}
+\bibliography{references}
+\end{document}

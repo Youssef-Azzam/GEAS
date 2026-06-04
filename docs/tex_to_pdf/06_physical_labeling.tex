@@ -1,0 +1,10 @@
+\section{Physical Labeling: AC-\allowbreak{}PF, OPF Proxy, and Final OPF}
+The physical labeling layer has three roles. AC-PF labels provide the main voltage/loading supervision for PF surrogate training. The older OPF proxy and heuristic shift labels remain useful as baselines and contract prototypes. The final OPF pathway is the OPF AC-EV workflow: pandapower AC OPF for single-step evidence and a radial branch-flow SOCP relaxation for all48 EV schedule repair labels, accepted only after nonlinear AC-PF validation.
+
+The report uses precise claim language. The project does not claim that every all48 schedule is solved by global nonlinear AC OPF. It claims a solver-backed, defensible relaxation workflow with exactness/tightness diagnostics and post-control AC-PF validation. Rows that fail topology, relaxation, post-PF feasibility, or controllability checks remain auditable status labels but are not regression-training labels.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/opf_repair_loop.pdf}
+\caption{OPF repair loop with formulation eligibility, radial SOCP relaxation, tightness checks, and nonlinear AC-PF validation.}
+\end{figure}

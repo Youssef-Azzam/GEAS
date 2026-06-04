@@ -1,0 +1,4 @@
+\section{Counter-\allowbreak{}Offer and OPF Repair Workflow}
+Counter-offers are advisory envelopes, not direct dispatch commands. They tell the EV-side optimizer which grid constraints are binding and what schedule envelope may be acceptable after reevaluation. The deterministic counter-offer MVP is useful for API and dashboard development. The final OPF AC-EV label workflow provides the solver-backed target for future learned repair models.
+
+OPF repair labels include pre/post class, served energy, unserved or deferred energy, SOCP slack, post-PF validation gap, and validity flags for regression, status classification, and policy training. This keeps the training contract honest: successful repairs and scientifically meaningful failures are both preserved, but only validated rows are regression labels.

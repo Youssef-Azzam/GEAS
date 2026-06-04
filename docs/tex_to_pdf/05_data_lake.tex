@@ -1,0 +1,13 @@
+\section{Data Lake and Scenario Factory}
+The data lake is organized around V3 all48 scenario roots. A root is eligible only if it contains the required scenario manifest, injection timeseries, PF node labels, PF edge labels, electrical node table, and electrical edge table. A temporal sequence is one complete 48-step schedule and response for a root, secondary area, and scenario identity. Raw row counts can be much larger than sequence counts because node-level, edge-level, and timestep-level rows are grouped into one trainable temporal object.
+
+The scenario factory exists because realistic random sampling alone produced too many safe cases. The balanced V3 empirical campaign intentionally targeted near-boundary, violation, fleet, public-EV, and diagnostic cases. Older V3 roots were used only as balancing add-ons where they improved the strict primary-class target. V2 is historical context and is not a required local source for the current final training workflow.
+
+\input{tables/data_lake_quality.tex}
+\input{tables/dataset_summary.tex}
+\input{tables/class_balance_processed.tex}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/scenario_contract_flow.pdf}
+\caption{Scenario factory to PF/OPF label contract.}
+\end{figure}
