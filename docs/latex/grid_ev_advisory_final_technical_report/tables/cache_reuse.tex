@@ -1,0 +1,24 @@
+\begingroup
+\setlength{\tabcolsep}{2pt}
+\scriptsize
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.24\linewidth}>{\raggedright\arraybackslash}p{0.16\linewidth}>{\raggedright\arraybackslash}p{0.54\linewidth}@{}}
+\caption{Temporal cache reuse and recovery pre-\allowbreak{}cache summary}\label{tab:cache_reuse}\\
+\toprule
+\textbf{Metric} & \textbf{Value} & \textbf{Interpretation}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Metric} & \textbf{Value} & \textbf{Interpretation}\\
+\midrule
+\endhead
+Selected temporal sequences & 62826 & Total 48-\allowbreak{}step examples selected for Notebook 36.\\
+Cache hits & 62826 & Sequences already present in the reusable temporal cache.\\
+Missing cache sequences & 0 & Zero means Notebook 36 should reuse cache rather than rebuild the full lake.\\
+Expected timesteps per sequence & 48 & The all48 contract requires time\_\allowbreak{}index 0..47 for every temporal sequence.\\
+Recovery NEAR requested & 2357 & Additional NEAR examples added to make primary balance exact.\\
+Recovery workers processed & 73 & Distributed recovery precache breadth.\\
+Recovery sequences cached & 2357 & All requested recovery NEAR sequences were cached.\\
+\bottomrule
+\end{longtable}
+\normalsize
+\endgroup

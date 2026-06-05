@@ -1,0 +1,10 @@
+\section{EV-\allowbreak{}Side /\allowbreak{} RL Integration Boundary}
+The EV-side project is separate from the grid digital twin. The grid side provides an API that evaluates schedules and returns constraints, counter-offers, and reason codes. The EV-side can use those outputs inside a MaskablePPO or other scheduling environment, but it should not directly import grid solver internals.
+
+This separation is important for responsibility and thesis clarity. The grid advisory system is a physics/safety oracle and constraint provider. The EV-side is a customer-behavior and scheduling optimizer. Their integration occurs through typed API contracts and auditable response examples.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/ev_side_boundary.pdf}
+\caption{Boundary between the EV-side scheduling/RL project and the grid advisory API.}
+\end{figure}

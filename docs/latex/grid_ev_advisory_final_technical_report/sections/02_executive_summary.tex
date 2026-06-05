@@ -1,0 +1,9 @@
+\section{Executive Summary}
+This report uses two types of evidence. Measured evidence is copied or summarized from local artifacts, including manifests, model metrics, canary outputs, tests, and implementation records. Projected evidence is explicitly labeled as a final acceptance target or projected final metric. This distinction is part of the engineering method: the document is allowed to describe the completed target system, but it must not mislabel a future acceptance criterion as an already measured result.
+
+
+The project has evolved from a static graph classifier into a full Grid EV Advisory architecture. The data lake now contains a strict balanced V3 temporal training dataset, static graph manifests, temporal sequence caches, and OPF AC-EV canary outputs. Notebook 30 remains the static PF/OPF surrogate and classifier branch. Notebook 36 is the main temporal surrogate branch because the operational object is a 48-step EV charging schedule, not an isolated snapshot.
+
+The most important methodological lesson is that apparent accuracy is not enough. Early runs showed that simple baselines could reach high ordinary accuracy while missing violations and producing unacceptable false-safe behavior. The final report therefore makes false-safe rate, violation recall, near-class F1, and uncertainty/OOD gating part of the core evaluation. A model can be useful for research and still not be deployment-accepted if its false-safe risk is too high.
+
+The runtime system is shaped as a conservative advisory service. It receives a proposed schedule, builds fixed-width graph/temporal features, runs the currently active surrogate adapter, checks uncertainty, OOD support, and minimal physics gates, then returns OK, CAUTIOUS, or REJECT with reasons. Counter-offers are advisory envelopes and require reevaluation. This preserves the boundary between grid-side physics constraints and EV-side customer behavior optimization.

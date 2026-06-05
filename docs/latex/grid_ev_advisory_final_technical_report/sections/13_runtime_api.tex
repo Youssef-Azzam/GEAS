@@ -1,0 +1,4 @@
+\section{Runtime Grid EV Advisory API}
+The runtime API is implemented with FastAPI and Pydantic schemas. It exposes health, active model manifest, synchronous and asynchronous proposal evaluation, counter-offer, snapshot, audit, and monitoring endpoints. The schema validates 48-step schedules and returns typed verdicts, reason codes, model metadata, UQ/OOD details, and audit identifiers.
+
+The runtime is conservative by design. Mock or unaccepted checkpoints cannot produce confident OK. Missing or hash-mismatched accepted artifacts are treated as checkpoint failures. This means the service can be integrated and demonstrated before final model promotion without overclaiming operational readiness.

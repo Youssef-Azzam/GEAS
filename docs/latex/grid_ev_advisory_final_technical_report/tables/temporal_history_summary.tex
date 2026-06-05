@@ -1,0 +1,23 @@
+\begingroup
+\setlength{\tabcolsep}{2pt}
+\tiny
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.12\linewidth}>{\raggedright\arraybackslash}p{0.12\linewidth}>{\raggedright\arraybackslash}p{0.06\linewidth}>{\raggedright\arraybackslash}p{0.06\linewidth}>{\raggedright\arraybackslash}p{0.07\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.07\linewidth}>{\raggedright\arraybackslash}p{0.07\linewidth}>{\raggedright\arraybackslash}p{0.07\linewidth}>{\raggedright\arraybackslash}p{0.20\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}@{}}
+\caption{Temporal training history summary by run and model}\label{tab:temporal_history_summary}\\
+\toprule
+\textbf{Run} & \textbf{Model} & \textbf{Epochs} & \textbf{Best epoch} & \textbf{Best false-\allowbreak{}safe} & \textbf{Best violation recall} & \textbf{Best macro F1} & \textbf{Final V MAE} & \textbf{Final line MAE} & \textbf{Interpretation} & \textbf{Status}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Run} & \textbf{Model} & \textbf{Epochs} & \textbf{Best epoch} & \textbf{Best false-\allowbreak{}safe} & \textbf{Best violation recall} & \textbf{Best macro F1} & \textbf{Final V MAE} & \textbf{Final line MAE} & \textbf{Interpretation} & \textbf{Status}\\
+\midrule
+\endhead
+20260603T025502Z & gconv\_\allowbreak{}gru\_\allowbreak{}tgcn & 30 & 12 & 0.0399 & 0.8360 & 0.1963 & 0.0108 & 5.1071 & Complete 30-\allowbreak{}epoch run; useful for comparative ranking but still gated by false-\allowbreak{}safe risk. & measured\\
+20260603T025502Z & gru\_\allowbreak{}seq2seq & 30 & 4 & 0.0945 & 0.6717 & 0.1085 & 0.0097 & 13.3617 & Complete 30-\allowbreak{}epoch run; useful for comparative ranking but still gated by false-\allowbreak{}safe risk. & measured\\
+20260603T025502Z & temporal\_\allowbreak{}cnn\_\allowbreak{}tcn & 30 & 14 & 0.0355 & 0.8819 & 0.2171 & 0.0223 & 11.0994 & Complete 30-\allowbreak{}epoch run; useful for comparative ranking but still gated by false-\allowbreak{}safe risk. & measured\\
+20260603T181521Z & gru\_\allowbreak{}seq2seq & 1 & 1 & 1.0000 & 0.0000 & 0.2350 & 0.0217 & 15.5933 & Interrupted/\allowbreak{}partial run; useful only as diagnostic evidence. & interrupted\_\allowbreak{}partial\\
+20260603T185806Z & gru\_\allowbreak{}seq2seq & 4 & 1 & 0.9920 & 0.0000 & 0.2263 & 0.0112 & 15.3025 & Interrupted/\allowbreak{}partial run; useful only as diagnostic evidence. & interrupted\_\allowbreak{}partial\\
+20260604T030957Z & edge\_\allowbreak{}temporal\_\allowbreak{}pfnet & 30 & 8 & 0.1256 & 0.7634 & 0.3922 & 0.0184 & 6.3705 & Complete 30-\allowbreak{}epoch run; useful for comparative ranking but still gated by false-\allowbreak{}safe risk. & measured\\
+\bottomrule
+\end{longtable}
+\normalsize
+\endgroup

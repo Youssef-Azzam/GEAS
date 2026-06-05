@@ -1,0 +1,21 @@
+\begingroup
+\setlength{\tabcolsep}{2pt}
+\tiny
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.09\linewidth}>{\raggedright\arraybackslash}p{0.07\linewidth}>{\raggedright\arraybackslash}p{0.07\linewidth}>{\raggedright\arraybackslash}p{0.07\linewidth}>{\raggedright\arraybackslash}p{0.07\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.31\linewidth}@{}}
+\caption{Primary-\allowbreak{}class distribution before and after balancing}\label{tab:class_balance_processed}\\
+\toprule
+\textbf{Class} & \textbf{Raw} & \textbf{Raw \%} & \textbf{Clean} & \textbf{Clean \%} & \textbf{Static} & \textbf{Temporal} & \textbf{Temporal \%} & \textbf{Interpretation}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Class} & \textbf{Raw} & \textbf{Raw \%} & \textbf{Clean} & \textbf{Clean \%} & \textbf{Static} & \textbf{Temporal} & \textbf{Temporal \%} & \textbf{Interpretation}\\
+\midrule
+\endhead
+SAFE & 9314 & 17.4\% & 9314 & 18.8\% & 18585 & 20942 & 33.3\% & Balanced target class for static/\allowbreak{}temporal training\\
+NEAR & 13134 & 24.6\% & 13134 & 26.5\% & 18585 & 20942 & 33.3\% & Balanced target class for static/\allowbreak{}temporal training\\
+VIOLATION & 27277 & 51.1\% & 27172 & 54.8\% & 18585 & 20942 & 33.3\% & Balanced target class for static/\allowbreak{}temporal training\\
+INFEASIBLE & 3685 & 6.9\% & 0 & 0.0\% & 0 & 0 & 0.0\% & Excluded from regression but retained as status evidence\\
+\bottomrule
+\end{longtable}
+\normalsize
+\endgroup

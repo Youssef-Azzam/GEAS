@@ -1,0 +1,28 @@
+\begingroup
+\setlength{\tabcolsep}{2pt}
+\tiny
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.06\linewidth}>{\raggedright\arraybackslash}p{0.17\linewidth}>{\raggedright\arraybackslash}p{0.13\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.09\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.23\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}@{}}
+\caption{Processed temporal model safety ranking}\label{tab:model_safety_ranking}\\
+\toprule
+\textbf{Rank} & \textbf{Model} & \textbf{Run} & \textbf{False-\allowbreak{}safe} & \textbf{Violation recall} & \textbf{Macro F1} & \textbf{Line MAE} & \textbf{Interpretation} & \textbf{Status}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Rank} & \textbf{Model} & \textbf{Run} & \textbf{False-\allowbreak{}safe} & \textbf{Violation recall} & \textbf{Macro F1} & \textbf{Line MAE} & \textbf{Interpretation} & \textbf{Status}\\
+\midrule
+\endhead
+1 & Notebook30 static GraphMLPBaseline & v3\_\allowbreak{}empirical\_\allowbreak{}balanced\_\allowbreak{}smoke\_\allowbreak{}20260531T170933Z & 0.1429 & 0.0000 & 0.1818 & 39.2252 & Best measured safety trade-\allowbreak{}off in current artifacts & measured\_\allowbreak{}smoke\\
+2 & edge\_\allowbreak{}temporal\_\allowbreak{}pfnet & 20260604T030957Z & 0.3012 & 0.6981 & 0.4979 & 6.2354 & Research-\allowbreak{}useful but still below final deployment target & measured\\
+3 & gconv\_\allowbreak{}gru\_\allowbreak{}tgcn & 20260603T025502Z & 0.3206 & 0.6598 & 0.4917 & 5.2507 & Research-\allowbreak{}useful but still below final deployment target & measured\\
+4 & ridge\_\allowbreak{}sequence & 20260603T025502Z & 0.6975 & 0.2622 & 0.3506 & 13.3232 & Research-\allowbreak{}useful but still below final deployment target & measured\\
+5 & ridge\_\allowbreak{}sequence & 20260604T030957Z & 0.6975 & 0.2622 & 0.3506 & 13.3232 & Research-\allowbreak{}useful but still below final deployment target & measured\\
+6 & hist\_\allowbreak{}gradient\_\allowbreak{}boosting\_\allowbreak{}sequence & 20260603T025502Z & 0.7503 & 0.1255 & 0.3222 & 13.2150 & Research-\allowbreak{}useful but still below final deployment target & measured\\
+7 & hist\_\allowbreak{}gradient\_\allowbreak{}boosting\_\allowbreak{}sequence & 20260604T030957Z & 0.7503 & 0.1255 & 0.3222 & 13.2150 & Research-\allowbreak{}useful but still below final deployment target & measured\\
+8 & time\_\allowbreak{}index\_\allowbreak{}mean & 20260603T025502Z & 1.0000 & 0.0000 & 0.2359 & 16.4686 & Unsafe approval baseline due false-\allowbreak{}safe risk & measured\\
+9 & time\_\allowbreak{}index\_\allowbreak{}mean & 20260604T030957Z & 1.0000 & 0.0000 & 0.2359 & 16.4686 & Unsafe approval baseline due false-\allowbreak{}safe risk & measured\\
+10 & persistence\_\allowbreak{}last\_\allowbreak{}value & 20260603T025502Z & 1.0000 & 0.0000 & 0.2359 & 17.7488 & Unsafe approval baseline due false-\allowbreak{}safe risk & measured\\
+11 & persistence\_\allowbreak{}last\_\allowbreak{}value & 20260604T030957Z & 1.0000 & 0.0000 & 0.2359 & 17.7488 & Unsafe approval baseline due false-\allowbreak{}safe risk & measured\\
+\bottomrule
+\end{longtable}
+\normalsize
+\endgroup

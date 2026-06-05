@@ -1,0 +1,26 @@
+\begingroup
+\setlength{\tabcolsep}{2pt}
+\tiny
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.15\linewidth}>{\raggedright\arraybackslash}p{0.06\linewidth}>{\raggedright\arraybackslash}p{0.06\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.20\linewidth}>{\raggedright\arraybackslash}p{0.14\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.15\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}@{}}
+\caption{OPF AC-\allowbreak{}EV canary progression and valid-\allowbreak{}label rate}\label{tab:opf_canary_progression}\\
+\toprule
+\textbf{Run} & \textbf{Rows} & \textbf{Valid} & \textbf{Valid rate} & \textbf{Status distribution} & \textbf{Post classes} & \textbf{Runtime sec} & \textbf{Interpretation} & \textbf{Status}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Run} & \textbf{Rows} & \textbf{Valid} & \textbf{Valid rate} & \textbf{Status distribution} & \textbf{Post classes} & \textbf{Runtime sec} & \textbf{Interpretation} & \textbf{Status}\\
+\midrule
+\endhead
+opf\_\allowbreak{}ac\_\allowbreak{}ev\_\allowbreak{}socp\_\allowbreak{}5 & 70 & 0 & 0.0\textbackslash{}\allowbreak{}\% & formulation\_\allowbreak{}not\_\allowbreak{}applicable: 70 & None: 70 & 88.0 & Contract/\allowbreak{}failure-\allowbreak{}audit stage: no SOCP labels accepted yet. & measured\_\allowbreak{}canary\\
+opf\_\allowbreak{}ac\_\allowbreak{}ev\_\allowbreak{}socp\_\allowbreak{}fresh\_\allowbreak{}100 & 70 & 27 & 38.6\textbackslash{}\allowbreak{}\% & solved: 27; formulation\_\allowbreak{}not\_\allowbreak{}applicable: 23; post\_\allowbreak{}pf\_\allowbreak{}infeasible: 17; relaxation\_\allowbreak{}failed\_\allowbreak{}validation: 3 & NEAR: 24; None: 23; VIOLATION: 17; SAFE: 6 & 2,288.9 & Diagnostic stage; improved but not yet worker-\allowbreak{}ready. & measured\_\allowbreak{}canary\\
+opf\_\allowbreak{}ac\_\allowbreak{}ev\_\allowbreak{}socp\_\allowbreak{}fresh\_\allowbreak{}5 & 5 & 2 & 40.0\textbackslash{}\allowbreak{}\% & formulation\_\allowbreak{}not\_\allowbreak{}applicable: 3; solved: 2 & None: 3; NEAR: 2 & 31.4 & Diagnostic stage; improved but not yet worker-\allowbreak{}ready. & measured\_\allowbreak{}canary\\
+opf\_\allowbreak{}ac\_\allowbreak{}ev\_\allowbreak{}socp\_\allowbreak{}radialized\_\allowbreak{}1 & 1 & 1 & 100.0\textbackslash{}\allowbreak{}\% & solved: 1 & NEAR: 1 & 11.2 & Filtered Kaggle-\allowbreak{}readiness candidate; above 50\% valid labels. & measured\_\allowbreak{}canary\\
+opf\_\allowbreak{}ac\_\allowbreak{}ev\_\allowbreak{}socp\_\allowbreak{}radialized\_\allowbreak{}5 & 70 & 24 & 34.3\textbackslash{}\allowbreak{}\% & solved: 24; formulation\_\allowbreak{}not\_\allowbreak{}applicable: 23; no\_\allowbreak{}controllable\_\allowbreak{}ev: 18; relaxation\_\allowbreak{}failed\_\allowbreak{}validation: 3; +1 more & None: 41; NEAR: 23; SAFE: 4; VIOLATION: 2 & 1,765.6 & Diagnostic stage; improved but not yet worker-\allowbreak{}ready. & measured\_\allowbreak{}canary\\
+opf\_\allowbreak{}ac\_\allowbreak{}ev\_\allowbreak{}socp\_\allowbreak{}trafo\_\allowbreak{}guard\_\allowbreak{}5 & 5 & 2 & 40.0\textbackslash{}\allowbreak{}\% & formulation\_\allowbreak{}not\_\allowbreak{}applicable: 3; solved: 2 & None: 3; NEAR: 2 & 29.5 & Diagnostic stage; improved but not yet worker-\allowbreak{}ready. & measured\_\allowbreak{}canary\\
+opf\_\allowbreak{}ac\_\allowbreak{}ev\_\allowbreak{}socp\_\allowbreak{}trafo\_\allowbreak{}guard\_\allowbreak{}filtered\_\allowbreak{}100 & 20 & 16 & 80.0\textbackslash{}\allowbreak{}\% & solved: 16; relaxation\_\allowbreak{}failed\_\allowbreak{}validation: 3; post\_\allowbreak{}pf\_\allowbreak{}infeasible: 1 & NEAR: 18; VIOLATION: 2 &  & Filtered Kaggle-\allowbreak{}readiness candidate; above 50\% valid labels. & measured\_\allowbreak{}canary\\
+opf\_\allowbreak{}ac\_\allowbreak{}ev\_\allowbreak{}socp\_\allowbreak{}trafo\_\allowbreak{}guard\_\allowbreak{}filtered\_\allowbreak{}20 & 13 & 7 & 53.8\textbackslash{}\allowbreak{}\% & solved: 7; post\_\allowbreak{}pf\_\allowbreak{}infeasible: 5; relaxation\_\allowbreak{}failed\_\allowbreak{}validation: 1 & NEAR: 8; VIOLATION: 5 & 375.1 & Filtered Kaggle-\allowbreak{}readiness candidate; above 50\% valid labels. & measured\_\allowbreak{}canary\\
+opf\_\allowbreak{}ac\_\allowbreak{}ev\_\allowbreak{}socp\_\allowbreak{}trafo\_\allowbreak{}guard\_\allowbreak{}filtered\_\allowbreak{}20b & 20 & 16 & 80.0\textbackslash{}\allowbreak{}\% & solved: 16; relaxation\_\allowbreak{}failed\_\allowbreak{}validation: 3; post\_\allowbreak{}pf\_\allowbreak{}infeasible: 1 & NEAR: 18; VIOLATION: 2 & 1,006.5 & Filtered Kaggle-\allowbreak{}readiness candidate; above 50\% valid labels. & measured\_\allowbreak{}canary\\
+\bottomrule
+\end{longtable}
+\normalsize
+\endgroup

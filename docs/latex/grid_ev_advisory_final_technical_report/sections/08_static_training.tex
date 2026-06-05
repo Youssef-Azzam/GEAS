@@ -1,0 +1,6 @@
+\section{Static Surrogate Training: Notebook 30}
+Notebook 30 trains static graph and tabular baselines for PF/OPF screening. It is useful as a static graph-cache validator, a classifier baseline, and a backup screening experiment. It is not the final temporal advisory model because EV schedule evaluation is horizon-based. The major static fix was canonical one-hot schema handling: public-EV node and edge categories must be present as fixed columns even when a graph has no public EV asset.
+
+The static smoke result is included in the model comparison table as measured smoke evidence. Its role is not to claim final acceptance but to prove the pipeline can discover balanced roots, build a graph cache, train a small model, save a checkpoint, and emit safety metrics including false-safe rate.
+
+\input{tables/static_schema_distribution.tex}

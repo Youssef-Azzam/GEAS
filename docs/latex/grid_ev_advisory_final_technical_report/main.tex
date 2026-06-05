@@ -1,0 +1,65 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.78in]{geometry}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{float}
+\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single}
+\setlist{itemsep=2pt,topsep=2pt}
+\emergencystretch=2em
+\sloppy
+\titleformat{\section}{\Large\bfseries}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.6em}{}
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{Grid EV Advisory Digital Twin}
+\rhead{Final Technical Report}
+\cfoot{\thepage}
+\title{Grid EV Advisory Digital Twin:\\A Physics-Labeled Spatio-Temporal Surrogate and AC-OPF-Aware Runtime System}
+\author{Smart Grid EV Load Integration Research Implementation}
+\date{Generated 2026-06-24 04:53 UTC}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+\input{sections/01_abstract.tex}
+\input{sections/02_executive_summary.tex}
+\input{sections/03_research_problem.tex}
+\input{sections/04_architecture.tex}
+\input{sections/05_data_lake.tex}
+\input{sections/06_physical_labeling.tex}
+\input{sections/07_class_policy.tex}
+\input{sections/08_static_training.tex}
+\input{sections/09_temporal_training.tex}
+\input{sections/10_balancing_sequences.tex}
+\input{sections/11_model_architecture.tex}
+\input{sections/12_uq_ood.tex}
+\input{sections/13_runtime_api.tex}
+\input{sections/14_counter_offer.tex}
+\input{sections/15_dashboard.tex}
+\input{sections/16_ev_side.tex}
+\input{sections/17_deployment.tex}
+\input{sections/18_final_evaluation.tex}
+\input{sections/19_request_response.tex}
+\input{sections/20_decision_register.tex}
+\input{sections/21_limitations.tex}
+\input{sections/21z_june24_current_state.tex}
+\input{sections/22_appendix.tex}
+\input{sections/23_processed_evidence_appendix.tex}
+\newpage
+\nocite{*}
+\bibliographystyle{plain}
+\bibliography{references}
+\end{document}

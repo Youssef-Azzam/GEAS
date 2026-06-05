@@ -1,0 +1,25 @@
+\begingroup
+\setlength{\tabcolsep}{2pt}
+\scriptsize
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.24\linewidth}>{\raggedright\arraybackslash}p{0.18\linewidth}>{\raggedright\arraybackslash}p{0.44\linewidth}>{\raggedright\arraybackslash}p{0.10\linewidth}@{}}
+\caption{OPF AC-\allowbreak{}EV objective, tightness, and contract summary}\label{tab:opf_objective_summary}\\
+\toprule
+\textbf{Metric} & \textbf{Value} & \textbf{Interpretation} & \textbf{Status}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Metric} & \textbf{Value} & \textbf{Interpretation} & \textbf{Status}\\
+\midrule
+\endhead
+Scenario rows in filtered canary & 20 & Engineering batch after topology/\allowbreak{}controllability filtering. & measured\_\allowbreak{}canary\\
+Training-\allowbreak{}valid OPF rows & 16/\allowbreak{}20 (80.0\%) & Rows passing SOCP tightness, energy accounting, and post-\allowbreak{}AC-\allowbreak{}PF validation. & measured\_\allowbreak{}canary\\
+Median runtime per scenario & 13.4525 & Used to size CPU/\allowbreak{}Kaggle worker batches. & measured\_\allowbreak{}canary\\
+P95 runtime per scenario & 66.9975 & Worst-\allowbreak{}case scheduling budget for 12-\allowbreak{}hour worker sessions. & measured\_\allowbreak{}canary\\
+Max SOCP slack & 0.000165 & Tightness indicator for accepted radial branch-\allowbreak{}flow relaxation labels. & measured\_\allowbreak{}canary\\
+Max energy conservation error & 0.000163 & Must remain below the 1e-\allowbreak{}3 kWh acceptance tolerance. & measured\_\allowbreak{}canary\\
+Total terminal-\allowbreak{}time rows & 31854 & Terminal-\allowbreak{}level schedule labels produced by the all48 contract. & measured\_\allowbreak{}canary\\
+Total timestep constraint rows & 960 & Per-\allowbreak{}scenario, per-\allowbreak{}timestep post-\allowbreak{}control feasibility labels. & measured\_\allowbreak{}canary\\
+\bottomrule
+\end{longtable}
+\normalsize
+\endgroup
