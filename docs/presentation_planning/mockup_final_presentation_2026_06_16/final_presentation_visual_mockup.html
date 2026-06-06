@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Final Presentation Mockup</title>
+<style>
+:root {
+  --bg: #F8FAFC;
+  --surface: #FFFFFF;
+  --ink: #102033;
+  --muted: #64748B;
+  --cyan: #38BDF8;
+  --cyan-dark: #0E7490;
+  --green: #22C55E;
+  --yellow: #EAB308;
+  --red: #EF4444;
+  --grid: #CBD5E1;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: linear-gradient(180deg, #F8FAFC 0%, #EEF6F8 100%);
+  color: var(--ink);
+  font-family: Aptos, Calibri, Segoe UI, Arial, sans-serif;
+}
+.page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 36px 28px 64px;
+}
+.hero {
+  background: #FFFFFF;
+  border: 1px solid #D8E5EE;
+  border-radius: 18px;
+  padding: 34px;
+  box-shadow: 0 22px 80px rgba(15, 23, 42, 0.10);
+}
+.hero h1 {
+  margin: 0;
+  font-size: 42px;
+  letter-spacing: 0;
+}
+.hero p { color: var(--muted); font-size: 17px; line-height: 1.55; max-width: 920px; }
+.tokens {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 22px;
+}
+.token {
+  border-radius: 12px;
+  padding: 12px;
+  border: 1px solid #D8E5EE;
+  background: #F8FAFC;
+  font-size: 12px;
+  color: var(--muted);
+}
+.swatch {
+  width: 100%;
+  height: 26px;
+  border-radius: 9px;
+  margin-bottom: 8px;
+}
+.slide-card {
+  margin-top: 28px;
+  background: var(--surface);
+  border: 1px solid #D8E5EE;
+  border-radius: 18px;
+  padding: 26px;
+  box-shadow: 0 14px 55px rgba(15, 23, 42, 0.08);
+}
+.slide-kicker {
+  color: var(--cyan-dark);
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  font-weight: 800;
+  font-size: 12px;
+}
+.slide-card h2 {
+  margin: 8px 0 18px;
+  font-size: 30px;
+  letter-spacing: 0;
+}
+.slide-grid {
+  display: grid;
+  grid-template-columns: 0.98fr 1.02fr;
+  gap: 24px;
+  align-items: center;
+}
+ul {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.45;
+  font-size: 16px;
+}
+li { margin: 8px 0; }
+.slide-asset {
+  width: 100%;
+  border-radius: 14px;
+  border: 1px solid #D8E5EE;
+  background: #F8FAFC;
+}
+.visual-placeholder {
+  min-height: 230px;
+  border-radius: 14px;
+  border: 1px dashed #94A3B8;
+  background:
+    linear-gradient(135deg, rgba(56,189,248,.10), rgba(34,197,94,.10)),
+    #F8FAFC;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 26px;
+  font-size: 16px;
+}
+.visual-note {
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.rule {
+  height: 4px;
+  width: 120px;
+  background: linear-gradient(90deg, var(--cyan), var(--green), var(--yellow));
+  border-radius: 999px;
+  margin: 18px 0;
+}
+@media (max-width: 860px) {
+  .slide-grid { grid-template-columns: 1fr; }
+  .tokens { grid-template-columns: repeat(2, 1fr); }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <section class="hero">
+    <div class="slide-kicker">Presentation mockup package</div>
+    <h1>Smart Grid EV Advisory Digital Twin</h1>
+    <div class="rule"></div>
+    <p>This mockup defines the light dashboard-compatible style, exact slide content, generated visual assets, and layout intent for the final graduation presentation. It is designed to be converted into a PPTX using the department template while keeping the project's current terminology and final architecture.</p>
+    <div class="tokens">
+      <div class="token"><div class="swatch" style="background:#F8FAFC"></div>Background<br>#F8FAFC</div>
+      <div class="token"><div class="swatch" style="background:#102033"></div>Ink<br>#102033</div>
+      <div class="token"><div class="swatch" style="background:#38BDF8"></div>Grid cyan<br>#38BDF8</div>
+      <div class="token"><div class="swatch" style="background:#22C55E"></div>Safe green<br>#22C55E</div>
+      <div class="token"><div class="swatch" style="background:#EAB308"></div>Near yellow<br>#EAB308</div>
+      <div class="token"><div class="swatch" style="background:#EF4444"></div>Violation red<br>#EF4444</div>
+    </div>
+  </section>
+  
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 01 | title</div>
+      <h2>Smart Grid Optimization for Demand Response with EV Load Integration</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Presented by: Raya El Said and Youssef Azzam</li><li>Supervised by: Dr. Samer Ibrahim</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Light title page with subtle feeder lines and EV/grid nodes.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Light title page with subtle feeder lines and EV/grid nodes.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 02 | agenda</div>
+      <h2>Presentation Roadmap</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Problem and motivation</li><li>Aim and objectives</li><li>Literature and design basis</li><li>System architecture and methodology</li><li>Data lake, PF/OPF labels, and temporal surrogate</li><li>Runtime advisory API, dashboard, testing, and results</li><li>Cost, timetable, limitations, and conclusion</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Numbered agenda grid.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Numbered agenda grid.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 03 | split</div>
+      <h2>EV Charging Schedules Can Be Operationally Valid but Electrically Unsafe</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>EV aggregators optimize users, stations, energy demand, and timing.</li><li>Distribution grids are constrained by voltage, line loading, transformer loading, and feasibility margins.</li><li>A schedule can be good for users and still unsafe for the feeder.</li><li>The project translates EV charging intent into grid-side risk and actionable constraints.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Two-column EV-side vs grid-side translation gap.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Two-column EV-side vs grid-side translation gap.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 04 | concept</div>
+      <h2>The Speed-Safety-Trust Trade-Off</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>AC-PF/OPF gives physical meaning but is too slow for broad interactive scenario screening.</li><li>Pure AI is fast but unsafe if it returns confident false-safe decisions.</li><li>Operators need margins, reasons, counter-offers, and audit records.</li><li>The system combines physics labels, temporal surrogates, UQ/OOD gates, OPF repair labels, and dashboard explanations.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Triangle: speed, physical validity, explainability.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Triangle: speed, physical validity, explainability.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 05 | statement</div>
+      <h2>Project Aim</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Design, implement, and evaluate a grid-side advisory digital twin.</li><li>Input: a 48-step EV/load schedule for an area or station context.</li><li>Output: grid-risk class, voltage/loading predictions, UQ/OOD flags, reasons, and counter-offer constraints.</li><li>Scope: decision support and advisory evidence, not automatic utility dispatch.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Input -> Grid advisory -> Evidence-backed response.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Input -> Grid advisory -> Evidence-backed response.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 06 | tiles</div>
+      <h2>Measurable Project Objectives</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Build a V3 all48 data lake from representative LV grid scenarios.</li><li>Generate AC-PF labels for voltages, loading, transformer stress, and risk classes.</li><li>Create a primary-class-balanced training dataset for SAFE / NEAR / VIOLATION.</li><li>Train static and temporal surrogate models for PF response.</li><li>Implement OPF-aware label workflow for schedule repair.</li><li>Add UQ, OOD, policy, and physics gates.</li><li>Expose typed runtime API and operator dashboard.</li><li>Keep audit, version metadata, and reproducibility as first-class outputs.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">2x4 objective tile layout.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> 2x4 objective tile layout.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 07 | stakeholder</div>
+      <h2>Application Context: Grid Operator and EV Aggregator</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Grid operator: safe voltage/loading operation, escalation, and traceability.</li><li>EV aggregator: schedule approval, constraints, and counter-offers.</li><li>Dashboard operator: readable evidence rather than raw model internals.</li><li>EV-side optimizer: consumes grid constraints through the API boundary.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Stakeholder map: EV Aggregator -> Advisory API -> Grid Digital Twin -> Operator Dashboard.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Stakeholder map: EV Aggregator -> Advisory API -> Grid Digital Twin -> Operator Dashboard.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 08 | matrix</div>
+      <h2>Research Basis Behind the Design</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>AC-PF/OPF semantics: pandapower and MATPOWER.</li><li>Radial branch-flow SOCP: Farivar-Low and Gan-Low.</li><li>Grid-constrained EV charging: Sundstrom-Binding style controllable-load formulation.</li><li>Temporal GNNs: DCRNN, STGCN, Graph WaveNet, AGCRN, MTGNN, GConvGRU/GConvLSTM.</li><li>Safety controls: conformal prediction, OOD detection, policy gating.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Research -> Implementation choice matrix.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Research -> Implementation choice matrix.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 09 | image</div>
+      <h2>End-to-End Grid EV Advisory Digital Twin</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Offline layer: scenario factory, AC-PF labels, OPF repair labels.</li><li>Model layer: static/temporal checkpoints, manifests, model cards.</li><li>Runtime layer: API, feature builder, model registry, gates, counter-offer, audit.</li><li>Dashboard/API boundary: operator evidence and EV-side constraints.</li></ul>
+        </div>
+        <div><img class="slide-asset" src="assets\architecture_overview.png" alt="architecture_overview"></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Generated architecture overview diagram.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 10 | numbers</div>
+      <h2>Data Lake: From Raw Roots to Trainable Scenarios</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Primary source: V3 empirical balanced all48 plus older V3 where needed for primary-class balance.</li><li>Required files: scenario manifest, injection timeseries, PF node/edge labels, electrical nodes/edges.</li><li>A sequence is one complete 48-step trajectory for one root, area, and scenario.</li><li>Accepted static rows: 55,755.</li><li>Accepted temporal sequences: 62,826.</li><li>Classification pool rows: 113,540.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Data pipeline from roots to sequences.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Data pipeline from roots to sequences.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 11 | image</div>
+      <h2>Balancing the Dataset Around Grid Risk</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Random sampling produced too many easy/safe cases.</li><li>Boundary, near, violation, public-EV, fleet, and diagnostic scenarios were targeted.</li><li>Final temporal dataset is primary-class balanced: SAFE / NEAR / VIOLATION = 33.3% each.</li><li>INFEASIBLE is preserved as status evidence, not regression target.</li><li>Subclasses remain diagnostic metadata, not guaranteed balanced classes.</li></ul>
+        </div>
+        <div><img class="slide-asset" src="assets\class_balance_before_after.png" alt="class_balance"></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Before/after class balance chart.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 12 | diagram</div>
+      <h2>AC-PF Labels: The Physical Ground Truth</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>AC power flow generates node voltage, edge loading, transformer loading, and stress labels.</li><li>Labels supervise the PF surrogate and define safety/risk classes.</li><li>Solved PF labels are never leaked into runtime input features.</li><li>The model learns from physical outcomes rather than guessing safety from schedule shape alone.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Feeder diagram with voltage/loading labels.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Feeder diagram with voltage/loading labels.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 13 | image</div>
+      <h2>OPF-Aware Repair Labels: Radial SOCP + AC-PF Validation</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Older opf_shift remains a heuristic baseline.</li><li>Final opf_ac_ev uses single-step pandapower AC OPF evidence and all48 radial branch-flow SOCP repair labels.</li><li>Accepted labels require topology eligibility, solver success, SOCP tightness, energy accounting, and post-control AC-PF validation.</li><li>Failures are preserved as auditable statuses, not hidden.</li></ul>
+        </div>
+        <div><img class="slide-asset" src="assets\opf_canary_progression.png" alt="opf_canary"></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> OPF progression chart plus repair loop in final PPTX.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 14 | process</div>
+      <h2>Methodology: Build Truth, Train Surrogate, Gate Decisions</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Truth generation: scenario factory plus AC-PF/OPF labels.</li><li>Surrogate learning: temporal GNN predicts 48-step physical response.</li><li>Runtime advisory: UQ/OOD/policy gates decide OK, CAUTIOUS, REJECT, or counter-offer.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Three-lane methodology workflow.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Three-lane methodology workflow.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 15 | image</div>
+      <h2>Temporal PF Surrogate: 48-Step Schedule to 48-Step Grid Response</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Input: proposed 48-step injections/schedules.</li><li>Output: predicted 48-step voltage, line loading, transformer loading, and stress/risk class.</li><li>Area-held-out split prevents geography leakage.</li><li>Benchmarked models include statistical baselines, GConvGRU/T-GCN, and EdgeTemporalPFNet.</li></ul>
+        </div>
+        <div><img class="slide-asset" src="assets\temporal_sequence_48_steps.png" alt="temporal_sequence"></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Generated 48-step sequence diagram.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 16 | image</div>
+      <h2>Model Results: Accuracy Is Not Enough</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>EdgeTemporalPFNet: voltage MAE 0.0099, line MAE 6.2354, macro F1 0.4979, violation recall 0.6981, false-safe 0.3012.</li><li>GConvGRU/T-GCN: voltage MAE 0.0109, line MAE 5.2507, macro F1 0.4917, violation recall 0.6598, false-safe 0.3206.</li><li>Persistence and time-index mean baselines have false-safe rate 1.0 and are unsafe for approval.</li><li>Temporal GNNs are useful, but raw model output still requires gates.</li></ul>
+        </div>
+        <div><img class="slide-asset" src="assets\model_safety_false_safe.png" alt="model_safety"></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Generated false-safe and violation-recall chart.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 17 | flow</div>
+      <h2>Safety Gates Prevent Confident Unsafe Approvals</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>UQ: prediction intervals for voltage/loading.</li><li>OOD: high EV concentration, unusual topology, unfamiliar schedule shape.</li><li>Physics gate: checks predicted/evidence fields against hard constraints.</li><li>Policy engine maps evidence to OK / CAUTIOUS / REJECT.</li><li>Counter-offer engine returns actionable schedule constraints.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Model prediction -> UQ -> OOD -> physics -> policy -> verdict.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Model prediction -> UQ -> OOD -> physics -> policy -> verdict.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 18 | image</div>
+      <h2>Runtime API: The Contract Between EV Side and Grid Side</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>EV-side submits area/station context, 48-step schedule, energy request, and metadata.</li><li>Grid-side returns verdict, risk, UQ/OOD flags, binding constraints, counter-offer, audit ID, and version metadata.</li><li>The API exposes grid constraints to EV-side optimization without directly dispatching chargers.</li></ul>
+        </div>
+        <div><img class="slide-asset" src="assets\api_counter_offer_flow.png" alt="api_counter_offer"></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Generated runtime API flow.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 19 | comparison</div>
+      <h2>From Rejection to Actionable Counter-Offer</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Opaque output: Reject this schedule.</li><li>Useful output: thermal headroom, voltage risk, affected window, allowed power envelope, and reevaluation path.</li><li>Counter-offers are advisory envelopes, not direct dispatch commands.</li><li>EV-side optimizer can adapt schedules using returned constraints.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Original schedule vs counter-offer envelope.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Original schedule vs counter-offer envelope.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 20 | dashboard</div>
+      <h2>Dashboard: Evidence for Operators, Not Raw Model Output</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Role views: Grid Operator, EV Operator, Admin.</li><li>Shows topology, station/PCC trace, scenario replay, advisory verdicts, source-status chips, audit IDs, and OPF status.</li><li>Missing data is labeled unavailable or partial, not silently shown as zero.</li><li>Station views are advisory/source-trace views unless a normalized session ledger is included.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Dashboard screenshot or dashboard-inspired layout.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Dashboard screenshot or dashboard-inspired layout.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 21 | table</div>
+      <h2>System Specifications and Data Contracts</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Horizon: 48 half-hour timesteps.</li><li>Inputs: static node/edge electrical features; base P/Q, EV P/Q, total P/Q.</li><li>Targets: node voltage, edge loading, graph stress, class/risk, OPF repair labels.</li><li>Split: area-held-out.</li><li>Versioning: data, model, OPF contract, API schema, run timestamp.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Contract table with input, target, version columns.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Contract table with input, target, version columns.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 22 | image</div>
+      <h2>Testing and Validation Strategy</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Data tests: required files, complete 48-step sequences, schema consistency, leakage prevention.</li><li>Model tests: baseline comparison, area-held-out metrics, false-safe and violation recall.</li><li>OPF tests: contract validation, topology eligibility, SOCP tightness, post-AC-PF validation.</li><li>Runtime/dashboard tests: schema, gates, counter-offer, audit, role views, source labels.</li></ul>
+        </div>
+        <div><img class="slide-asset" src="assets\testing_validation_pyramid.png" alt="testing_pyramid"></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Generated validation pyramid.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 23 | cards</div>
+      <h2>Evaluation Snapshot</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>62,826 accepted temporal sequences.</li><li>55,755 accepted static rows.</li><li>SAFE/NEAR/VIOLATION temporal balance: 33.3% each.</li><li>EdgeTemporalPFNet measured false-safe: 0.3012.</li><li>GConvGRU measured line MAE: 5.2507.</li><li>Filtered OPF canary: 80% valid regression labels in 20-row evidence batch.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Four to six evidence cards with measured/canary labels.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Four to six evidence cards with measured/canary labels.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 24 | cards</div>
+      <h2>Main Contributions</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Grid-side EV advisory architecture connecting schedules to feeder physics.</li><li>V3 all48 physics-labeled dataset with primary-class balancing.</li><li>Temporal PF surrogate benchmark for 48-to-48 schedule evaluation.</li><li>Safety-aware evaluation using false-safe rate, violation recall, and UQ/OOD gates.</li><li>OPF AC-EV repair label contract using radial SOCP and post-AC-PF validation.</li><li>Runtime advisory API and role-aware dashboard with source-status semantics.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">2x3 contribution card grid.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> 2x3 contribution card grid.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 25 | table</div>
+      <h2>Cost and Resource Analysis</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Local workstation compute: cache building, analysis, model training.</li><li>Distributed CPU sessions: scenario generation and OPF labeling.</li><li>Storage: V3 datasets, temporal cache, checkpoints, dashboard artifacts.</li><li>Open-source software stack reduces licensing cost but increases engineering and data-management effort.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Cost category table.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Cost category table.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 26 | timeline</div>
+      <h2>Timetable and Work Plan</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Problem definition and architecture.</li><li>Scenario factory and AC-PF labeling.</li><li>Data lake, cleaning, balancing, and manifests.</li><li>Static and temporal surrogate notebooks.</li><li>OPF AC-EV repair workflow.</li><li>Runtime advisory API.</li><li>Dashboard and role-based evidence UI.</li><li>Final evaluation, thesis, and presentation.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Horizontal Gantt-style timeline.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Horizontal Gantt-style timeline.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 27 | table</div>
+      <h2>Limitations and How We Addressed Them</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Subclass balance is not perfect -> use primary-class balance and retain subclass diagnostics.</li><li>Temporal models have false-safe risk -> use UQ/OOD/policy gates.</li><li>Radial SOCP is a relaxation -> use tightness checks and post-AC-PF validation.</li><li>Some topologies are not applicable -> preserve auditable status taxonomy.</li><li>EV-side RL is separate -> integrate through typed API boundary.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Challenge-to-mitigation table.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Challenge-to-mitigation table.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 28 | does_does_not</div>
+      <h2>What the System Does and Does Not Claim</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Does: evaluate EV schedules against grid constraints.</li><li>Does: predict voltage/loading risk and provide conservative verdicts.</li><li>Does: return counter-offers, audit IDs, and version metadata.</li><li>Does not: directly dispatch chargers or replace the grid operator.</li><li>Does not: claim globally exact nonlinear AC OPF for every schedule.</li><li>Does not: use solved labels as runtime inputs or claim subclass-perfect balance.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Two-column does/does-not table.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Two-column does/does-not table.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 29 | summary</div>
+      <h2>Conclusion</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>The project turns EV charging schedules into grid-aware advisory decisions.</li><li>It combines physics-labeled data, temporal GNN surrogates, OPF repair labels, and runtime safety gates.</li><li>The central contribution is decision support with margins, uncertainty, constraints, and auditability.</li><li>The final system gives EV-side planners a way to adapt schedules without hiding grid limits.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Schedule -> predict -> gate -> repair/counter-offer -> audit/dashboard.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Schedule -> predict -> gate -> repair/counter-offer -> audit/dashboard.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 30 | references</div>
+      <h2>Key References</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>pandapower and MATPOWER for AC-PF/OPF semantics.</li><li>Farivar-Low and Gan-Low for radial branch-flow SOCP relaxation.</li><li>Sundstrom-Binding for EV charging with distribution-grid constraints.</li><li>DCRNN, STGCN, Graph WaveNet, AGCRN, MTGNN, GConvGRU/GConvLSTM for temporal graph learning.</li><li>Conformal prediction and OOD literature for runtime safety gates.</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Grouped bibliography cards.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Grouped bibliography cards.</p>
+    </section>
+    
+
+    <section class="slide-card">
+      <div class="slide-kicker">Slide 31 | closing</div>
+      <h2>Thank You</h2>
+      <div class="slide-grid">
+        <div>
+          <ul><li>Questions?</li></ul>
+        </div>
+        <div><div class="visual-placeholder">Clean closing slide with subtle grid line motif.</div></div>
+      </div>
+      <p class="visual-note"><strong>Visual direction:</strong> Clean closing slide with subtle grid line motif.</p>
+    </section>
+    
+</main>
+</body>
+</html>

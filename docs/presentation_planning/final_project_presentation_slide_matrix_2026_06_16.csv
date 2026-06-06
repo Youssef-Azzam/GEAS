@@ -1,0 +1,35 @@
+slide,title,department_topic,main_purpose,visual
+1,Smart Grid Optimization for Demand Response with EV Load Integration,Title,Introduce the final project identity,Title slide with grid/EV/dashboard motif
+2,Presentation Roadmap,Agenda,Map department-required topics to the project story,Numbered agenda grid
+3,EV Charging Schedules Can Be Operationally Valid but Electrically Unsafe,Problem Definition,Define the grid-EV translation problem,EV side vs grid side two-column diagram
+4,The Speed-Safety-Trust Trade-Off,Problem Definition,Explain why hybrid advisory is needed,Triangle of speed physical validity explainability
+5,Project Aim,Aim,State the one-sentence project aim,Input-output diagram
+6,Measurable Project Objectives,Objectives,Turn aim into engineering objectives,2x4 objective tiles
+7,Application Context: Grid Operator and EV Aggregator,Industrial Partner Replacement,Replace industrial partner with stakeholder/application relevance,Stakeholder map
+8,Research Basis Behind the Design,Literature Review,Group sources by design decision,Research-to-implementation matrix
+9,End-to-End Grid EV Advisory Digital Twin,Proposed System,Show full architecture,Offline-model-runtime-dashboard architecture
+10,Data Lake: From Raw Roots to Trainable Scenarios,Methodology,Explain roots scenarios sequences and required files,Data pipeline diagram
+11,Balancing the Dataset Around Grid Risk,Methodology,Explain primary-class balancing and why random sampling was insufficient,Before-after class distribution chart
+12,AC-PF Labels: The Physical Ground Truth,Methodology,Explain PF labels and target supervision,Feeder with voltage/loading labels
+13,OPF-Aware Repair Labels: Radial SOCP + AC-PF Validation,Methodology,Explain final OPF workflow precisely,OPF repair validation loop
+14,Methodology: Build Truth Train Surrogate Gate Decisions,Methodology,Summarize the three-stage approach,Three-lane workflow
+15,Temporal PF Surrogate: 48-Step Schedule to 48-Step Grid Response,System Specifications,Explain Notebook 36 and temporal sequence modeling,Sequence-to-sequence temporal graph diagram
+16,Model Results: Accuracy Is Not Enough,Testing/Results,Show measured model metrics and false-safe message,Model safety ranking table/chart
+17,Safety Gates Prevent Confident Unsafe Approvals,Proposed System,Explain UQ OOD physics and policy gates,Decision gate flowchart
+18,Runtime API: The Contract Between EV Side and Grid Side,Block Diagram/System Specs,Explain typed request-response advisory contract,Request-response schema card
+19,From Rejection to Actionable Counter-Offer,Proposed System,Show value beyond classification,Original schedule vs counter-offer envelope
+20,Dashboard: Evidence for Operators Not Raw Model Output,Proposed System,Explain dashboard/operator view,Dashboard screenshot or UI composition
+21,System Specifications and Data Contracts,System Specifications,List horizon features targets splits and versioning,Contract table
+22,Testing and Validation Strategy,Testing Procedures,Explain data/model/OPF/API/dashboard testing layers,Testing pyramid
+23,Evaluation Snapshot,Testing/Results,Show key data/model/OPF numbers,Four evidence tiles
+24,Main Contributions,Uniqueness,State originality and technical contributions,Contribution cards
+25,Cost and Resource Analysis,Cost Analysis,Describe compute storage software and open-source cost model,Cost category table
+26,Timetable and Work Plan,Timetable,Show phases and current/final work plan,Gantt/timeline
+27,Limitations and How We Addressed Them,Limitations,Show limitations and mitigations,Challenge-mitigation table
+28,What the System Does and Does Not Claim,Limitations/Scope,Protect final system boundary,Does/does-not table
+29,Conclusion,Conclusion,Summarize final value proposition,Schedule-predict-gate-repair-audit diagram
+30,Key References,References/Publications,Show grouped academic references,Grouped bibliography
+31,Thank You,Closing,End and invite questions,Clean thank-you slide
+Backup A,What Is a 48-Step Temporal Sequence,Backup,Explain scenario vs sequence if asked,Sequence definition diagram
+Backup B,OPF Label Status Taxonomy,Backup,Explain valid/invalid OPF outcomes,Status taxonomy list
+Backup C,Example Advisory Response,Backup,Show one API request-response example,Compact JSON/card response

@@ -1,0 +1,1458 @@
+{
+  "pdf": "docs/latex/grid_ev_advisory_final_technical_report/main.pdf",
+  "pages": 132,
+  "page_summaries": [
+    {
+      "page": 1,
+      "line_count": 65,
+      "sample": [
+        "Grid EV Advisory Digital Twin:",
+        "A Physics-Labeled Spatio-Temporal Surrogate and AC-OPF-Aware",
+        "Runtime System",
+        "Smart Grid EV Load Integration Research Implementation",
+        "Generated 2026-06-24 04:53 UTC"
+      ]
+    },
+    {
+      "page": 2,
+      "line_count": 18,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "19.5 OOD / High-Uncertainty Example . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .",
+        "21",
+        "20 Design Decision Register with Sources"
+      ]
+    },
+    {
+      "page": 3,
+      "line_count": 78,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "1 Abstract",
+        "The Smart Grid EV Advisory Digital Twin is a physics-labeled machine-learning and runtime advi-",
+        "sory system for evaluating electric-vehicle charging schedules on representative low-voltage distribution"
+      ]
+    },
+    {
+      "page": 4,
+      "line_count": 48,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "day-like horizon. The ",
+        "nal system is not a replacement for a distribution operator or a full AC solver.",
+        "It is a fast advisory layer that can screen schedules, identify where constraints bind, return counter-o\u001ber"
+      ]
+    },
+    {
+      "page": 5,
+      "line_count": 93,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "EV",
+        "Aggregator",
+        "Advisory"
+      ]
+    },
+    {
+      "page": 6,
+      "line_count": 144,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Table 2: Accepted balanced dataset summary",
+        "Metric",
+        "Value"
+      ]
+    },
+    {
+      "page": 7,
+      "line_count": 54,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Class",
+        "Raw",
+        "Raw %"
+      ]
+    },
+    {
+      "page": 8,
+      "line_count": 79,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Stressed",
+        "Schedule",
+        "Topology + EV"
+      ]
+    },
+    {
+      "page": 9,
+      "line_count": 159,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Source group",
+        "Split",
+        "Class"
+      ]
+    },
+    {
+      "page": 10,
+      "line_count": 70,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "10 Data Balancing and Sequence Construction",
+        "The accepted strict dataset uses perfect primary balance for SAFE, NEAR, and VIOLATION in both",
+        "static and temporal views where possible. This prevents the training and evaluation loops from being"
+      ]
+    },
+    {
+      "page": 11,
+      "line_count": 148,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "0",
+        "2500",
+        "5000"
+      ]
+    },
+    {
+      "page": 12,
+      "line_count": 543,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Table 9: Source group contribution by class",
+        "Source group",
+        "Class"
+      ]
+    },
+    {
+      "page": 13,
+      "line_count": 398,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Worker",
+        "Requested",
+        "Cached"
+      ]
+    },
+    {
+      "page": 14,
+      "line_count": 181,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "uses these as research baselines while prioritizing tractable models that can run under the available",
+        "hardware and deadline.",
+        "The "
+      ]
+    },
+    {
+      "page": 15,
+      "line_count": 55,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "The consolidated UQ and OOD tables are included in the ",
+        "nal evaluation section to keep measured",
+        "and projected rows in one authoritative place."
+      ]
+    },
+    {
+      "page": 16,
+      "line_count": 37,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "explainability story. Operators need to see why a schedule was accepted, made cautious, rejected, or",
+        "repaired.",
+        "The current dashboard route supports saved "
+      ]
+    },
+    {
+      "page": 17,
+      "line_count": 105,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Table 13: Final reproducibility snapshot",
+        "Item",
+        "Value"
+      ]
+    },
+    {
+      "page": 18,
+      "line_count": 317,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "18 Final Evaluation Tables",
+        "This section is the compact evidence surface for the ",
+        "nal project. It includes measured model com-"
+      ]
+    },
+    {
+      "page": 19,
+      "line_count": 303,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Table 17: OOD groups and expected runtime behavior",
+        "OOD group",
+        "Trigger"
+      ]
+    },
+    {
+      "page": 20,
+      "line_count": 126,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "socp_5",
+        "socp_fresh_100",
+        "socp_fresh_5"
+      ]
+    },
+    {
+      "page": 21,
+      "line_count": 39,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "19.1 SAFE Example",
+        "{\"status\":\"projected final API example\",\"request\":{\"snapshot_id\":\"runtime_area_001\",\"",
+        "schedule_steps\":48,\"ev_energy_kwh\":420.0},\"response\":{\"verdict\":\"OK\",\"model_status\":\""
+      ]
+    },
+    {
+      "page": 22,
+      "line_count": 370,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Table 22: Research-backed implementation decision register",
+        "Decision",
+        "Choice"
+      ]
+    },
+    {
+      "page": 23,
+      "line_count": 126,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "21 Limitations, Risks, and Final Project Roadmap",
+        "The main remaining risks are model acceptance, ",
+        "nal calibration, OPF label coverage, and production"
+      ]
+    },
+    {
+      "page": 24,
+      "line_count": 137,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Subset",
+        "Scenarios",
+        "Areas"
+      ]
+    },
+    {
+      "page": 25,
+      "line_count": 152,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Table 27: June 20--24 source evidence matrix",
+        "Source",
+        "Evidence"
+      ]
+    },
+    {
+      "page": 26,
+      "line_count": 197,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Path",
+        "Kind",
+        "KB"
+      ]
+    },
+    {
+      "page": 27,
+      "line_count": 231,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Path",
+        "Kind",
+        "KB"
+      ]
+    },
+    {
+      "page": 28,
+      "line_count": 316,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Path",
+        "Kind",
+        "KB"
+      ]
+    },
+    {
+      "page": 29,
+      "line_count": 267,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Path",
+        "Kind",
+        "KB"
+      ]
+    },
+    {
+      "page": 30,
+      "line_count": 231,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Path",
+        "Kind",
+        "KB"
+      ]
+    },
+    {
+      "page": 31,
+      "line_count": 251,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Path",
+        "Kind",
+        "KB"
+      ]
+    },
+    {
+      "page": 32,
+      "line_count": 221,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Path",
+        "Kind",
+        "KB"
+      ]
+    },
+    {
+      "page": 33,
+      "line_count": 205,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Path",
+        "Kind",
+        "KB"
+      ]
+    },
+    {
+      "page": 34,
+      "line_count": 205,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Path",
+        "Kind",
+        "KB"
+      ]
+    },
+    {
+      "page": 35,
+      "line_count": 205,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Path",
+        "Kind",
+        "KB"
+      ]
+    },
+    {
+      "page": 36,
+      "line_count": 204,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Path",
+        "Kind",
+        "KB"
+      ]
+    },
+    {
+      "page": 37,
+      "line_count": 205,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Path",
+        "Kind",
+        "KB"
+      ]
+    },
+    {
+      "page": 38,
+      "line_count": 204,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Path",
+        "Kind",
+        "KB"
+      ]
+    },
+    {
+      "page": 39,
+      "line_count": 204,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Path",
+        "Kind",
+        "KB"
+      ]
+    },
+    {
+      "page": 40,
+      "line_count": 143,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Path",
+        "Kind",
+        "KB"
+      ]
+    },
+    {
+      "page": 41,
+      "line_count": 417,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Claim/table",
+        "Source",
+        "Status"
+      ]
+    },
+    {
+      "page": 42,
+      "line_count": 790,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Run",
+        "Model",
+        "Epoch"
+      ]
+    },
+    {
+      "page": 43,
+      "line_count": 600,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Run",
+        "Model",
+        "Epoch"
+      ]
+    },
+    {
+      "page": 44,
+      "line_count": 915,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Scenario family",
+        "Status"
+      ]
+    },
+    {
+      "page": 45,
+      "line_count": 1033,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Root",
+        "Source group",
+        "Seq."
+      ]
+    },
+    {
+      "page": 46,
+      "line_count": 1033,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Root",
+        "Source group",
+        "Seq."
+      ]
+    },
+    {
+      "page": 47,
+      "line_count": 1033,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Root",
+        "Source group",
+        "Seq."
+      ]
+    },
+    {
+      "page": 48,
+      "line_count": 835,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Root",
+        "Source group",
+        "Seq."
+      ]
+    },
+    {
+      "page": 49,
+      "line_count": 683,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Root",
+        "Source group",
+        "Seq."
+      ]
+    },
+    {
+      "page": 50,
+      "line_count": 735,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Root",
+        "Source group",
+        "Seq."
+      ]
+    },
+    {
+      "page": 51,
+      "line_count": 673,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Root",
+        "Source group",
+        "Seq."
+      ]
+    },
+    {
+      "page": 52,
+      "line_count": 754,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Root",
+        "Source group",
+        "Seq."
+      ]
+    },
+    {
+      "page": 53,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 54,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 55,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 56,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 57,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 58,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 59,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 60,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 61,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 62,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 63,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 64,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 65,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 66,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 67,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 68,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 69,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 70,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 71,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 72,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 73,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 74,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 75,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 76,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 77,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 78,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 79,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 80,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 81,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 82,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 83,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 84,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 85,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 86,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 87,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 88,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 89,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 90,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 91,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 92,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 93,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 94,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 95,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 96,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 97,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 98,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 99,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 100,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 101,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 102,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 103,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 104,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 105,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 106,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 107,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 108,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 109,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 110,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 111,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 112,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 113,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 114,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 115,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 116,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 117,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 118,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 119,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 120,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 121,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 122,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 123,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 124,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 125,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 126,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 127,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 128,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 129,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 130,
+      "line_count": 678,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 131,
+      "line_count": 526,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "Area",
+        "Seq.",
+        "Roots"
+      ]
+    },
+    {
+      "page": 132,
+      "line_count": 58,
+      "sample": [
+        "Grid EV Advisory Digital Twin",
+        "Final Technical Report",
+        "References",
+        "[1] Lei Bai, Lina Yao, Can Li, Xianzhi Wang, and Can Wang. Adaptive graph convolutional recurrent",
+        "network for tra"
+      ]
+    }
+  ]
+}

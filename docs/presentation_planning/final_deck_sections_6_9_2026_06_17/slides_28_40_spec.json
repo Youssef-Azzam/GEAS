@@ -1,0 +1,318 @@
+{
+  "created_utc": "2026-06-17",
+  "output_folder": "docs/presentation_planning/final_deck_sections_6_9_2026_06_17",
+  "slides": [
+    {
+      "slide": 28,
+      "kind": "divider",
+      "section": "6",
+      "title": "Contributions & Uniqueness",
+      "asset": "assets/slide28_divider_contributions.png",
+      "content": [
+        "Section divider"
+      ],
+      "sources": [
+        "docs/presentation_planning/final_project_presentation_slide_plan_2026_06_16.md"
+      ]
+    },
+    {
+      "slide": 29,
+      "kind": "content",
+      "title": "Contributions & Uniqueness",
+      "asset": "assets/slide29_contributions_uniqueness.png",
+      "content": [
+        "Physics-labeled schedule assessment",
+        "48-step temporal surrogate screening",
+        "UQ/OOD safety gates",
+        "OPF-aware counter-offer pathway",
+        "API + dashboard audit trail"
+      ],
+      "speaker_notes": [
+        "The contribution is not a single model. It is the integrated chain from schedule proposal to physics labels, surrogate prediction, safety gates, counter-offer constraints, and auditable operator evidence.",
+        "The system is grid-side advisory infrastructure. It gives an EV-side optimizer constraints and evidence instead of directly dispatching chargers."
+      ],
+      "sources": [
+        "docs/presentation_planning/final_project_presentation_slide_plan_2026_06_16.md",
+        "docs/latex/grid_ev_advisory_final_technical_report/tables/dataset_summary.tex",
+        "docs/latex/grid_ev_advisory_final_technical_report/tables/model_comparison.tex",
+        "docs/obsidian/smart_grid_ev_load_integration_rebuild/51_OPF_Kaggle_Readiness_Implementation_Record_2026_06_11.md"
+      ]
+    },
+    {
+      "slide": 30,
+      "kind": "divider",
+      "section": "7",
+      "title": "Testing Procedures and Results",
+      "asset": "assets/slide30_divider_testing.png",
+      "content": [
+        "Section divider"
+      ],
+      "sources": [
+        "docs/presentation_planning/final_project_presentation_slide_plan_2026_06_16.md"
+      ]
+    },
+    {
+      "slide": 31,
+      "kind": "process",
+      "title": "Testing Procedure",
+      "asset": "assets/slide31_testing_procedure_flow.png",
+      "content": [
+        "Input scenarios",
+        "AC-PF / OPF truth labels",
+        "Train / validation / area-held-out test",
+        "Model prediction",
+        "Safety gate evaluation",
+        "Post-repair AC-PF validation"
+      ],
+      "speaker_notes": [
+        "The test procedure follows the same safety chain as the intended runtime system.",
+        "Area-held-out testing is important because the model must generalize across feeders and not memorize one secondary area."
+      ],
+      "sources": [
+        "docs/latex/grid_ev_advisory_final_technical_report/tables/dataset_summary.tex",
+        "docs/latex/grid_ev_advisory_final_technical_report/tables/model_comparison.tex",
+        "docs/latex/grid_ev_advisory_final_technical_report/tables/opf_canary_progression.tex",
+        "docs/obsidian/smart_grid_ev_load_integration_rebuild/51_OPF_Kaggle_Readiness_Implementation_Record_2026_06_11.md"
+      ]
+    },
+    {
+      "slide": 32,
+      "kind": "table",
+      "title": "Benchmark Results",
+      "asset": "assets/slide32_benchmark_results_table.png",
+      "content": [
+        "Use the benchmark table with false-safe rate as a first-class safety metric.",
+        "Best measured false-safe among the shown temporal models: EdgeTemporalPFNet = 0.3012.",
+        "Best measured line-loading MAE among the shown temporal models: GConvGRU / T-GCN = 5.2507.",
+        "Persistence and time-index baselines have false-safe rate 1.0000 and are not acceptable as approval models."
+      ],
+      "speaker_notes": [
+        "Lower false-safe rate is better because a false-safe output means the model says the schedule is safe when the physical class is not safe.",
+        "The temporal GNNs improve the safety metrics substantially over naive baselines, but the raw model is still not enough for autonomous approval."
+      ],
+      "sources": [
+        "docs/latex/grid_ev_advisory_final_technical_report/tables/model_comparison.tex"
+      ]
+    },
+    {
+      "slide": 33,
+      "kind": "matrix",
+      "title": "Safety Testing",
+      "asset": "assets/slide33_safety_testing_matrix.png",
+      "content": [
+        "Voltage prediction",
+        "Line loading prediction",
+        "Violation recall",
+        "False-safe rate",
+        "Area-held-out generalisation",
+        "UQ/OOD rejection behaviour"
+      ],
+      "speaker_notes": [
+        "Safety testing is broader than regression error. A model can have good average error and still be unsafe if it misses violations.",
+        "UQ and OOD gates are kept in the testing story because final approval must be conservative under unfamiliar schedules or feeders."
+      ],
+      "sources": [
+        "docs/latex/grid_ev_advisory_final_technical_report/tables/model_comparison.tex",
+        "docs/latex/grid_ev_advisory_final_technical_report/tables/uq_calibration.tex",
+        "docs/latex/grid_ev_advisory_final_technical_report/tables/ood_groups.tex",
+        "docs/latex/grid_ev_advisory_final_technical_report/tables/opf_canary_progression.tex"
+      ]
+    },
+    {
+      "slide": 34,
+      "kind": "divider",
+      "section": "8",
+      "title": "Cost Analysis and Timetable",
+      "asset": "assets/slide34_divider_cost_timetable.png",
+      "content": [
+        "Section divider"
+      ],
+      "sources": [
+        "docs/presentation_planning/final_project_presentation_slide_plan_2026_06_16.md"
+      ]
+    },
+    {
+      "slide": 35,
+      "kind": "comparison",
+      "title": "Cost Analysis",
+      "asset": "assets/slide35_cost_analysis.png",
+      "content": [
+        "Prototype cost: open-source tools, local development, research-grade dashboard/API, and development/validation time.",
+        "Deployment cost: cloud/server hosting, cybersecurity, utility data integration, monitoring, and maintenance.",
+        "Main practical cost driver in the prototype is engineering time, data management, and validation rather than software licensing."
+      ],
+      "speaker_notes": [
+        "The prototype deliberately uses an open-source research stack: Python, pandapower, CVXPY, PyTorch, FastAPI, and dashboard tooling.",
+        "A utility deployment would move cost into integration, security, monitoring, data access, and operational certification."
+      ],
+      "sources": [
+        "docs/obsidian/smart_grid_ev_load_integration_rebuild/42_Training_Methodology_Results_And_Resource_Cost_Thesis_Record_2026_06_03.md",
+        "docs/presentation_planning/final_project_presentation_slide_plan_2026_06_16.md"
+      ]
+    },
+    {
+      "slide": 36,
+      "kind": "gantt",
+      "title": "Timetable",
+      "asset": "assets/slide36_timetable_gantt.png",
+      "content": [
+        "Literature + scope",
+        "Dataset + AC-PF labels",
+        "OPF repair labels",
+        "Surrogate modelling",
+        "UQ/OOD gates",
+        "API + dashboard",
+        "Testing + thesis writing"
+      ],
+      "speaker_notes": [
+        "The timetable should be shown as overlapping workstreams because labeling, training, API development, dashboard work, and thesis writing were not strictly serial.",
+        "OPF labeling and final model training can run while API/dashboard/thesis work continues."
+      ],
+      "sources": [
+        "docs/presentation_planning/final_project_presentation_slide_plan_2026_06_16.md",
+        "docs/obsidian/smart_grid_ev_load_integration_rebuild/39_Phase2_To_Finish_Grid_EV_Advisory_Project_Plan.md",
+        "docs/obsidian/smart_grid_ev_load_integration_rebuild/51_OPF_Kaggle_Readiness_Implementation_Record_2026_06_11.md"
+      ]
+    },
+    {
+      "slide": 37,
+      "kind": "divider",
+      "section": "9",
+      "title": "Limitations, Future Work, and Conclusion",
+      "asset": "assets/slide37_divider_limitations.png",
+      "content": [
+        "Section divider"
+      ],
+      "sources": [
+        "docs/presentation_planning/final_project_presentation_slide_plan_2026_06_16.md"
+      ]
+    },
+    {
+      "slide": 38,
+      "kind": "matrix",
+      "title": "Limitations and Challenges",
+      "asset": "assets/slide38_limitations_matrix.png",
+      "content": [
+        "Representative feeders, not full utility deployment",
+        "Surrogate validity limited by training distribution",
+        "OOD schedules require rejection or caution",
+        "Counter-offers are advisory, not charger dispatch",
+        "Prototype not utility-certified"
+      ],
+      "speaker_notes": [
+        "The limitations should be presented as controlled engineering boundaries, not weaknesses hidden from the examiner.",
+        "The system is designed to reject or escalate outside-support cases instead of returning a confident unsafe approval."
+      ],
+      "sources": [
+        "docs/latex/grid_ev_advisory_final_technical_report/sections/21_limitations.tex",
+        "docs/latex/grid_ev_advisory_final_technical_report/tables/ood_groups.tex",
+        "docs/obsidian/smart_grid_ev_load_integration_rebuild/51_OPF_Kaggle_Readiness_Implementation_Record_2026_06_11.md"
+      ]
+    },
+    {
+      "slide": 39,
+      "kind": "roadmap",
+      "title": "Future Work",
+      "asset": "assets/slide39_future_work_roadmap.png",
+      "content": [
+        "More real feeder data",
+        "Larger-scale deployment testing",
+        "Real-time smart meter integration",
+        "Stronger cyber/security layer",
+        "Full EV-side closed-loop integration"
+      ],
+      "speaker_notes": [
+        "Future work extends the same architecture rather than replacing it: more data, stronger deployment validation, live telemetry, stronger security, and deeper EV-side integration."
+      ],
+      "sources": [
+        "docs/latex/grid_ev_advisory_final_technical_report/sections/21_limitations.tex",
+        "docs/obsidian/smart_grid_ev_load_integration_rebuild/43_EV_Side_MaskablePPO_Grid_API_Integration_Plan.md",
+        "docs/presentation_planning/final_project_presentation_slide_plan_2026_06_16.md"
+      ]
+    },
+    {
+      "slide": 40,
+      "kind": "summary",
+      "title": "Conclusion",
+      "asset": "assets/slide40_conclusion_flow.png",
+      "content": [
+        "This project built a grid-side EV advisory digital twin that translates proposed 48-step charging schedules into physical safety evidence.",
+        "The system connects AC-PF/OPF-labeled scenarios, temporal surrogate screening, and UQ/OOD policy gates to evaluate voltage and loading risk before approval.",
+        "When a schedule is risky, the output is not only a rejection; it provides grid-side reasons, constraints, and a counter-offer pathway that the EV-side scheduler can adapt.",
+        "The system turns EV charging intent into grid-side safety evidence."
+      ],
+      "speaker_notes": [
+        "End by returning to the system value: the project is an evidence pipeline from EV intent to grid-side decision support."
+      ],
+      "sources": [
+        "docs/presentation_planning/final_project_presentation_slide_plan_2026_06_16.md"
+      ]
+    }
+  ],
+  "benchmark_models": [
+    {
+      "model": "Persistence",
+      "v_mae": 0.0083,
+      "line_mae": 17.7488,
+      "macro_f1": 0.2359,
+      "violation_recall": 0.0,
+      "false_safe": 1.0,
+      "status": "measured"
+    },
+    {
+      "model": "Time-index mean",
+      "v_mae": 0.0076,
+      "line_mae": 16.4686,
+      "macro_f1": 0.2359,
+      "violation_recall": 0.0,
+      "false_safe": 1.0,
+      "status": "measured"
+    },
+    {
+      "model": "Ridge sequence",
+      "v_mae": 0.0063,
+      "line_mae": 13.3232,
+      "macro_f1": 0.3506,
+      "violation_recall": 0.2622,
+      "false_safe": 0.6975,
+      "status": "measured"
+    },
+    {
+      "model": "HistGradientBoosting",
+      "v_mae": 0.0063,
+      "line_mae": 13.215,
+      "macro_f1": 0.3222,
+      "violation_recall": 0.1255,
+      "false_safe": 0.7503,
+      "status": "measured"
+    },
+    {
+      "model": "GConvGRU / T-GCN",
+      "v_mae": 0.0109,
+      "line_mae": 5.2507,
+      "macro_f1": 0.4917,
+      "violation_recall": 0.6598,
+      "false_safe": 0.3206,
+      "status": "measured"
+    },
+    {
+      "model": "EdgeTemporalPFNet",
+      "v_mae": 0.0099,
+      "line_mae": 6.2354,
+      "macro_f1": 0.4979,
+      "violation_recall": 0.6981,
+      "false_safe": 0.3012,
+      "status": "measured"
+    }
+  ],
+  "source_files": {
+    "model_comparison": "docs/latex/grid_ev_advisory_final_technical_report/tables/model_comparison.tex",
+    "opf_canary": "docs/latex/grid_ev_advisory_final_technical_report/tables/opf_canary_progression.tex",
+    "uq": "docs/latex/grid_ev_advisory_final_technical_report/tables/uq_calibration.tex",
+    "ood": "docs/latex/grid_ev_advisory_final_technical_report/tables/ood_groups.tex",
+    "dataset": "docs/latex/grid_ev_advisory_final_technical_report/tables/dataset_summary.tex",
+    "balance": "docs/latex/grid_ev_advisory_final_technical_report/tables/class_balance_processed.tex",
+    "opf_readiness": "docs/obsidian/smart_grid_ev_load_integration_rebuild/51_OPF_Kaggle_Readiness_Implementation_Record_2026_06_11.md",
+    "slide_plan": "docs/presentation_planning/final_project_presentation_slide_plan_2026_06_16.md"
+  }
+}

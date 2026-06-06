@@ -1,0 +1,1217 @@
+{
+  "source_pdf": "docs/external_inputs/Thesis.pdf",
+  "exists": true,
+  "size_bytes": 2528539,
+  "sha256": "9ab1ab46b08432edd8f49833689da24cb8c67eec0229113df124bf112c4124a6",
+  "pages": 199,
+  "metadata": {
+    "format": "PDF 1.7",
+    "title": "",
+    "author": "",
+    "subject": "",
+    "keywords": "",
+    "creator": "TeX",
+    "producer": "pdfTeX-1.40.28",
+    "creationDate": "D:20260616042116Z",
+    "modDate": "D:20260616042116Z",
+    "trapped": "",
+    "encryption": null
+  },
+  "extracted_text_path": "docs/latex/grid_ev_advisory_final_technical_report/review/thesis_pdf_extracted_page_lines.txt",
+  "page_records": [
+    {
+      "page": 1,
+      "line_count": 15,
+      "char_count": 472,
+      "preview": "October University for Modern Science & Arts Faculty of | Engineering | Department of Computer Systems Engineering | Smart Grid Optimization for Demand Response with EV Load | Integration | A Graduation Project | Submitted in Partial Fulfillment of the Requirements of | B.Sc. Degree in Computer Systems Engineering"
+    },
+    {
+      "page": 2,
+      "line_count": 25,
+      "char_count": 2001,
+      "preview": "Abstract | Electric vehicle (EV) charging schedules cannot be judged by total energy demand alone, be- | cause their electrical impact depends on when and where charging occurs within a low-voltage | (LV) feeder. A schedule that satisfies user, fleet, tariff, or aggregator requirements may still cre- | ate local voltage or thermal violations. This thesis addresses that problem through a grid-side | advisory system that evaluates externally supplied EV charging schedules against representative | "
+    },
+    {
+      "page": 3,
+      "line_count": 17,
+      "char_count": 1164,
+      "preview": "Acknowledgement | First and foremost, we would like to thank our supervisor, Dr. Samer Ibrahim Mohamed. | His mentorship went beyond standard academic guidance; his patience and technical insights | were instrumental in navigating the complexities of this research, particularly during the system | design phase. We are grateful for the trust he placed in us to tackle such a challenging topic. | We also extend our gratitude to the Department of Computer Systems Engineering at | MSA University and "
+    },
+    {
+      "page": 4,
+      "line_count": 1,
+      "char_count": 3,
+      "preview": "iv"
+    },
+    {
+      "page": 5,
+      "line_count": 95,
+      "char_count": 2671,
+      "preview": "Contents | Abstract . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . | ii | Acknowledgement | . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . | iii | List of Abbreviations . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . | x"
+    },
+    {
+      "page": 6,
+      "line_count": 140,
+      "char_count": 3597,
+      "preview": "2.5.1 | Surrogate Models for Repeated Grid Assessment . . . . . . . . . . . . . . | 27 | 2.5.2 | Power Networks as Graph-Structured Data | . . . . . . . . . . . . . . . . . | 28 | 2.5.3"
+    },
+    {
+      "page": 7,
+      "line_count": 105,
+      "char_count": 3638,
+      "preview": "3.8.1 | Role of Surrogate Assistance | . . . . . . . . . . . . . . . . . . . . . . . . . | 56 | 3.8.2 | Temporal Feeder Response Assessment . . . . . . . . . . . . . . . . . . . . | 57 | 3.8.3"
+    },
+    {
+      "page": 8,
+      "line_count": 100,
+      "char_count": 3584,
+      "preview": "5 | Testing and Validation | 109 | 5.1 | Evaluation Objectives and Evidence Boundaries . . . . . . . . . . . . . . . . . . . 110 | 5.2 | Evaluation Evidence Base and Dataset Readiness . . . . . . . . . . . . . . . . . . 113 | 5.2.1"
+    },
+    {
+      "page": 9,
+      "line_count": 59,
+      "char_count": 2002,
+      "preview": "6.5.2 | Operational Benefits . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 150 | 6.5.3 | Economic Benefit Pathways . . . . . . . . . . . . . . . . . . . . . . . . . . 151 | 6.5.4 | Limits of Quantitative Cost-Benefit Analysis | . . . . . . . . . . . . . . . . 152 | 6.6"
+    },
+    {
+      "page": 10,
+      "line_count": 37,
+      "char_count": 1100,
+      "preview": "List of Abbreviations | AC Alternating Current | AC-OPF Alternating Current Optimal Power Flow | AC-PF Alternating Current Power Flow | API Application Programming Interface | CPU Central Processing Unit | DC Direct Current | DC-OPF Direct Current Optimal Power Flow"
+    },
+    {
+      "page": 11,
+      "line_count": 19,
+      "char_count": 475,
+      "preview": "MLP Multilayer Perceptron | MVP Minimum Viable Product | NFR Non-Functional Requirement | OOD Out-of-Distribution | OPF Optimal Power Flow | OSM OpenStreetMap | PF Power Flow | PQ Active and Reactive Power Bus"
+    },
+    {
+      "page": 12,
+      "line_count": 1,
+      "char_count": 4,
+      "preview": "xii"
+    },
+    {
+      "page": 13,
+      "line_count": 56,
+      "char_count": 2629,
+      "preview": "List of Figures | 2.1 | Conceptual literature chain for feeder-level EV charging assessment. | The re- | viewed literature is organised from EV charging demand representation and LV | feeder modelling through physical feasibility assessment, repair or control meth- | ods, surrogate screening, and safety-aware advisory logic. | . . . . . . . . . . . . ."
+    },
+    {
+      "page": 14,
+      "line_count": 55,
+      "char_count": 3264,
+      "preview": "3.3 | End-to-end advisory flowchart. Conceptual flow of the advisory methodology | from submitted 48-step EV charging schedule to bounded advisory verdict. The | figure distinguishes the primary assessment path from the evidence-insufficient | escalation path and the conditional correction path, showing that acceptance, | rejection, correction, or escalation must follow from evidence admissibility and | feeder-level assessment rather than from schedule input alone. . . . . . . . . . . . | 51"
+    },
+    {
+      "page": 15,
+      "line_count": 54,
+      "char_count": 2851,
+      "preview": "4.2 | Runtime request-to-response sequence for schedule assessment. | The sequence | shows how a submitted 48-step EV charging schedule moves through request | validation, feeder snapshot resolution, assessment-case construction, physical as- | sessment, model-supported inference, UQ/OOD gating, policy routing, optional | repair and validation, verdict formation, persistence, audit recording, and API | response delivery. The failure path shows that validation or feeder-loading fail-"
+    },
+    {
+      "page": 16,
+      "line_count": 1,
+      "char_count": 4,
+      "preview": "xvi"
+    },
+    {
+      "page": 17,
+      "line_count": 78,
+      "char_count": 2822,
+      "preview": "List of Tables | 3.1 | Canonical classes for feeder condition assessment. . . . . . . . . . . . . . . . . . . | 55 | 3.2 | Advisory verdict formation matrix. . . . . . . . . . . . . . . . . . . . . . . . . . . | 65 | 3.3"
+    },
+    {
+      "page": 18,
+      "line_count": 14,
+      "char_count": 578,
+      "preview": "7.1 | Work Breakdown Structure. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 161 | 7.2 | Division of labour across work packages. . . . . . . . . . . . . . . . . . . . . . . . 163 | 7.3 | Project milestones and deliverables. | . . . . . . . . . . . . . . . . . . . . . . . . . 164 | 7.4"
+    },
+    {
+      "page": 19,
+      "line_count": 32,
+      "char_count": 2199,
+      "preview": "Chapter 1 | Introduction | 1.1 | Background | The integration of electric vehicle (EV) charging fundamentally alters the operational dynamics | of low-voltage (LV) distribution networks, extending far beyond a simple increase in aggregate | electricity demand. EV charging introduces flexible, high-power loads at the grid edge, where | residential feeders, secondary substations, cables, and transformers were designed around more"
+    },
+    {
+      "page": 20,
+      "line_count": 40,
+      "char_count": 3175,
+      "preview": "Consequently, the impact of EV charging cannot be assessed solely by total daily energy con- | sumption. Proposed schedules must instead be evaluated against dynamic physical feeder con- | ditions. The relevant question is whether the proposed charging profile can be accommodated | without causing undervoltage, asset overloading, power flow non-convergence, or operation close | to the security boundary. | This changes the role of computation in EV integration. The operational objective extends b"
+    },
+    {
+      "page": 21,
+      "line_count": 38,
+      "char_count": 3004,
+      "preview": "architecture into a functional computational pipeline requires formalising the exact operational | bottlenecks. This leads directly to the core problem definition. | 1.2 | Problem Definition | This thesis addresses the critical challenge of converting proposed EV charging schedules into | reliable feeder-level advisory decisions. A proposed schedule must be interpreted in relation to a | representative LV feeder, assessed against physical network constraints, and translated into an | actionable "
+    },
+    {
+      "page": 22,
+      "line_count": 42,
+      "char_count": 2970,
+      "preview": "How can proposed EV charging schedules be converted into fast, physically grounded, | uncertainty-aware, and auditable feeder-level advisory decisions for representative | low-voltage networks? | This research question positions the thesis as a complex systems engineering challenge. | A | satisfactory answer must demonstrate that proposed schedules can be assessed efficiently, that | unsafe or uncertain cases trigger conservative escalation, that repair candidates can be physically | verified, a"
+    },
+    {
+      "page": 23,
+      "line_count": 41,
+      "char_count": 3242,
+      "preview": "Together, these research areas motivate the chosen technical direction. Representative feeders | establish the test environment, and physical solvers definitively verify electrical feasibility. To | enable interactive performance, surrogates accelerate inference while uncertainty and OOD | methods supply strict model safety bounds. Finally, runtime integration transforms this entire | pipeline into an auditable advisory service. The next section identifies the specific gap that | remains when th"
+    },
+    {
+      "page": 24,
+      "line_count": 37,
+      "char_count": 2663,
+      "preview": "runtime whose decisions can be rigorously tested, validated, and traced. Consequently, the core | engineering challenge lies in developing and validating an integrated grid-EV advisory system | for representative LV feeders. | 1.5 | Aim and Objectives | The aim of this thesis is to design, implement, and validate a feeder-level Grid–EV advisory sys- | tem that converts proposed EV charging schedules into fast, physically grounded, uncertainty- | aware, and auditable advisory decisions for repres"
+    },
+    {
+      "page": 25,
+      "line_count": 41,
+      "char_count": 2901,
+      "preview": "7. End-to-End Advisory Behaviour: To evaluate end-to-end advisory behaviour across | safe, near-boundary, unsafe, corrected, infeasible, uncertain, and out-of-distribution cases, | using advisory verdict consistency, decision-record completeness, traceability validation, | and representative scenario outcomes. | Together, these objectives answer the research question by linking physical feeder assessment, | fast prediction, model trustworthiness, correction, verification, runtime advisory execut"
+    },
+    {
+      "page": 26,
+      "line_count": 40,
+      "char_count": 3019,
+      "preview": "feeder cases. Scenario generation, AC power flow analysis, operational risk labelling, and | structured data records are systematically integrated to ensure that schedule inputs trace | directly to feeder-level physical evidence. This provides the data and validation foundation | needed for subsequent model assessment and advisory testing. | 3. A safety-focused evaluation of surrogate feeder-response prediction. This thesis | evaluates surrogate inference based on its suitability for safety-rele"
+    },
+    {
+      "page": 27,
+      "line_count": 27,
+      "char_count": 1899,
+      "preview": "1.8 | Structure of the Thesis | This thesis advances from the foundational motivation for feeder-level EV schedule assessment | to the design, implementation, and rigorous evaluation of the integrated advisory system. | Chapter 1 introduces the research context, problem definition, technical positioning, research | gap, aim, objectives, and contributions. It establishes the core architectural challenge of | converting proposed EV charging schedules into reliable feeder-level advisory decisions. "
+    },
+    {
+      "page": 28,
+      "line_count": 1,
+      "char_count": 3,
+      "preview": "10"
+    },
+    {
+      "page": 29,
+      "line_count": 29,
+      "char_count": 1852,
+      "preview": "Chapter 2 | Review of Literature | Electric vehicle (EV) charging creates a distribution network problem because its impact de- | pends on when and where charging demand appears. Recent low-voltage impact and smart | meter studies show that uncoordinated EV charging can create feeder-specific voltage and load- | ing stress that is not captured by aggregate demand alone [2, 1]. For this reason, grid-side | assessment treats charging schedules as time-indexed, location-tagged load injections whose"
+    },
+    {
+      "page": 30,
+      "line_count": 37,
+      "char_count": 2923,
+      "preview": "Figure 2.1: | Conceptual literature chain for feeder-level EV charging assessment. | The re- | viewed literature is organised from EV charging demand representation and LV feeder mod- | elling through physical feasibility assessment, repair or control methods, surrogate screening, | and safety-aware advisory logic. | why this is difficult in the European context, noting that LV techno-economic data are scattered | across open grids, articles, reports, and country-specific sources, and that avail"
+    },
+    {
+      "page": 31,
+      "line_count": 5,
+      "char_count": 296,
+      "preview": "Figure 2.2: Key dimensions that determine the feeder-level impact of an EV charging schedule. | Charging risk depends on when demand appears, where it connects, how fast energy is delivered, | how much energy is required, the background demand level, and the local voltage or thermal | constraints. | 13"
+    },
+    {
+      "page": 32,
+      "line_count": 41,
+      "char_count": 3628,
+      "preview": "constraints inside a formulation for EV hosting capacity based on optimal power flow (OPF) [13]. | Fani et al. demonstrate that while dynamic operating envelopes increase network-aware hosting | capacity, they also shift the primary bottleneck from physical voltage violations to degraded | charging service quality [14]. This result shows that the model output is not only ”voltage safe” | or ”unsafe”; it can encode a compromise between grid feasibility and user service. | Other digital-twin detai"
+    },
+    {
+      "page": 33,
+      "line_count": 41,
+      "char_count": 3439,
+      "preview": "fragility of this procedure. Total network length deviates substantially depending on whether | service drops are included, and some generated networks do not converge under power flow sim- | ulation [15]. This shows that street or building data can constrain a graph, but cannot prove | the electrical topology. | McGarry et al. take a different route by using DSO geographic information system data for Scot- | tish LV networks, including substations, cables, overhead lines, service locations, and"
+    },
+    {
+      "page": 34,
+      "line_count": 43,
+      "char_count": 3408,
+      "preview": "load placement. Computationally, it must define the temporal resolution, solver configurations, | convergence criteria, and validation scope. Baecker et al. show one version of this by making | PyLoVo an open tool with explicit input and output formats, including pandapower JSON | networks [5]. | Lundblad et al. | show another by calibrating and validating REGAL against | real-world data and reporting the geographic scale at which the model is and is not accurate | [6]. These checks do not make "
+    },
+    {
+      "page": 35,
+      "line_count": 4,
+      "char_count": 228,
+      "preview": "Figure 2.3: Qualitative trade-off between physical fidelity and screening speed across reviewed | method families. The matrix summarises general tendencies in the literature rather than mea- | sured performance from this thesis. | 17"
+    },
+    {
+      "page": 36,
+      "line_count": 43,
+      "char_count": 3469,
+      "preview": "parameters and component identity matter. | Approximate formulations enter the review with narrower claims. Originating in radial dis- | tribution circuit modelling, the branch flow tradition directly models power flow using branch | parameters, such as powers, currents, and voltage magnitudes, rather than relying solely on | nodal injections. | Farivar and Low advance this approach by demonstrating that angle and | conic relaxations make OPF computationally tractable, achieving exactness for ra"
+    },
+    {
+      "page": 37,
+      "line_count": 44,
+      "char_count": 3519,
+      "preview": "than directly empirical. It shows that learning-based speedups often require a physics-based re- | construction or correction layer because raw neural predictions can violate constraints. For EV | schedule screening, this supports using AC power flow as a conservative feasibility reference and | using faster approximations or surrogates only when their errors are measured against voltage | and thermal margins, not only against average numerical loss. | Steady-state AC power flow therefore remain"
+    },
+    {
+      "page": 38,
+      "line_count": 39,
+      "char_count": 3396,
+      "preview": "how much charging energy is curtailed or shifted to maintain those limits. Their small Belgian | feeder case shows voltage as the passive hosting capacity limiting factor across the charging | energy scenarios, but after applying dynamic operating envelopes (DOEs), the limiting factor | becomes aggregated QoS [14]. A schedule may therefore be electrically feasible only because | user service quality has been degraded, and treating both outcomes as simply ”feasible” would | hide a system-level co"
+    },
+    {
+      "page": 39,
+      "line_count": 44,
+      "char_count": 3505,
+      "preview": "2.3.3 | Optimal Power Flow for Repair and Benchmark Decisions | Optimal power flow is relevant to EV schedule assessment when the task moves from detect- | ing an unsafe operating point to identifying an admissible adjustment. The evidence is not | uniform, however. Gupta et al. do not present OPF as a simple after-the-fact repair step. | Their framework first computes a day-ahead dispatch plan for the grid connection point, then | tracks this plan using real-time model predictive control by uti"
+    },
+    {
+      "page": 40,
+      "line_count": 42,
+      "char_count": 3152,
+      "preview": "outputs still require verification against the voltage and thermal margins used to define the | original violation. Full nonlinear AC-OPF is more expensive, yet it remains a useful reference | on small benchmark cases or selected near-limit cases where approximate repair may hide volt- | age sensitivity, line-flow coupling, or reactive power effects [13]. In a computational workflow, | the relevant comparison is not only solver runtime. The benchmark must also link the initial | schedule input t"
+    },
+    {
+      "page": 41,
+      "line_count": 44,
+      "char_count": 3473,
+      "preview": "such as departure SoC, battery capacity, charger limits, and efficiency constrain decision vari- | ables such as charge rate and charging duration [3]. The charge rate assumption is therefore | a hardware and communication constraint, not only a modelling choice. Continuously variable | charging gives finer feeder-level demand shaping, while discrete or on-off charging is closer to | many residential implementations because it is cheaper and simpler to control [3]. A schedule | that relies on sm"
+    },
+    {
+      "page": 42,
+      "line_count": 42,
+      "char_count": 3586,
+      "preview": "Direct interventions include load reduction, time shifting, curtailable load, direct load control, | and demand side bidding. Price-based programmes rely on ToU, critical peak pricing, and real- | time pricing. For EV schedule screening, these categories imply different service costs. Shifting | preserves the requested energy by moving charging within the connection window. Curtailment | restores grid feasibility by reducing the total energy delivered. Price-based response can en- | courage eith"
+    },
+    {
+      "page": 43,
+      "line_count": 43,
+      "char_count": 3465,
+      "preview": "time steps, and post-repair margins. Without those distinctions, a surrogate may learn that a | schedule is ”repairable” while losing the operational reason, such as unused slack in the connec- | tion window, controllable charge rate, acceptable curtailment, reactive support capability, or a | centralised optimisation assumption that may not hold at deployment. | 2.4.3 | Repair as Constrained Optimisation and Structured Supervision | Scheduled repair is often described as optimisation, but the c"
+    },
+    {
+      "page": 44,
+      "line_count": 41,
+      "char_count": 3355,
+      "preview": "ity, but the limiting factor shifts from voltage incidents in the passive case to aggregated QoS in | the network-aware case [14]. Customers located farther from the transformer experience more | significant reductions in QoS, revealing a locational fairness cost that a binary feasibility label | would fail to capture [14]. Repair can therefore increase apparent capacity while redistributing | service degradation. | The selection of an optimisation algorithm introduces further trade-offs. Mohant"
+    },
+    {
+      "page": 45,
+      "line_count": 42,
+      "char_count": 3366,
+      "preview": "preserve the diagnostic structure needed for grid-aware assessment, rather than only reproducing | aggregate safe or unsafe decisions [18, 19]. Graph neural networks (GNNs) are relevant because | they treat the electrical grid as a structured graph rather than a flat vector of values, thereby | preserving topological relationships. | 2.5.1 | Surrogate Models for Repeated Grid Assessment | Surrogate models become relevant when feeder assessment is repeated over many load, EV | placement, or sched"
+    },
+    {
+      "page": 46,
+      "line_count": 44,
+      "char_count": 3512,
+      "preview": "physical laws [27]. This avoids the cost of generating labelled solver outputs for every training | case and allows training over changes in injections, branch characteristics, and topology. The | price is a different validation burden: the model is judged by correlation and deviation from | Newton–Raphson rather than by supervised recovery of known solver labels. For an EV advisory | pipeline, this distinction matters because unsupervised physical residuals do not automatically | produce the di"
+    },
+    {
+      "page": 47,
+      "line_count": 27,
+      "char_count": 2354,
+      "preview": "Figure 2.4: Qualitative comparison of reviewed method families for feeder-level EV schedule | assessment. Filled markers indicate stronger capability for the corresponding dimension; the | comparison is a literature synthesis rather than an experimental ranking. | edge, and the original network connectivity is preserved while voltage, angle, active power, and | reactive power quantities are predicted or completed [19]. This encoding matches the common | bus-branch abstraction, but it is not the "
+    },
+    {
+      "page": 48,
+      "line_count": 44,
+      "char_count": 3671,
+      "preview": "Typed graph models challenge the standard bus-node and line-edge convention. Lopez-Garcia | and Dom´ınguez-Navarro argue that power grid elements are not homogeneous graph objects. | Slack buses, active power-voltage (PV) buses, active and reactive power (PQ) buses, and | branches possess different features and expected outputs [27]. Their typed graph neural network | treats different element categories as different node types and trains the solver by minimising | physical law violations rather "
+    },
+    {
+      "page": 49,
+      "line_count": 41,
+      "char_count": 3546,
+      "preview": "2.5.3 | Node, Edge, and Graph-Level Prediction Targets | The prediction target determines whether a surrogate can only evaluate a schedule or also ex- | plain the constraint that made it risky. A graph-level classifier could reduce a feeder scenario to | a single output, such as a binary safety label or stress class, making it attractive for high-volume | triage. However, a graph label discards the bus, branch, transformer, phase, and time-step in- | formation needed for repair or operator inter"
+    },
+    {
+      "page": 50,
+      "line_count": 44,
+      "char_count": 3439,
+      "preview": "systems, where merging all phases into one vector can obscure phase asymmetry [30]. Pow- | erFlowMultiNet addresses this by building a multigraph from the Open Distribution System | Simulator (OpenDSS) and PyDSS, storing active and reactive power per phase at nodes, rep- | resenting lines and transformers as phase-specific edges, and recording bus voltage magnitude | and angle as node regression targets [30]. For LV EV hosting capacity advisory work, this is | directly relevant. A graph-level ve"
+    },
+    {
+      "page": 51,
+      "line_count": 43,
+      "char_count": 3140,
+      "preview": "constraint boundary. Work on imbalanced regression and class imbalance is therefore relevant | when stress labels include safe, near-limit, and violation regions rather than a single balanced | target [31, 32]. | While GNNs offer an appropriate modelling family for graph-structured data, they do not | remove the need for careful graph construction, label definition, split design, and boundary cov- | erage. Studies that generate datasets for surrogate advisory models must explicitly document | ho"
+    },
+    {
+      "page": 52,
+      "line_count": 43,
+      "char_count": 3496,
+      "preview": "is not simply that rare labels are difficult. They show that continuous target imbalance differs | from class imbalance because nearby target values share information and because empirical label | density does not necessarily reflect the effective imbalance seen by the model [31]. Applied to | feeder advisory tasks, a margin just above a limit and a margin just below it may be electrically | close but decision-critical. Binning such cases into safe and unsafe classes can hide the region | where "
+    },
+    {
+      "page": 53,
+      "line_count": 40,
+      "char_count": 3236,
+      "preview": "uncertainty can remain in the fast path. A schedule with narrow headroom, ensemble disagree- | ment, a wide conformal interval, or a calibration gap should be routed to AC power flow or | OPF-based assessment. Uncertainty therefore functions as an escalation trigger rather than as | a guarantee of safety. | 2.6.3 | Out-of-Distribution Detection and Escalation | OOD detection addresses a different failure mode from ordinary uncertainty. The survey by | Yang et al. categorises anomaly detection, n"
+    },
+    {
+      "page": 54,
+      "line_count": 41,
+      "char_count": 3359,
+      "preview": "than flat feature attribution because the explanation incorporates relational structure. The lim- | itation is that the returned subgraph explains how the GNN derives its prediction rather than | the physical cause of the feeder violation. If the surrogate has learned an artefact from synthetic | topology or imbalanced labels, the explanation can faithfully expose the model’s dependence | on that artefact without validating its physical accuracy. | The survey by Kakkad et al. provides a useful f"
+    },
+    {
+      "page": 55,
+      "line_count": 26,
+      "char_count": 2003,
+      "preview": "Figure 2.5: Literature gap motivating feeder-level EV schedule assessment. | Existing work | provides strong foundations in feeder physics, topology-aware graph surrogates, and trustworthy | machine learning, but these streams are often treated separately rather than integrated for | safety-aware EV schedule screening. | assumptions. Their limitation is equally important: representativeness remains conditional on | spatial scale, validation data, transformer placement assumptions, cable dimensio"
+    },
+    {
+      "page": 56,
+      "line_count": 31,
+      "char_count": 2662,
+      "preview": "therefore cannot be evaluated only by average voltage or angle error. The relevant question is | whether the surrogate preserves the safety decision near voltage and thermal limits, particularly | during rare high-stress cases, across synthetic feeders, and under out-of-distribution charging | patterns. | The machine learning risk extends beyond ordinary overfitting. Kapoor and Narayanan show | that data leakage can arise from data collection, preprocessing, sampling, non-independent | training "
+    },
+    {
+      "page": 57,
+      "line_count": 31,
+      "char_count": 2116,
+      "preview": "Chapter 3 | Methodology and System Design | The completed feeder-level grid-EV advisory system translates externally supplied electric ve- | hicle (EV) charging schedules into bounded advisory decisions by interpreting them within | representative low-voltage (LV) feeder conditions. The central transformation progresses from | a submitted 48-step EV charging schedule, to a feeder-level assessment case, to an advisory | verdict. | The core architecture orchestrates how schedule representation, fe"
+    },
+    {
+      "page": 58,
+      "line_count": 40,
+      "char_count": 3263,
+      "preview": "transform the schedule from a user-facing charging profile into an electrical assessment object | whose consequences can be judged against strict feeder-level feasibility criteria. | Assessment evidence is subsequently produced through a combination of physical and surrogate- | assisted evaluation. Steady-state alternating current (AC) power-flow evidence provides the | reference basis for interpreting voltage behaviour, loading conditions, convergence, and operat- | ing margins. Surrogate-assis"
+    },
+    {
+      "page": 59,
+      "line_count": 35,
+      "char_count": 2615,
+      "preview": "A : (S, F, C) →D | where A is the advisory evaluation function and D is the resulting advisory decision. | The decision D belongs to the bounded classification space. | D ∈accept, reject, repair, escalate | An accept decision indicates that the submitted schedule is compatible with the assessed feeder | conditions under the defined constraints. A reject decision indicates that the schedule violates | the feeder operating criteria or cannot be supported under the assessed conditions. A repair | d"
+    },
+    {
+      "page": 60,
+      "line_count": 40,
+      "char_count": 2898,
+      "preview": "schedule assumptions, absolute evidence authority, and the specific operational claims actively | excluded from the architectural scope. | 3.3.1 | Feeder-Level System Scope | The system scope remains strictly constrained to low-voltage (LV) feeder-level advisory evalua- | tion. Its fundamental role involves assessing externally supplied electric vehicle (EV) charging | schedules under representative feeder conditions to determine whether the proposed demand | remains supportable within defined e"
+    },
+    {
+      "page": 61,
+      "line_count": 39,
+      "char_count": 2993,
+      "preview": "applied over the corresponding assessment interval. The system consequently interprets the | schedule strictly as a structured temporal load profile rather than a single aggregate energy | request. | The system evaluates feeder response exclusively under steady-state operating assumptions. | The methodology computes voltage behaviour, branch and transformer loading, convergence or | feasibility indications, and operating margins across the entire assessment horizon. It explicitly | excludes the "
+    },
+    {
+      "page": 62,
+      "line_count": 41,
+      "char_count": 2901,
+      "preview": "3.3.5 | Evidence-Status Discipline | The architecture actively enforces a strict hierarchy differentiating among measured, projected, | inferred, surrogate-supported, canary-limited, and target-based evidence. | This fundamental | distinction actively prevents observed, provisional, assumed, and required data points from | achieving equivalence. | Measured evidence possesses the highest authority as it derives directly from executed assess-"
+    },
+    {
+      "page": 63,
+      "line_count": 40,
+      "char_count": 2990,
+      "preview": "3.4.1 | Requirement Derivation | The central design requirement is the ability to evaluate a complete EV charging schedule | against representative LV feeder conditions. The advisory problem cannot be resolved through | the examination of a single interval, aggregate energy value, or unconstrained charging objective. | The methodology must explicitly support full-horizon interpretation of the submitted schedule | as a feeder-impacting temporal demand profile. | The requirements also arise from t"
+    },
+    {
+      "page": 64,
+      "line_count": 41,
+      "char_count": 2651,
+      "preview": "pretation of feeder responses while operating strictly subordinate to physically grounded feasi- | bility reasoning. | FR6. | Uncertainty and OOD Detection: The methodology must detect when evidence | is compromised by uncertainty or unsupported operating conditions. These conditions must | restrict the admissibility of the evidence prior to its use in advisory reasoning. | FR7. | Policy Control Routing: The methodology must route cases through rigid policy"
+    },
+    {
+      "page": 65,
+      "line_count": 39,
+      "char_count": 2673,
+      "preview": "NFR4. Evidence-Bounded Reasoning: The methodology must preserve evidence-bounded | reasoning. Advisory conclusions must never exceed the authority of the evidence used to support | them, and weaker forms of evidence must never override stronger physical indications. | NFR5. Temporal Fidelity: The methodology must maintain temporal fidelity across the | complete 48-step horizon. The assessment must not collapse the schedule into a static snapshot, | an average condition, or an isolated representa"
+    },
+    {
+      "page": 66,
+      "line_count": 42,
+      "char_count": 2935,
+      "preview": "3.5.1 | Layered Methodology View | The methodology is organised into six conceptual layers. | These layers describe the logical | responsibilities of the advisory system at the methodological level and should not be interpreted | as software modules or implementation components. | The feeder representation layer provides the assessment context in which a submitted schedule | is interpreted. It contains the representative LV feeder conditions, connection context, baseline"
+    },
+    {
+      "page": 67,
+      "line_count": 7,
+      "char_count": 536,
+      "preview": "Figure 3.1: Layered methodology stack. Conceptual decomposition of the feeder-level ad- | visory methodology into representation, physical feasibility evidence, surrogate-assisted tempo- | ral assessment, uncertainty and OOD gating, correction and validation, and advisory decision | formation. The figure shows the upward progression from schedule–feeder representation to | bounded advisory verdict formation, while emphasizing that evidence authority increases only | when evidence remains admissi"
+    },
+    {
+      "page": 68,
+      "line_count": 5,
+      "char_count": 461,
+      "preview": "Figure 3.2: High-level advisory system architecture. Conceptual block-level structure of the advisory methodology. The figure shows how a | submitted 48-step EV charging schedule and representative LV feeder context form a schedule–feeder assessment case, which is evaluated through | physical and temporal evidence layers before passing through evidence-bounded policy control, optional correction, post-repair validation, and final | advisory verdict formation. | 50"
+    },
+    {
+      "page": 69,
+      "line_count": 18,
+      "char_count": 1177,
+      "preview": "3.5.3 | End-to-End Advisory Flow Diagram | Figure 3.3 presents the end-to-end advisory flow as a methodological sequence, including the | primary assessment path, evidence insufficiency path, and conditional correction path. | Figure 3.3: End-to-end advisory flowchart. Conceptual flow of the advisory methodology | from submitted 48-step EV charging schedule to bounded advisory verdict. The figure dis- | tinguishes the primary assessment path from the evidence-insufficient escalation path and the"
+    },
+    {
+      "page": 70,
+      "line_count": 40,
+      "char_count": 2649,
+      "preview": "full sequence diagram is presented after those methodological layers have been established. | This sequence diagram is limited to methodological interaction. | It does not represent soft- | ware services, communication protocols, deployment lifecycle, data storage, or infrastructure | behaviour. | 3.6 | Representative Feeder and Schedule Case Representation | The advisory methodology operates on paired assessment objects, explicitly linking an externally"
+    },
+    {
+      "page": 71,
+      "line_count": 38,
+      "char_count": 2804,
+      "preview": "The schedule remains an external input to the advisory system. The architecture neither gen- | erates it nor treats it as an internal optimisation output. The representation is strictly limited | to the submitted charging demand pattern and its direct interpretation as a feeder-level load. | 3.6.3 | Schedule-to-Feeder Assessment Case | The central methodological object is the schedule-feeder assessment case. This case explicitly | pairs the submitted schedule with its corresponding representativ"
+    },
+    {
+      "page": 72,
+      "line_count": 43,
+      "char_count": 2838,
+      "preview": "3.7.1 | AC Power-Flow Evidence Role | AC power-flow evidence functions as the reference basis for interpreting steady-state feeder | feasibility. | It explicitly connects the submitted charging demand to the resulting electrical | condition of the representative LV feeder, providing structured data regarding voltage behaviour, | loading conditions, and operating feasibility within the assessed context. | Within the advisory methodology, AC power-flow evidence transcends mere numerical output."
+    },
+    {
+      "page": 73,
+      "line_count": 77,
+      "char_count": 2579,
+      "preview": "A clearly feasible condition demonstrates compliance with electrical constraints and maintains | sufficient distance from relevant operating boundaries. A near-boundary condition occurs when | the feeder state approaches a voltage, loading, or feasibility limit, even without an explicit | violation. A violation or infeasible condition emerges when the evidence proves the feeder state | fails the applicable operating criteria or defies valid steady-state operation. | Operating margins dictate adv"
+    },
+    {
+      "page": 74,
+      "line_count": 41,
+      "char_count": 2728,
+      "preview": "ordinary comfortable feasibility. VIOLATION denotes a state where voltage or loading evi- | dence confirms the breach of applicable constraints. INFEASIBLE denotes a mathematical or | physical failure where the feeder state defies interpretation as a valid operating condition. | These categories act as methodological interpretation frameworks rather than raw model out- | puts, implementation labels, or algorithmic products. Their purpose is to enforce a stable con- | ceptual policy for interpret"
+    },
+    {
+      "page": 75,
+      "line_count": 39,
+      "char_count": 2532,
+      "preview": "proves necessary because the advisory problem relies heavily on the precise timing of feeder | stress rather than total charging demand alone. | Surrogate-assisted assessment fundamentally cannot replace physical feasibility evidence and | structurally cannot independently dictate schedule acceptance or rejection. The generated out- | puts function exclusively as supplementary evidence requiring strict interpretation against hard | feeder-level constraints, operating margins, uncertainty status,"
+    },
+    {
+      "page": 76,
+      "line_count": 40,
+      "char_count": 2660,
+      "preview": "3.8.4 | Safety-Sensitive Temporal Interpretation | Temporal interpretation fundamentally requires absolute sensitivity to limiting intervals. | A | schedule mathematically cannot qualify as acceptable simply because its average temporal be- | haviour appears benign while short-duration violations, near-boundary spikes, or concentrated | stress periods manifest within the horizon. | Worst-case and peak stress periods consequently dictate primary methodological importance."
+    },
+    {
+      "page": 77,
+      "line_count": 43,
+      "char_count": 2877,
+      "preview": "3.9.2 | Out-of-Distribution Support Boundary | Out-of-distribution (OOD) conditions trigger when a submitted schedule and feeder case falls | outside the rigorously supported assessment regime. | These anomalies emerge from atypical | charging patterns, unusual feeder characteristics, novel operating states, or complex electrical | interactions inadequately represented within the foundational evidence base. | The OOD boundary strictly restricts predictive generalisation. Evidence appearing mathe"
+    },
+    {
+      "page": 78,
+      "line_count": 6,
+      "char_count": 557,
+      "preview": "Figure 3.4: Evidence-bounded policy gate decision tree. Conceptual decision architecture governing the admissibility of assessment evidence | for advisory reasoning. The schematic illustrates how support boundary status, uncertainty acceptability, evidence status sufficiency, and physical | condition admissibility route cases toward acceptance consideration, rejection consideration, correction consideration, or escalation. | The gate | operates strictly as a control mechanism over evidence utili"
+    },
+    {
+      "page": 79,
+      "line_count": 41,
+      "char_count": 2810,
+      "preview": "The policy gate operates explicitly as an evidence utilisation control mechanism, remaining | entirely distinct from final advisory decision formation. It fundamentally prevents premature | schedule acceptance based on weak, uncertain, projected, inferred, or out-of-support predictive | evidence. | 3.10 | Correction Candidate and OPF-Aware Repair Methodol- | ogy | With ethical admissibility strictly governed by the policy gate, the architecture initiates a"
+    },
+    {
+      "page": 80,
+      "line_count": 43,
+      "char_count": 3077,
+      "preview": "The corrected schedule must therefore maintain electrical coherence. | It must alleviate the | specific feeder stress preventing direct acceptance while preserving the integrity of the time- | indexed demand profile. Consequently, the correction pathway remains exclusively feasibility- | oriented, explicitly rejecting preference-oriented or market-oriented objectives. | 3.10.3 | All-Horizon Correction Boundary | Correction must evaluate the full 48-step schedule horizon."
+    },
+    {
+      "page": 81,
+      "line_count": 40,
+      "char_count": 2733,
+      "preview": "context lacks sufficient hosting margin, or no acceptable candidate exists within the defined | constraints. | The methodology preserves the diagnostic meaning of unsuccessful corrections. The system | must not obscure a failed repair attempt behind a generic advisory outcome, nor treat it as | equivalent to a schedule that bypassed the correction pathway entirely. The operational driver | behind the repair failure remains attached to the evidence set available for subsequent advisory | reasonin"
+    },
+    {
+      "page": 82,
+      "line_count": 5,
+      "char_count": 476,
+      "preview": "Figure 3.5: Correction and OPF-aware repair loop. Conceptual repair pathway for schedules that cannot be directly accepted under feeder- | level evidence constraints. The figure shows that correction is conditional, that the original schedule remains visible, and that an OPF-aware | repaired schedule is only a candidate until post-repair AC power-flow validation confirms its feasibility. Repair failure is preserved as diagnostic | evidence rather than hidden or overwritten. | 64"
+    },
+    {
+      "page": 83,
+      "line_count": 90,
+      "char_count": 2855,
+      "preview": "An escalate verdict indicates the available evidence proves mathematically insufficient to sup- | port a confident, bounded conclusion. Escalation applies whenever evidence remains uncertain, | unsupported, incomplete, or definitively outside the admissible boundary for automated accep- | tance or rejection. | Specific evidential bases, absolute blocking conditions, and traceability requirements strictly | govern the formation of each respective advisory verdict. | Table 3.2: Advisory verdict fo"
+    },
+    {
+      "page": 84,
+      "line_count": 100,
+      "char_count": 2733,
+      "preview": "Table 3.3: Evidence type and decision authority matrix. | Evidence type | Role in decision reasoning | Authority level | Cannot establish | alone | Physical feasibil- | ity evidence"
+    },
+    {
+      "page": 85,
+      "line_count": 39,
+      "char_count": 2771,
+      "preview": "canary-limited, or target-based evidence as equivalent data structures. The strength of the final | advisory conclusion must remain rigidly aligned with the hierarchical status of its supporting | evidence. | The decision rationale fundamentally preserves materially distinct feeder-level conditions. A | schedule rejected due to direct constraint violations differs structurally from a schedule escalated | due to insufficient evidence. A schedule demanding repair diverges categorically from a sche"
+    },
+    {
+      "page": 86,
+      "line_count": 5,
+      "char_count": 544,
+      "preview": "Figure 3.6: Advisory request lifecycle sequence diagram. Abstract sequence view of a submitted advisory request across the methodological | layers of the system. The figure shows the interaction between the external schedule source, advisory evaluation process, representative feeder | context, physical evidence layer, temporal evidence layer, policy gate, correction and validation pathway, and advisory response. The sequence is | conceptual and does not represent software services, APIs, deploym"
+    },
+    {
+      "page": 87,
+      "line_count": 26,
+      "char_count": 1968,
+      "preview": "Figure 3.7: Conceptual advisory dashboard. Abstract decision-facing representation of the | advisory outcome. The figure illustrates how submitted schedule information, representative | feeder context, physical feasibility evidence, temporal evidence support, evidence authority, | correction and validation status, advisory verdict, and traceable rationale may be organised for | interpretation. The displayed verdict and statuses are illustrative of the decision-view structure | and should not be "
+    },
+    {
+      "page": 88,
+      "line_count": 40,
+      "char_count": 2823,
+      "preview": "Correction and validation separation. A mere correction candidate must remain struc- | turally distinct from a fully validated corrected alternative. Post-repair physical validation acts | as an absolute prerequisite before any corrected schedule achieves an acceptance level conclusion. | Evidence status integrity. | Measured, projected, inferred, surrogate-supported, canary- | limited, and target-based evidence must continuously retain distinct evidential weights. Lim- | ited or projected evide"
+    },
+    {
+      "page": 89,
+      "line_count": 21,
+      "char_count": 1346,
+      "preview": "ing smoke tests into general operational evidence, or framing abstract acceptance targets as | established empirical outcomes. | Loss of temporal fidelity. The workflow impermissibly reduces the full 48-step schedule hori- | zon into an aggregate, average, or isolated temporal interval, fundamentally obscuring critical | limiting conditions. | Verdict without feeder rationale. The final advisory category lacks a deterministic con- | nection back to physical evidence, margin status, uncertainty g"
+    },
+    {
+      "page": 90,
+      "line_count": 1,
+      "char_count": 3,
+      "preview": "72"
+    },
+    {
+      "page": 91,
+      "line_count": 29,
+      "char_count": 2284,
+      "preview": "Chapter 4 | Implementation | The implemented grid-side electric vehicle (EV) charging advisory system receives externally | supplied EV charging schedules, evaluates them against a representative low-voltage (LV) | feeder context, and returns bounded advisory decisions supported by physical evidence, model- | supported assessment, trustworthiness controls, repair logic, validation, persistence, and audit | traceability. | The architecture demonstrates a working research-grade runtime. It establi"
+    },
+    {
+      "page": 92,
+      "line_count": 41,
+      "char_count": 3142,
+      "preview": "Strict evidence status discipline governs the architectural claims. Measured runtime components | constitute implemented artefacts. Smoke-tested or canary-tested components represent limited- | scope implementation evidence. Research implementation components serve experimental use, | while projected deployment features and unevidenced capabilities remain outside completed | system behaviour. This distinction prevents the overstatement of evidential maturity across | the integrated physical simu"
+    },
+    {
+      "page": 93,
+      "line_count": 76,
+      "char_count": 2892,
+      "preview": "feasibility through physical validation before influencing the final response. Persistence and | audit services preserve the execution trace. | The architecture classifies implementation evidence according to its demonstrated status. Mea- | sured components rely on implemented runtime services, stored records, execution paths, mani- | fests, or concrete examples. Measured canary components operate under limited controlled con- | ditions, including the all-horizon second-order cone programming (S"
+    },
+    {
+      "page": 94,
+      "line_count": 71,
+      "char_count": 2942,
+      "preview": "Implementation area | Evidence status | Chapter 4 claim | Policy | routing | and | verdict formation | Measured"
+    },
+    {
+      "page": 95,
+      "line_count": 34,
+      "char_count": 2326,
+      "preview": "trustworthiness and routing logic, invokes repair and validation where required, forms the ad- | visory response, and persists the execution trace for dashboard and audit inspection. | Figure 4.1 summarises the implemented grid-side advisory runtime and shows how externally | supplied schedules move through the bounded backend architecture. | The architecture functions as a service-oriented pipeline rather than a monolithic script. Each | major stage executes a specific implementation responsibi"
+    },
+    {
+      "page": 96,
+      "line_count": 6,
+      "char_count": 506,
+      "preview": "Figure 4.1: Implemented grid-side advisory runtime architecture. | The figure shows the external EV-side schedule provider outside the grid- | side boundary and the implemented backend workflow from FastAPI request intake through validation, feeder snapshot loading, assessment-case | construction, physical assessment, feature construction, surrogate inference, trustworthiness gating, policy routing, repair, post-repair validation, | verdict formation, persistence, audit, and dashboard-facing pre"
+    },
+    {
+      "page": 97,
+      "line_count": 107,
+      "char_count": 2412,
+      "preview": "Table 4.2: Runtime technology stack and implementation role. | Runtime layer | Implemented technology or | interface | Implementation role | Backend advisory ser- | vice | FastAPI"
+    },
+    {
+      "page": 98,
+      "line_count": 46,
+      "char_count": 2890,
+      "preview": "Runtime layer | Implemented technology or | interface | Implementation role | Dashboard-facing | pre- | sentation | Advisory output and inspection"
+    },
+    {
+      "page": 99,
+      "line_count": 59,
+      "char_count": 2746,
+      "preview": "The endpoint surface remains intentionally narrow. It exposes only the functions required for | advisory operation, retrieval, and inspection. Internal solver routines, raw model training data, | model promotion controls, and EV-side reinforcement learning functions operate entirely outside | the external API. | Table 4.3: Runtime API endpoint summary. | Method | Endpoint | Runtime purpose"
+    },
+    {
+      "page": 100,
+      "line_count": 6,
+      "char_count": 626,
+      "preview": "Figure 4.2: Runtime request-to-response sequence for schedule assessment. The sequence shows how a submitted 48-step EV charging schedule moves | through request validation, feeder snapshot resolution, assessment-case construction, physical assessment, model-supported inference, UQ/OOD | gating, policy routing, optional repair and validation, verdict formation, persistence, audit recording, and API response delivery. The failure path | shows that validation or feeder-loading failures are stored "
+    },
+    {
+      "page": 101,
+      "line_count": 47,
+      "char_count": 2235,
+      "preview": "Listing 4.1: Abbreviated schedule assessment request. | { | \"request_id\": \"req_example_001\", | \"provider_id\": \"external_ev_scheduler\", | \"feeder_id\": \"lv_feeder_example_001\", | \"connection_point_id\": \"bus_014\", | \"schedule_horizon\": 48, | \"time_index\": [0, 1, 2, 3, \"...\", 47],"
+    },
+    {
+      "page": 102,
+      "line_count": 47,
+      "char_count": 1792,
+      "preview": "\"connection_point_id\": \"connection point was not found in the selected feeder snapshot\" | }, | \"audit_id\": \"audit_req_invalid_001\" | } | A successful assessment yields a typed advisory response. | The response avoids embedding | volumetric internal solver outputs, model outputs, gate records, repair records, or validation | records. Instead, it returns the advisory verdict, reason codes, selected evidence summaries,"
+    },
+    {
+      "page": 103,
+      "line_count": 36,
+      "char_count": 2879,
+      "preview": "ment pipeline. It ensures every valid schedule undergoes evaluation strictly after binding to a | feeder snapshot and operating constraint context. Furthermore, it establishes a traceable rela- | tionship between the submitted request, assessment case, evidence records, advisory response, | and audit record, providing the structural foundation for the entire runtime process. | 4.4 | Feeder Context and Assessment-Case Construction | A submitted EV charging schedule cannot undergo isolated assessm"
+    },
+    {
+      "page": 104,
+      "line_count": 4,
+      "char_count": 415,
+      "preview": "Figure 4.3: Construction of a feeder-specific assessment case. The figure shows how the submitted 48-step schedule is bound to a representative | feeder snapshot, connection point, baseline demand context, operating constraints, solver context, and feature-schema reference before downstream | physical assessment, feature construction, repair, validation, verdict formation, and audit reconstruction are performed. | 86"
+    },
+    {
+      "page": 105,
+      "line_count": 99,
+      "char_count": 2934,
+      "preview": "Table 4.4: Feeder snapshot evidence and assessment role. | Feeder or snapshot at- | tribute | Implemented | value | or | evi- | dence status"
+    },
+    {
+      "page": 106,
+      "line_count": 39,
+      "char_count": 3089,
+      "preview": "Feature construction extracts admissible data from it to generate model-facing tensors. Repair | and validation routines use it to test candidate schedules against the same feeder context. | Verdict formation and audit operations trace back to it to reconstruct the evidential basis of | the response. | The runtime verifies that the submitted connection point exists within the selected feeder snap- | shot before assessment proceeds. If the feeder identifier fails to resolve, the connection point "
+    },
+    {
+      "page": 107,
+      "line_count": 49,
+      "char_count": 2894,
+      "preview": "prepares the feeder model, injects the submitted EV charging demand at the specified con- | nection point, combines it with the baseline demand context, applies the configured operating | constraints, and executes the AC power-flow calculation. The service extracts the voltage pro- | file, line-loading levels, transformer-loading levels, solver convergence state, limiting elements, | limiting timestep, and overall physical status. | AC power-flow validation grounds advisory decisions in feeder-l"
+    },
+    {
+      "page": 108,
+      "line_count": 47,
+      "char_count": 2172,
+      "preview": "Assessment item | Implemented treatment | Solver convergence | Required for usable physical evidence | Limiting-element tracking | Records the timestep and asset associated with the most restrictive | operating condition | Physical status"
+    },
+    {
+      "page": 109,
+      "line_count": 6,
+      "char_count": 433,
+      "preview": "Figure 4.4: Physical assessment and post-repair validation workflow. The figure illustrates how | the assessment case is converted into solver-backed physical evidence through 48-step steady- | state AC power-flow validation, how physical violations or near-boundary cases are routed to | repair where eligible, and how candidate schedules must pass post-repair physical validation | before supporting a repair or counter-offer response. | 91"
+    },
+    {
+      "page": 110,
+      "line_count": 40,
+      "char_count": 3193,
+      "preview": "or rejection logic, while a non-convergent or incomplete assessment must be routed through | escalation or failure handling. | The implementation differentiates physical violations from runtime failures. A physical viola- | tion indicates that the solver produced usable evidence and that the assessed schedule breached | one or more configured operating limits. A runtime failure indicates that usable physical evi- | dence was not produced. Failure conditions may include unresolved feeder snapshot"
+    },
+    {
+      "page": 111,
+      "line_count": 54,
+      "char_count": 2922,
+      "preview": "surrogate model. The implementation utilises a fixed 48-step temporal horizon mirroring the | submitted schedule, paired with graph-oriented feeder features representing the network model | nodes and edges. | The implemented feature contract enforces a fixed node feature width of 31 and a fixed edge | feature width of 26. These strict dimensions establish the runtime compatibility boundary be- | tween assessment case construction and surrogate inference. If the constructed feature artefact | dev"
+    },
+    {
+      "page": 112,
+      "line_count": 7,
+      "char_count": 481,
+      "preview": "Figure 4.5: Feature construction, surrogate inference, and leakage-control boundary. The figure | shows how pre-assessment schedule and feeder inputs are converted into fixed-width temporal | graph features for surrogate inference while solved physical outputs, downstream decisions, | repair results, validation states, verdicts, and audit conclusions are excluded from runtime model | input. Model-supported evidence is then qualified by UQ/OOD gates before it can influence | routing. | 94"
+    },
+    {
+      "page": 113,
+      "line_count": 42,
+      "char_count": 3265,
+      "preview": "pathway preserves the chronological integrity of the advisory runtime. | Schedule and feeder | contexts process first, followed by feature construction, and then solver and surrogate evidence | generation. Gate control, routing, repair, validation, and verdict formation proceed only after | evidence generation concludes. | Upon producing the feature artefact, the surrogate inference service interrogates the active | model record. This check verifies model availability, model identity, version re"
+    },
+    {
+      "page": 114,
+      "line_count": 38,
+      "char_count": 3176,
+      "preview": "uncertainty quantification (UQ) and out-of-distribution gate records. These gates determine | whether surrogate evidence remains usable, restricted, blocked, unavailable, or failed for the | current assessment case. They explicitly avoid replacing physical assessment or producing the | final verdict, functioning strictly to control the authority of model-supported evidence before the | policy routing engine selects the next runtime path. The implemented architecture strictly iso- | lates the str"
+    },
+    {
+      "page": 115,
+      "line_count": 90,
+      "char_count": 2933,
+      "preview": "Table 4.7: Trustworthiness and routing decision matrix. | Runtime condition | Gate interpretation | Policy route | Physical evidence is solved and clearly | within voltage and loading limits; model | evidence is unavailable or not required | Surrogate not required for de-"
+    },
+    {
+      "page": 116,
+      "line_count": 40,
+      "char_count": 3234,
+      "preview": "the advisory boundary of the system and support traceability between final responses, selected | routes, and the evidence references used during decision formation. | The routing record persistently stores the selected path, the informing evidence references, the | applicable gate states, and the reason codes necessary for audit reconstruction. The verdict | engine, dashboard-facing presentation layer, and audit retrieval pathway subsequently consume | this record. The route establishes the defi"
+    },
+    {
+      "page": 117,
+      "line_count": 66,
+      "char_count": 2793,
+      "preview": "and the specific generation rationale. This output constitutes intermediate evidence. It does | not validate the original schedule or guarantee the feasibility of the candidate schedule prior to | formal validation. | Post-repair validation operates as a separate physical assessment step. The system reassesses the | candidate schedule against the exact feeder context, connection point, baseline demand context, | and operating constraints applied to the original schedule. This validation stage ve"
+    },
+    {
+      "page": 118,
+      "line_count": 41,
+      "char_count": 2834,
+      "preview": "The repair pathway maintains strict separation between the original schedule and the candidate | schedule. A repaired response explicitly denotes that the original schedule was unsupportable as | submitted, but a validated alternative emerged through the implemented repair and validation | process. The final response permanently records whether the advisory conclusion targets the | original submission or a validated candidate to guarantee auditability. | The implementation logs failed repair out"
+    },
+    {
+      "page": 119,
+      "line_count": 55,
+      "char_count": 2713,
+      "preview": "Table 4.9: Verdict mapping and runtime response states. | Thesis verdict | Runtime response state | Implementation meaning | Accept | OK | The submitted schedule is supported by the available | feeder-level evidence under the configured assessment"
+    },
+    {
+      "page": 120,
+      "line_count": 45,
+      "char_count": 2429,
+      "preview": "\"assessment_case_id\": \"case_req_001_lv_feeder_example_001\", | \"runtime_response_state\": \"CAUTIOUS\", | \"thesis_verdict\": \"repair\", | \"decision_summary\": \"Original schedule is not supported as submitted; validated counter-offer | is available.\", | \"reason_codes\": [ | \"ORIGINAL_SCHEDULE_NOT_SUPPORTED\", | \"REPAIR_ROUTE_SELECTED\","
+    },
+    {
+      "page": 121,
+      "line_count": 42,
+      "char_count": 3055,
+      "preview": "response storage. This contiguous trace allows users to determine precisely why the system | produced a specific response. | The audit pathway provides critical resolution for non-accept decisions. For a rejection, the trace | identifies the specific physical constraint violated and confirms whether the system attempted | repair. For a repair response, it records that the original schedule was unsupported and that | the candidate passed validation. For an escalation or unavailable response, it p"
+    },
+    {
+      "page": 122,
+      "line_count": 42,
+      "char_count": 3012,
+      "preview": "faces rejection or repair if unsupportable by the feeder. Conversely, a schedule deemed accept- | able by the grid-side system is not automatically optimal for the EV user. | The implementation explicitly avoids training or executing an EV-side federated reinforcement | learning policy. It similarly avoids direct charger dispatch, the physical enforcement of charging | schedules, or closed-loop control over charging hardware. The integration point remains strictly | advisory. The grid-side servi"
+    },
+    {
+      "page": 123,
+      "line_count": 78,
+      "char_count": 2626,
+      "preview": "feature construction, surrogate inference, trustworthiness gates, routing, repair, validation, ver- | dict formation, persistence, and audit. | The physical assessment service generates the primary feeder-level evidence by executing pandapower- | backed alternating current (AC) power-flow validation across the assessed schedule horizon. | Where the active model and schema permit, the model-facing pathway also constructs leakage- | controlled features and produces model-supported temporal inferen"
+    },
+    {
+      "page": 124,
+      "line_count": 57,
+      "char_count": 3101,
+      "preview": "Runtime stage | Implemented action | Trace outcome | Repair generation | Candidate schedule or counter-offer gen- | erated | Candidate repair record created | Post-repair validation"
+    },
+    {
+      "page": 125,
+      "line_count": 14,
+      "char_count": 1180,
+      "preview": "The implemented grid-side EV charging advisory system receives externally supplied schedules, | validates them against the runtime contract, and binds them to representative feeder contexts. | The architecture systematically generates physical feasibility evidence, constructs model-facing | features, applies trustworthiness controls, routes cases through policy logic, generates repair or | counter-offer candidates, validates those candidates physically, forms advisory responses, and | preserves "
+    },
+    {
+      "page": 126,
+      "line_count": 1,
+      "char_count": 4,
+      "preview": "108"
+    },
+    {
+      "page": 127,
+      "line_count": 31,
+      "char_count": 2427,
+      "preview": "Chapter 5 | Testing and Validation | The empirical evaluation of the grid-side electric vehicle (EV) advisory system examines whether | the implemented artefact provides sufficient evidence to support the established theoretical and | architectural boundaries. The assessment treats the system strictly as an executed computer | engineering artefact, focusing entirely on operational behaviour, evidence generation, advisory | decision formation, and traceability. | The evaluated runtime receives ex"
+    },
+    {
+      "page": 128,
+      "line_count": 41,
+      "char_count": 3081,
+      "preview": "UQ and OOD gates, and acceptance targets mathematically support fundamentally different | types of claims. | This framework ensures a rigid distinction between implemented software | functionality and measured performance evidence. | 5.1 | Evaluation Objectives and Evidence Boundaries | The empirical assessment determines whether the implemented advisory system reliably func- | tions as a feeder-level runtime. The structure follows the fundamental system transformation,"
+    },
+    {
+      "page": 129,
+      "line_count": 168,
+      "char_count": 3098,
+      "preview": "Table 5.1 summarises the evaluation objectives used in this chapter and identifies the evidence | required for each objective. | Table 5.1: Evaluation objectives and required evidence. | Evaluation | objec- | tive | Evaluation question | Required evidence"
+    },
+    {
+      "page": 130,
+      "line_count": 133,
+      "char_count": 2892,
+      "preview": "Table 5.2 defines the evidence authority categories used throughout the chapter. These cat- | egories distinguish implemented functionality, measured results, smoke evidence, canary evi- | dence, research implementation evidence, acceptance targets, and projected final evidence. | Table 5.2: Evidence authority categories used. | Evidence category | Meaning in this thesis | Permitted use | Claim that must be"
+    },
+    {
+      "page": 131,
+      "line_count": 43,
+      "char_count": 2844,
+      "preview": "sory runtime. | 5.2 | Evaluation Evidence Base and Dataset Readiness | The empirical evaluation of the grid-side advisory system relies on the absolute validity of the | evidence base supporting physical assessment, surrogate-assisted assessment, repair validation, | and runtime advisory decisions. | Prior to interpreting model behaviour or runtime verdicts, | the underlying data and artefacts must demonstrate strict suitability for evaluation."
+    },
+    {
+      "page": 132,
+      "line_count": 2,
+      "char_count": 93,
+      "preview": "Figure 5.1: Evaluation evidence boundary for the implemented grid-side advisory runtime. | 114"
+    },
+    {
+      "page": 133,
+      "line_count": 114,
+      "char_count": 2616,
+      "preview": "boundaries that require cautious advisory decisions. VIOLATION cases identify unsafe condi- | tions, actively preventing false-safe approvals. This trinary class balance supports the direct | evaluation of safety-critical advisory behaviour alongside standard prediction accuracy metrics. | Table 5.3 summarises the dataset and artefact readiness evidence used by this chapter. The | table does not present model performance results. Its purpose is to establish the evidence base | on which later eva"
+    },
+    {
+      "page": 134,
+      "line_count": 26,
+      "char_count": 1920,
+      "preview": "primary empirical metrics. Figure 5.2 visualises the balanced SAFE, NEAR, and VIOLATION | representation across the accepted static and temporal evaluation sets. | Figure 5.2: Dataset class balance and readiness status for the accepted static and temporal | evaluation sets. | 5.2.2 | Artefact Eligibility, Split Discipline, and Leakage Control | Dataset size and class balance do not independently establish evaluation validity. Artefacts | must possess pathway eligibility, and the evaluation proto"
+    },
+    {
+      "page": 135,
+      "line_count": 40,
+      "char_count": 3133,
+      "preview": "Leakage control enforces strict boundaries around solver-derived evidence. Solved voltage values, | loading values, OPF outcomes, post-repair feasibility labels, and advisory class labels function | exclusively as supervision, validation, or evaluation targets. They remain strictly invalid as | runtime input features for models inferring feeder stress from schedule and feeder contexts. | Including solved outputs within the feature set artificially inflates model performance, bypassing | the requ"
+    },
+    {
+      "page": 136,
+      "line_count": 39,
+      "char_count": 3188,
+      "preview": "bus voltage magnitudes, branch or line loading levels, transformer loading levels, limiting ele- | ments, and the timestep dictating the most restrictive condition. These outputs form the phys- | ical basis for distinguishing schedules that remain comfortably feasible from those approaching | a boundary, violating a constraint, or failing to yield a valid physical solution. | EV charging impacts are location- and time-dependent, which makes AC power-flow evidence | necessary for feeder-level eva"
+    },
+    {
+      "page": 137,
+      "line_count": 42,
+      "char_count": 3249,
+      "preview": "5.4 | Surrogate Screening Performance and Safety Behaviour | The surrogate-assisted assessment pathway serves exclusively as a supporting component of the | advisory system rather than a replacement for physical assessment. The implemented archi- | tecture utilises physical alternating current (AC) power flow evidence to interpret voltage be- | haviour, line loading, transformer loading, convergence, and operating margins. Consequently, | the evaluation assesses the surrogate pathway on its abil"
+    },
+    {
+      "page": 138,
+      "line_count": 99,
+      "char_count": 2705,
+      "preview": "Table 5.4: Implemented UQ/OOD gate and advisory policy controls. | Gate or control con- | dition | Trigger and advisory effect | Evidence required and permitted | interpretation | Voltage | uncertainty"
+    },
+    {
+      "page": 139,
+      "line_count": 53,
+      "char_count": 3143,
+      "preview": "Gate or control con- | dition | Trigger and advisory effect | Evidence required and permitted | interpretation | Evidence-status gate | Triggered when the evidence source is | smoke, canary, projected, incomplete, or"
+    },
+    {
+      "page": 140,
+      "line_count": 2,
+      "char_count": 111,
+      "preview": "Figure 5.3: Surrogate safety behaviour across candidate models using violation recall and false-safe rate. | 122"
+    },
+    {
+      "page": 141,
+      "line_count": 43,
+      "char_count": 3154,
+      "preview": "Near-boundary behaviour requires explicit evaluation as the NEAR class isolates cases operating | precariously close to physical limits. These cases do not indicates outright violations, but they | represent the exact conditions where unsupported analytical confidence proves dangerous. A | model failing to distinguish near-boundary cases from comfortably safe cases encourages overly | permissive advisory decisions. Consequently, NEAR F1 functions as a distinct, critical safety | metric rather th"
+    },
+    {
+      "page": 142,
+      "line_count": 41,
+      "char_count": 3340,
+      "preview": "but as a rigid decision boundary. It determines whether a model-supported result warrants trust, | requires cautious handling, or mandates additional physical validation or outright rejection. | Out-of-distribution control addresses the parallel risk of operating outside supported parame- | ters. A schedule or feeder context may fall outside the regime represented by the training and | evaluation artefacts due to unusual EV demand concentration, unsupported feeder topologies, | unfamiliar connec"
+    },
+    {
+      "page": 143,
+      "line_count": 131,
+      "char_count": 1828,
+      "preview": "Table 5.5: Surrogate Model Comparison with Safety Metrics | Panel A: Error-based surrogate comparison | Model | Evaluation role | Voltage | MAE | Line loading | MAE"
+    },
+    {
+      "page": 144,
+      "line_count": 40,
+      "char_count": 3265,
+      "preview": "The policy layer manages conflicts between evidence sources possessing differing levels of au- | thority. A favourable surrogate-supported estimate cannot independently justify confident ac- | ceptance if uncertainty, out-of-distribution (OOD) status, model readiness states, or physical | sanity checks restrict the case. Similarly, an established physical violation permanently blocks | direct acceptance regardless of any favourable model-supported estimates. The policy strictly | enforces bounde"
+    },
+    {
+      "page": 145,
+      "line_count": 41,
+      "char_count": 3121,
+      "preview": "5.6.1 | Repair Candidate Outcomes | Repair candidate generation initiates exclusively after the submitted schedule fails to qualify for | direct acceptance or routes into a constrained decision path. The system must maintain strict | separation between the original schedule and the repair candidate as discrete artefacts. The | original schedule constitutes the core subject of the submitted assessment. The repair candidate | functions as a secondary advisory object entirely dependent on subsequen"
+    },
+    {
+      "page": 146,
+      "line_count": 115,
+      "char_count": 2549,
+      "preview": "Table 5.6: Repair and post-repair validation evidence. | Case | Pre | class | Post class | Pre feasible | Post | feasi-"
+    },
+    {
+      "page": 147,
+      "line_count": 34,
+      "char_count": 2358,
+      "preview": "dence. Canary records show that generated candidates may either pass or fail validation under | controlled cases. The supported conclusion is that repair is not accepted without physical val- | idation, not that all unsafe schedules can be corrected or that repair correctness is universally | guaranteed. | 5.7 | End-to-End Runtime and Traceability Evaluation | The end-to-end runtime evaluation verifies the integration of dataset readiness, physical as- | sessment validity, surrogate screening be"
+    },
+    {
+      "page": 148,
+      "line_count": 213,
+      "char_count": 3948,
+      "preview": "Table 5.7: Representative runtime case structure. | Runtime case type | Input | condition | and | ex- | pected route | Required evidence and re-"
+    },
+    {
+      "page": 149,
+      "line_count": 101,
+      "char_count": 2730,
+      "preview": "approval. These interpretations remain conditional on the evidence status reported for each | case. | Figure 5.4 shows how the implemented runtime preserves traceability from request validation | through evidence generation, policy routing, response formation, persistence, and audit recon- | struction. | 5.7.2 | API, Persistence, Audit, and Runtime Evidence | The runtime system functions as a verifiable software artefact through its capacity to receive,"
+    },
+    {
+      "page": 150,
+      "line_count": 129,
+      "char_count": 2814,
+      "preview": "Runtime function | Verified | implementation | evi- | dence | Observed result | Supported claim | Proposal"
+    },
+    {
+      "page": 151,
+      "line_count": 2,
+      "char_count": 106,
+      "preview": "Figure 5.4: End-to-end runtime traceability workflow from schedule request to persisted audit record. | 133"
+    },
+    {
+      "page": 152,
+      "line_count": 41,
+      "char_count": 3171,
+      "preview": "operational failure. The implemented system functions strictly as a research-grade advisory | runtime prioritising traceable execution and evidence-preserving behaviour. Validating opera- | tional speed, throughput, production scalability, or deployment resource requirements strictly | demands separate, dedicated benchmarking records currently outside the evaluation scope. | Runtime timing dependencies remain a critical metric for future evaluation, as differing advisory | routes inherently poss"
+    },
+    {
+      "page": 153,
+      "line_count": 90,
+      "char_count": 3076,
+      "preview": "Physical target errors and safety-sensitive class behaviour, encompassing near-boundary and | violation-related metrics such as NEAR behaviour, violation recall, and false-safe behaviour, | validate the safety-focused surrogate evaluation. The surrogate pathway operates as supporting | evidence rather than a replacement for physical assessment. The system evaluates this model- | supported evidence strictly according to advisory usefulness and safety relevance rather than | ordinary aggregate acc"
+    },
+    {
+      "page": 154,
+      "line_count": 128,
+      "char_count": 2973,
+      "preview": "Thesis contribution | Primary Chapter evidence | Supported claim | Evidence-status | boundary | Safety-focused surro- | gate evaluation | Surrogate"
+    },
+    {
+      "page": 155,
+      "line_count": 42,
+      "char_count": 3314,
+      "preview": "charging schedules to return bounded advisory responses. It does not establish exact digital | reconstructions of live utility networks, production deployment readiness, certified operational | authority, EV-side schedule optimisation, market dispatch, reinforcement learning policy per- | formance, or physical charger control. Within these boundaries, the architecture serves as a | research-grade feeder-level advisory system combining physical assessment, surrogate-assisted | screening, trustwor"
+    },
+    {
+      "page": 156,
+      "line_count": 20,
+      "char_count": 1530,
+      "preview": "the control mechanisms required to prevent surrogate outputs from directly authorising final | advisory decisions. | Measured canary evidence verifies that repair candidates are persistently recorded alongside | solver and validation outcomes. | This confirms that repair candidates strictly require post- | repair physical validation before acceptance. The empirical evidence explicitly avoids implying | universal repair success or the guaranteed correction of all violated schedules. | The runtime"
+    },
+    {
+      "page": 157,
+      "line_count": 29,
+      "char_count": 2241,
+      "preview": "Chapter 6 | Cost Analysis | The evaluation of cost and economic feasibility implications focuses directly on the implemented | grid and electric vehicle (EV) advisory system. The analysis treats the engineering prototype | exclusively as a grid-side advisory infrastructure. This infrastructure receives externally gen- | erated EV charging schedules, evaluates their feeder-level electrical impact, applies safety and | trustworthiness controls, supports repair or counter-offer pathways, and return"
+    },
+    {
+      "page": 158,
+      "line_count": 89,
+      "char_count": 2367,
+      "preview": "generate candidate charging schedules and consume the resulting advisory responses, the eco- | nomic responsibility of the grid-side architecture remains absolutely limited. | It exclusively | evaluates whether a proposed schedule is electrically acceptable, uncertain, infeasible, or re- | pairable under the available feeder evidence. The cost analysis therefore focuses strictly on the | resources required to support this targeted advisory role. These resources encompass represen- | tative feede"
+    },
+    {
+      "page": 159,
+      "line_count": 50,
+      "char_count": 2872,
+      "preview": "Cost element | Included | in | Chapter 6? | Boundary justification | Cybersecurity certification | and production utility com- | pliance"
+    },
+    {
+      "page": 160,
+      "line_count": 112,
+      "char_count": 2775,
+      "preview": "or unmeasured production variables. | This distinction rigorously recognises the architecture | as a research-grade engineering prototype rather than a fully commercialised utility product | possessing documented operating expenditures. | Table 6.2 defines the evidence categories used in the remainder of the chapter. | Table 6.2: Evidence status and assumption policy. | Evidence status | Meaning in Chapter 6"
+    },
+    {
+      "page": 161,
+      "line_count": 99,
+      "char_count": 2676,
+      "preview": "6.3 | System Cost Drivers Across the Implementation Lifecycle | The cost profile of the implemented architecture derives from the full lifecycle of the advisory | system rather than a single implementation component. The system requires offline data prepa- | ration, physics-derived labelling, model development, runtime service execution, repair and val- | idation logic, persistence, auditability, and integration with external electric vehicle (EV) side | schedule providers. Each stage introduces"
+    },
+    {
+      "page": 162,
+      "line_count": 81,
+      "char_count": 2926,
+      "preview": "Lifecycle phase | Cost driver | Source of cost | Cost implication | Persistence | and | audit | Request records,"
+    },
+    {
+      "page": 163,
+      "line_count": 42,
+      "char_count": 3014,
+      "preview": "support both model training and runtime validation, continuously requiring strict maintenance | whenever feeder representations, schedule assumptions, or operating limits undergo revision. | 6.3.3 | Model Training and Evaluation Cost Drivers | Model training and evaluation introduce direct costs through feature preparation, temporal | sequence handling, architecture comparison, training execution, metric calculation, calibration | review, and model promotion decisions. Within the architecture, t"
+    },
+    {
+      "page": 164,
+      "line_count": 62,
+      "char_count": 2783,
+      "preview": "6.3.5 | Integration and Deployment Cost Drivers | Integration and deployment costs emerge directly from the service-facing nature of the advi- | sory system. The application programming interface (API) boundary enables external EV-side | systems to submit charging schedules and receive grid-side advisory responses. | This struc- | tural boundary mandates continuous schema maintenance, versioning, interface testing, error | handling, response consistency, and precise documentation of request and "
+    },
+    {
+      "page": 165,
+      "line_count": 99,
+      "char_count": 2762,
+      "preview": "Resource | cate- | gory | Relevant GEAS components | Main scaling factor | Missing | measure- | ment"
+    },
+    {
+      "page": 166,
+      "line_count": 41,
+      "char_count": 3243,
+      "preview": "data and artefacts necessary to guarantee reproducibility, traceability, model evaluation, and | decision review. Consequently, storage scales across training datasets, physical simulation out- | puts, model checkpoints, request records, evidence records, repair records, validation outputs, | verdict records, and audit references. | Static and temporal datasets constitute the primary offline storage footprint. Physical labelling | outputs, optimal power flow (OPF) and second-order cone programmi"
+    },
+    {
+      "page": 167,
+      "line_count": 87,
+      "char_count": 2805,
+      "preview": "and repair maintenance directly dictate long-term physical feasibility, as evolving feeder con- | figurations, modified operating constraints, solver version updates, or refined repair objectives | require the immediate revalidation of physical assessment and post-repair verification logic. | The strict engineering bounds facilitate a qualitative maintenance assessment while explic- | itly prohibiting the formulation of a quantified maintenance budget. A rigorous production | cost analysis stric"
+    },
+    {
+      "page": 168,
+      "line_count": 79,
+      "char_count": 3021,
+      "preview": "Benefit pathway | Supporting | thesis | evi- | dence | Cost required to obtain | benefit | Evidence limitation"
+    },
+    {
+      "page": 169,
+      "line_count": 41,
+      "char_count": 3225,
+      "preview": "boundary where external systems submit schedules and the grid-side architecture returns de- | terministic feasibility verdicts, reasoning codes, physical constraints, and relevant repair-based | information. | This structural boundary actively reduces operational ambiguity. Absent a grid-side advisory | layer, an EV-side scheduler typically optimises for travel convenience, charger availability, or | customer preferences without actively computing feeder voltage and loading constraints. The | im"
+    },
+    {
+      "page": 170,
+      "line_count": 63,
+      "char_count": 2792,
+      "preview": "A third pathway provides repair-aware decision support. A rigid system that exclusively accepts | or rejects schedules wastes inherent flexibility whenever a limited adjustment could successfully | mitigate grid stress. | The implemented prototype integrates a bounded repair and counter- | offer pathway featuring rigorous post-repair validation, allowing specific violating schedules to | successfully convert into safe, feasible alternatives. This mechanism generates potential eco- | nomic benefi"
+    },
+    {
+      "page": 171,
+      "line_count": 51,
+      "char_count": 2310,
+      "preview": "Analysis type | Supported by current | thesis evidence? | Reason | Cost-benefit analysis | Partially | Benefit pathways can be described, but not mon- | etised."
+    },
+    {
+      "page": 172,
+      "line_count": 136,
+      "char_count": 2887,
+      "preview": "Table 6.7: Scalability factors and cost effects. | Scaling factor | Affected | GEAS | compo- | nent | Cost effect | Missing"
+    },
+    {
+      "page": 173,
+      "line_count": 41,
+      "char_count": 3310,
+      "preview": "verification, feature schema consistency checks, physical validation records, model applicability | reviews, and OOD threshold calibration. The operational cost significantly exceeds the mere | storage of an additional network file, as each integrated feeder context must maintain absolute | mathematical compatibility with the established assessment and decision logic. | This architectural constraint remains fundamental because the prototype functions exclusively | as a feeder-level advisory syst"
+    },
+    {
+      "page": 174,
+      "line_count": 36,
+      "char_count": 2862,
+      "preview": "establishes a permanent foundation for operational review and debugging. While this method- | ology structurally increases storage and database maintenance costs, it renders the advisory | process infinitely more defensible than an architecture outputting isolated prediction endpoints. | Identified sustainability risks relate predominantly to lifecycle management. The architecture re- | quires uninterrupted compatibility across feeder data, solver behaviour, feature schemas, model | versions, UQ"
+    },
+    {
+      "page": 175,
+      "line_count": 150,
+      "char_count": 3294,
+      "preview": "Table 6.8: Risk and sensitivity factors affecting future cost conclusions. | Risk or sensitivity factor | Affected cost category | Direction of cost effect | Mitigation | or | required | measurement"
+    },
+    {
+      "page": 176,
+      "line_count": 30,
+      "char_count": 2609,
+      "preview": "to execute feeder-level EV schedule assessments. It mathematically excludes all costs associated | with external EV-side scheduling systems, physical charging infrastructure, tariff mechanisms, | live utility dispatch protocols, and production-certified grid operations, as these elements reside | permanently outside the established engineering scope. | The architecture demonstrates a definitively defensible engineering cost profile. Structural cost | drivers derive logically from system developm"
+    },
+    {
+      "page": 177,
+      "line_count": 30,
+      "char_count": 2160,
+      "preview": "Chapter 7 | Time Plan | The project time plan organises the implemented development work into a structured execution | framework. | It explicitly identifies the primary work packages, scheduling logic, milestones, | dependencies, resource categories, and operational risks. The framework treats the development | strictly as an engineering research prototype rather than a commercial software product or | utility-certified operational system."
+    },
+    {
+      "page": 178,
+      "line_count": 40,
+      "char_count": 3127,
+      "preview": "project was planned, sequenced, controlled, and documented without restating established | methodology, implementation details, or evaluation findings. | The framework groups the project into its primary research, engineering, validation, integration, | and documentation activities. These distinct work packages provide the basis for the calendar | project timeline, milestone definition, and deliverable tracking. | The schedule combines a calendar-based project timeline with milestone-based plann"
+    },
+    {
+      "page": 179,
+      "line_count": 48,
+      "char_count": 2684,
+      "preview": "The schedule adopts calendar ranges for the main academic project phases while preserving | technical dependency as the main planning logic. Personnel allocation is reported only at work- | package level through the division-of-labour table and is not treated as a commercial staffing | model. The calendar-based Gantt chart therefore documents the academic execution period | without implying commercial staffing levels, production resource allocation, or utility-certified | deployment. | Resource "
+    },
+    {
+      "page": 180,
+      "line_count": 153,
+      "char_count": 2587,
+      "preview": "WBS Code | Work Package | Main Activities | Primary Deliverables | 2.0 | Methodology and System | Design | Define the schedule-feeder assessment"
+    },
+    {
+      "page": 181,
+      "line_count": 114,
+      "char_count": 2163,
+      "preview": "Table 7.2: Division of labour across work packages. | WBS Code | Work Package | Primary Responsi- | bility | Supporting | Re- | sponsibility"
+    },
+    {
+      "page": 182,
+      "line_count": 117,
+      "char_count": 2692,
+      "preview": "dependency logic of the work. Research framing began near the end of July 2025, while the | main implementation phase began around April 2026 and reached its final implemented state | on 13 June 2026. Documentation activities overlap the technical phases because thesis writing, | figure preparation, table refinement, and limitation alignment were updated as implementation | and evaluation evidence matured. | The Gantt chart documents the actual execution progression at month-level resolution. Th"
+    },
+    {
+      "page": 183,
+      "line_count": 55,
+      "char_count": 2983,
+      "preview": "Milestone | Code | Milestone | Main Deliverables | Evidence Status | M8 | Evaluation Completed | Validation records, contribution map-"
+    },
+    {
+      "page": 184,
+      "line_count": 18,
+      "char_count": 467,
+      "preview": "2025 | 2026 | Jul Aug Sep Oct Nov Dec Jan Feb Mar Apr May Jun | Research framing and literature review | Requirements and methodology design | Data and feeder preparation | Physical assessment and modelling | preparation"
+    },
+    {
+      "page": 185,
+      "line_count": 143,
+      "char_count": 2874,
+      "preview": "work plan. Consequently, external scheduling, user optimisation, customer modelling, reinforce- | ment learning, charger dispatch, and market functions do not constitute internal architectural | deliverables. | Risk management rigorously aligns every planned activity with its empirical evidence status. | Primary project risks extend significantly beyond basic implementation hurdles; they encom- | pass analytical overclaiming, weak traceability, ambiguous responsibility boundaries, and un- | supp"
+    },
+    {
+      "page": 186,
+      "line_count": 30,
+      "char_count": 2241,
+      "preview": "strictly does not imply production hardening, cybersecurity certification, utility approval, com- | mercial deployment, or direct charger control. | This dependency and risk structure guarantees the project plan remains permanently anchored | to demonstrated engineering evidence. | It structurally prevents the execution schedule from | implying operational capabilities extending beyond the validated grid-side advisory prototype. | 7.6 | Chapter Summary"
+    },
+    {
+      "page": 187,
+      "line_count": 31,
+      "char_count": 2117,
+      "preview": "Chapter 8 | Conclusions and Future Work | The research resolves the fundamental feeder-level assessment problem created by externally | generated electric vehicle (EV) charging schedules. A proposed schedule satisfying user, fleet, | tariff, or aggregator requirements is not automatically supportable by the local low-voltage (LV) | distribution feeder. The implemented architecture directly addresses this capability gap by func- | tioning as a grid-side advisory system that interprets proposed sc"
+    },
+    {
+      "page": 188,
+      "line_count": 58,
+      "char_count": 2465,
+      "preview": "elements, operating margins, and advisory class interpretations to establish the absolute | reference layer for evaluating feeder acceptability. | • Surrogate-Supported Screening Evaluation. The evaluation successfully confirms | that surrogate models can accelerate feeder response assessment while preserving safety- | relevant accuracy. | By measuring physical target errors, violation recall, false-safe be- | haviour, and near-boundary performance, the system demonstrates that surrogate models "
+    },
+    {
+      "page": 189,
+      "line_count": 102,
+      "char_count": 2800,
+      "preview": "Objective area | Achievement | status | Main supporting evidence | Boundary | Surrogate-supported | screening | Achieved as sup-"
+    },
+    {
+      "page": 190,
+      "line_count": 39,
+      "char_count": 2672,
+      "preview": "• Reproducible Runtime and Auditability Model. The system implements the ad- | visory workflow as a reviewable research prototype featuring robust request validation, | structured responses, persisted records, unique audit identifiers, and complete trace re- | construction. | 8.3 | Key Findings and Engineering Significance | Feeder-Specific Assessment Necessity. Aggregate energy or peak demand alone fundamen- | tally cannot determine whether a schedule is supportable. The same charging profile p"
+    },
+    {
+      "page": 191,
+      "line_count": 98,
+      "char_count": 2603,
+      "preview": "ing the conclusions to distribution system operator (DSO) scale deployment absolutely | requires live utility measurements, phase allocations, and verified asset parameters. | • Validation Scope. Smoke-tested, canary-tested, and implementation-level evidence con- | firms connectivity and representative behaviour without proving full-scale operational re- | liability. Surrogate calibration and OOD detection remain bounded by the specifically | tested datasets and feeder conditions. | • Deployment"
+    },
+    {
+      "page": 192,
+      "line_count": 30,
+      "char_count": 2264,
+      "preview": "8.5 | Future Work and Final Remarks | Future extensions must directly address the identified operational and evidentiary boundaries | to transition the prototype toward utility-grade deployment. | • Broader Feeder Validation. The representative feeder evidence base requires expansion | across highly diverse feeder types, extreme demand regimes, massive EV penetration | scenarios, and varied placement conditions to definitively verify logic stability. | • Deeper Utility Data Validation. The digit"
+    },
+    {
+      "page": 193,
+      "line_count": 40,
+      "char_count": 2274,
+      "preview": "References | [1] | Thijs Becker et al. “Effect of electric vehicles, heat pumps, and solar panels on low- | voltage feeders: Evidence from smart meter profiles”. In: Sustainable Energy, Grids and | Networks 42 (2025), p. 101705. issn: 2352-4677. doi: https://doi.org/10.1016/j. | segan.2025.101705. url: https://www.sciencedirect.com/science/article/pii/ | S2352467725000876. | [2]"
+    },
+    {
+      "page": 194,
+      "line_count": 55,
+      "char_count": 3158,
+      "preview": "[8] | Chuan Guo et al. “On Calibration of Modern Neural Networks”. In: Proceedings of the | 34th International Conference on Machine Learning. Ed. by Doina Precup and Yee Whye | Teh. Vol. 70. Proceedings of Machine Learning Research. PMLR, June 2017, pp. 1321– | 1330. url: https://proceedings.mlr.press/v70/guo17a.html. | [9] | Weitang Liu et al. “Energy-based Out-of-distribution Detection”. In: Advances in Neural | Information Processing Systems. Ed. by H. Larochelle et al. Vol. 33. Curran Assoc"
+    },
+    {
+      "page": 195,
+      "line_count": 55,
+      "char_count": 3007,
+      "preview": "[20] | Ray Daniel Zimmerman, Carlos Edmundo Murillo-S´anchez, and Robert John Thomas. | “MATPOWER: Steady-State Operations, Planning, and Analysis Tools for Power Sys- | tems Research and Education”. In: IEEE Transactions on Power Systems 26.1 (2011), | pp. 12–19. doi: 10.1109/TPWRS.2010.2051168. | [21] | Leon Thurner et al. “Pandapower—An Open-Source Python Tool for Convenient Mod- | eling, Analysis, and Optimization of Electric Power Systems”. In: IEEE Transactions on"
+    },
+    {
+      "page": 196,
+      "line_count": 29,
+      "char_count": 1644,
+      "preview": "Vol. 139. Proceedings of Machine Learning Research. PMLR, 18–24 Jul 2021, pp. 11842– | 11851. url: https://proceedings.mlr.press/v139/yang21m.html. | [32] | Yin Cui et al. “Class-Balanced Loss Based on Effective Number of Samples”. In: 2019 | IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR). 2019, | pp. 9260–9269. doi: 10.1109/CVPR.2019.00949. | [33] | Balaji Lakshminarayanan, Alexander Pritzel, and Charles Blundell. “Simple and Scalable"
+    },
+    {
+      "page": 197,
+      "line_count": 79,
+      "char_count": 2688,
+      "preview": "Ty\u0007r`\u0000 TlA\u0007 ¤rKm\u0000 P | l | Ty¶A\u0007rhk\u0000 \u000eAbrm\u0000 \u0018J ¤\u0000d\u0013 yyq |  d TkbK\u0000 \tA\u0013 Yl ©CAKtF\u0000 A\\ | wbq\u0000  ± ,©@m\u0000 «wts Yl yyq |  TlkK (EV) Ty¶A\u0007rhk\u0000 \u000eAbrm\u0000 \u0018J Tylm ¸Knu |  | dh\u0014\u0000 TkbJ Y\u0003 ­Cdq\u0000 w\u001b w¤ "
+    },
+    {
+      "page": 198,
+      "line_count": 1,
+      "char_count": 4,
+      "preview": "180"
+    },
+    {
+      "page": 199,
+      "line_count": 17,
+      "char_count": 339,
+      "preview": " | \u0000 µ\u0000¤ T\u0010§d\u0018\u0000 wl`l r\u0007wt\u0001 T`A\u0013 | TFdnh\u0000 Tyl | \u000eAbFA\u0018\u0000 \\ TFdn¡ s | ¤rKm\u0000  \u0000wn | Am\u0017\u0001 \u0015  \tlW\u0000 ¤ T\u0007A\u0014tF® Ty@\u0000 Ty¶A\u0007rhk\u0000 TkbK\u0000 º\u0000 \u0001 ys\u0018 |  | Ty¶A\u0007rhk\u0000 \u000eAbrm\u0000 \u0018J"
+    }
+  ]
+}

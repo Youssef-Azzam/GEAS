@@ -1,0 +1,3013 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{tcolorbox}
+\usepackage{multicol}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue,
+  urlcolor=blue,
+  citecolor=blue
+}
+
+\lstdefinestyle{code}{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  backgroundcolor=\color{gray!5}
+}
+\lstset{style=code}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{PF/OPF Surrogate V2 Training Manual}
+\rhead{\thepage}
+
+\title{
+  \textbf{PF/OPF Surrogate V2 Training Manual}\\
+  \large From Beginner Concepts to Full Multi-Architecture Critical-State PF Surrogate Training
+}
+\author{UKPN/LPN Representative LV Digital Twin Project}
+\date{\today}
+
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\safe}{\textsc{SAFE}}
+\newcommand{\near}{\textsc{NEAR}}
+\newcommand{\violation}{\textsc{VIOLATION}}
+\newcommand{\infeasible}{\textsc{INFEASIBLE}}
+\setlength{\headheight}{14pt}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\begin{tcolorbox}[title=Document Purpose]
+This manual explains notebook 30 and the PF/OPF surrogate V2 training process from first principles. It starts with a high-level summary, then moves into data files, EDA, cleaning, graph construction, baseline training, GNN training, model outputs, metric interpretation, architecture diagrams, pseudocode, and troubleshooting.
+
+The manual is intentionally detailed. It is meant to serve as lecture notes, thesis-method support, and an operational guide for running the notebook safely on a workstation with finite RAM.
+\end{tcolorbox}
+
+\section*{Important Claim Boundary}
+\addcontentsline{toc}{section}{Important Claim Boundary}
+This project is a representative synthetic low-voltage digital twin anchored to UKPN/LPN evidence, OS roads, UPRN/building service-terminal evidence, normalized demand profiles, EV scenarios, and pandapower labels. It is not hidden UKPN LV cable truth. Do not write claims implying exact reconstruction of proprietary UKPN LV cable geometry or exact operational network state.
+
+The current staged dataset uses \code{pf_detail_mode=critical}. That means it supports critical-state and stress-boundary PF surrogate claims. It does not, by itself, support full time-slice PF surrogate claims. Full time-slice claims require \code{pf_detail_mode=sampled} or \code{pf_detail_mode=all}.
+
+OPF proxy outputs, when present, are EV demand-response maximum-served or curtailment proxy labels. They are not full AC OPF truth.
+
+\newpage
+
+\part{Seven-Page Style Executive Summary}
+
+\section{What This Training Pipeline Is Trying To Do}
+The goal is to train machine-learning models that can approximate selected pandapower power-flow outcomes for a representative LV digital-twin dataset. A classical power-flow solver takes a network topology, node injections, line/transformer parameters, and voltage boundary assumptions, then computes solved electrical states. The surrogate training pipeline tries to learn a fast approximation to those solved states.
+
+At a very high level:
+
+\begin{enumerate}
+  \item The generator builds representative LV network areas.
+  \item It creates EV and demand scenarios for each area.
+  \item Pandapower computes labels for those scenarios.
+  \item The labels are written as parquet tables.
+  \item Notebook 30 discovers completed roots, audits schema, cleans invalid labels, assigns area-held-out splits, runs EDA, builds graph data, trains baselines, trains GNN architectures, and writes metrics.
+\end{enumerate}
+
+The core supervised learning problem is multi-task:
+
+\begin{itemize}
+  \item Predict node voltage magnitude \(\hat{v}_{m,pu}\).
+  \item Predict edge loading \(\widehat{\ell}_{\%}\).
+  \item Predict graph-level regression values such as \(\hat{v}_{min,pu}\), \(\widehat{\max \ell}_{\%}\), and \(\widehat{\max \tau}_{\%}\).
+  \item Predict graph class: \safe, \near, \violation, or \infeasible.
+  \item Avoid dangerous false-safe errors, where the model predicts \safe{} for a non-safe case.
+\end{itemize}
+
+The phrase ``PF surrogate'' means the model is learning from pandapower PF labels. It is not solving AC PF internally. It is learning a mapping:
+
+\[
+  f_{\theta}(\text{topology}, \text{equipment}, \text{injections}, \text{scenario inputs})
+  \rightarrow
+  (\text{node targets}, \text{edge targets}, \text{graph targets}, \text{class})
+\]
+
+\section{What Canary Training Means}
+Canary training is a small, fast, safety test. It is not the final training run and it is not the final thesis metric. The word comes from engineering practice: run something small first to detect obvious problems before spending many hours or days.
+
+In this notebook, canary mode usually means:
+
+\begin{itemize}
+  \item Use a small number of graphs.
+  \item Train for a small number of epochs.
+  \item Build only a small graph cache.
+  \item Confirm that the code path works.
+  \item Confirm that there is no immediate leakage error, NaN crash, shape mismatch, missing dependency, or broken target.
+\end{itemize}
+
+Canary metrics can look weak, random, or unstable. That is normal. Canary mode answers:
+
+\begin{quote}
+``Can the pipeline run and produce sane-shaped outputs?''
+\end{quote}
+
+It does not answer:
+
+\begin{quote}
+``What is the final model accuracy?''
+\end{quote}
+
+If a canary model gets poor accuracy, that does not necessarily mean the approach failed. If a canary model crashes, that does mean the pipeline needs patching before a full run. Canary is an engineering diagnostic, not the final scientific result.
+
+\section{What Full Training Means}
+Full training means the notebook uses the staged training data without the small canary caps. In the current notebook configuration:
+
+\begin{lstlisting}
+CANARY_MODE = False
+USE_DISK_GRAPH_CACHE = True
+MAX_GNN_GRAPHS = None
+GNN_EPOCHS = 24
+GNN_BATCH_SIZE = 16
+TRAIN_PNA = True
+TRAIN_RADIAL_TYPED_PNA = True
+TRAIN_GRAPHGPS = True
+\end{lstlisting}
+
+This means:
+
+\begin{itemize}
+  \item all currently accepted clean labels are candidates for training;
+  \item node and edge parquet tables are not loaded all at once;
+  \item graphs are streamed root-by-root into a disk cache;
+  \item the trainer reads graph files from disk in mini-batches;
+  \item selected architectures train for up to 24 epochs with early stopping.
+\end{itemize}
+
+The current staged readiness report says there are 108 eligible roots, 4,720 covered areas, and 103,840 labels. That is enough for serious preliminary PF critical-state training, but not complete coverage of the 6,700-area plan.
+
+\section{What The Main Data Means}
+The generator writes several important parquet files. The most important are:
+
+\begin{itemize}
+  \item \code{labels.parquet}: one graph/scenario row per PF-labelled case.
+  \item \code{pf_node_labels.parquet}: node-level PF labels such as voltage magnitude.
+  \item \code{pf_edge_labels.parquet}: edge-level PF labels such as loading and flow values.
+  \item \code{per_step_summary.parquet}: per-time-step summaries.
+  \item \code{timeseries_margins.parquet}: voltage and thermal margins across time.
+  \item \code{boundary_ladder_summary.parquet}: area-level boundary/stress ladder information.
+  \item \code{run_manifest.json}: metadata proving how the root was generated.
+\end{itemize}
+
+The notebook now uses a memory-safe policy:
+
+\begin{itemize}
+  \item Load all graph labels.
+  \item Clean labels using \code{label_valid_for_gnn}.
+  \item Load only a sample of node/edge rows for EDA.
+  \item Build graph summaries root-by-root for tabular baselines.
+  \item Build PyG graphs root-by-root into a disk cache.
+\end{itemize}
+
+This matters because loading all node and edge tables into pandas was estimated to require around 25.45 GB for just three tables. On a 32 GB workstation with Windows already using a large fraction of RAM, that is unsafe. The disk-cache path avoids that full in-memory load.
+
+\section{What EDA Means In This Project}
+EDA means exploratory data analysis. It is not training. EDA is how we understand whether the data is plausible, balanced, skewed, outlier-heavy, missing values, or suspiciously correlated.
+
+The notebook EDA now includes:
+
+\begin{itemize}
+  \item class distribution plots;
+  \item scenario-family distribution plots;
+  \item split balance plots;
+  \item bell/normal-fit histograms;
+  \item boxplots;
+  \item skewness statistics;
+  \item outlier counts using IQR, z-score, and MAD;
+  \item label target correlation heatmaps;
+  \item node sample feature correlation heatmaps;
+  \item edge sample feature correlation heatmaps;
+  \item scatter matrices;
+  \item graph-structure plots such as node count, edge count, edge/node ratio, and degree distribution.
+\end{itemize}
+
+EDA should answer questions like:
+
+\begin{itemize}
+  \item Are the scenario families balanced?
+  \item Is \near{} too rare?
+  \item Are loading targets extremely skewed?
+  \item Are there extreme outliers in edge loading?
+  \item Are node voltages mostly near 1.0 pu?
+  \item Are some features almost duplicates?
+  \item Does a graph-level baseline look too good, suggesting leakage?
+\end{itemize}
+
+\section{What The Baseline Table Means}
+The earlier baseline table looked confusing because classification and regression rows were combined in one wide table. A classifier has accuracy, balanced accuracy, macro-F1, NEAR F1, violation recall, and false-safe rate. A regressor has MAE, RMSE, and max error. When both are in one table, many cells become \code{NaN}. That is not automatically an error. It means the metric does not apply to that row.
+
+The notebook now displays these separately:
+
+\begin{itemize}
+  \item \code{tabular_classification_metrics.csv/json}
+  \item \code{tabular_regression_metrics.csv/json}
+  \item \code{tabular_baseline_metrics.csv/json} for the combined scoreboard
+\end{itemize}
+
+The tabular baseline models are not the final GNN surrogate. They are graph-summary sanity checks. They use aggregate features from nodes and edges, not full message passing. Their purposes are:
+
+\begin{itemize}
+  \item establish a simple benchmark;
+  \item detect easy graph-level separability;
+  \item detect leakage if performance is suspiciously perfect;
+  \item provide a quick model before full GNN training finishes.
+\end{itemize}
+
+\section{What ``Parameters'' Means}
+The word \code{parameters} can mean two different things depending on the row.
+
+For tabular sklearn baselines in notebook 30, the current value is usually the number of input features or the model-reported feature count. For example, a value of 52 means the graph-summary feature vector has 52 safe input features.
+
+For neural networks/GNNs, \code{parameters} means trainable model weights. These are the learned numerical values inside linear layers, convolution kernels, attention projections, MLPs, and output heads. A GNN with 100,000 parameters has 100,000 trainable weights/biases updated by gradient descent.
+
+So:
+
+\[
+  \text{tabular parameters} \approx \text{number of input columns}
+\]
+
+but:
+
+\[
+  \text{GNN parameters} = \sum_{\ell \in \text{learned layers}} |\theta_{\ell}|
+\]
+
+They should not be interpreted the same way.
+
+\section{What Accuracy Means And Why It Is Not Enough}
+Accuracy is the fraction of correct class predictions. If the dataset is imbalanced, accuracy can be misleading. In this project, \safe{} is common, \violation{} is also common, and \near{} is rare. A model can get high accuracy while doing poorly on \near{}.
+
+That is why the notebook reports:
+
+\begin{itemize}
+  \item accuracy;
+  \item balanced accuracy;
+  \item macro-F1;
+  \item NEAR F1;
+  \item violation recall;
+  \item false-safe rate;
+  \item safety-weighted score.
+\end{itemize}
+
+False-safe rate is especially important. A false-safe error occurs when the true class is \near{}, \violation{}, or \infeasible{}, but the model predicts \safe{}. That is dangerous because it underestimates risk.
+
+The safety-weighted score is:
+
+\[
+  \text{score}
+  =
+  \text{macro-F1}
+  +
+  \text{violation recall}
+  -
+  2 \cdot \text{false-safe rate}
+  -
+  \text{error penalties}
+\]
+
+The exact implementation may include available penalties depending on which metrics exist. The idea is simple: reward balanced classification and violation recall, punish false-safe predictions.
+
+\section{What The Architectures Are}
+Notebook 30 trains tabular baselines and, when PyTorch Geometric is installed, graph neural networks.
+
+The selected GNN architectures are:
+
+\begin{itemize}
+  \item \code{GraphMLPBaseline}
+  \item \code{EdgeMPNN_MultiTask}
+  \item \code{GINE_MultiTask}
+  \item \code{GraphSAGE_MultiTask}
+  \item \code{GATv2_MultiTask}
+  \item \code{PNA_MultiTask_PFNet}
+  \item \code{RadialTypedPNA_PFNet}
+  \item \code{GraphGPS_PFNet_Fallback}
+\end{itemize}
+
+All of them use shared multi-task output heads:
+
+\begin{itemize}
+  \item node head: voltage magnitude;
+  \item edge head: loading percent;
+  \item graph regression head: graph-level PF values;
+  \item graph class head: SAFE/NEAR/VIOLATION/INFEASIBLE.
+\end{itemize}
+
+\newpage
+\part{Data Contracts And File Meanings}
+
+\section{The Root Directory Concept}
+The staged PF surrogate data is organized as many completed roots. Each root corresponds to one generated batch, shard, or worker output. A root is accepted only if it has required files, a terminal manifest status, accepted scenario suite, accepted PF detail mode, and no blocking incomplete markers.
+
+The main root naming pattern is:
+
+\begin{lstlisting}
+snapshot=pylovo_backbone_uprn_simbench_pf_labels_...
+\end{lstlisting}
+
+Each root should contain the required PF files:
+
+\begin{lstlisting}
+labels.parquet
+pf_node_labels.parquet
+pf_edge_labels.parquet
+per_step_summary.parquet
+timeseries_margins.parquet
+boundary_ladder_summary.parquet
+run_manifest.json
+\end{lstlisting}
+
+\section{\code{labels.parquet}: The Graph-Level Table}
+\code{labels.parquet} is the main scenario-level table. One row is one labelled graph/scenario. In the current 22-scenario campaign, every area contributes 22 scenario labels.
+
+Important columns include:
+
+\begin{longtable}{p{0.27\linewidth}p{0.65\linewidth}}
+\toprule
+Column & Meaning \\
+\midrule
+\code{graph_id} & Unique graph/scenario identifier used to join labels to node and edge labels. \\
+\code{scenario_id} & Scenario identifier from the scenario generator. \\
+\code{secondary_area_id} & Area identifier. Splits must be by this column to avoid area leakage. \\
+\code{scenario_family} & Scenario type, such as production, stress, boundary, or stochastic family. Metadata only, not default physical input. \\
+\code{primary_class} & Graph-level class: \safe{}, \near{}, \violation{}, or \infeasible{}. \\
+\code{v_min_pu} & Minimum bus voltage in per-unit for the labelled critical state. \\
+\code{v_max_pu} & Maximum bus voltage in per-unit. \\
+\code{max_line_loading_percent} & Worst line loading percent. \\
+\code{max_trafo_loading_percent} & Worst transformer loading percent. \\
+\code{voltage_margin} & Distance to voltage limit, depending on generator definition. \\
+\code{thermal_margin} & Distance to thermal limit, depending on generator definition. \\
+\code{pf_converged} & Whether pandapower converged. \\
+\code{label_valid_for_gnn} & Whether this label is allowed into default GNN training. \\
+\code{invalid_reason} & Reason a label is excluded, such as PF not converged or topology hard. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Why Some Labels Are Invalid}
+Invalid labels should not be used as supervised targets for the default GNN training view. Typical invalid reasons:
+
+\begin{itemize}
+  \item \code{pf_not_converged;infeasible_excluded_from_gnn}
+  \item \code{density_hard}
+  \item \code{production_base_invalid}
+  \item \code{topology_hard}
+\end{itemize}
+
+These rows are still useful for data QA and generator diagnosis, but not for the default supervised PF training set.
+
+\section{\code{pf_node_labels.parquet}: Node-Level PF Targets}
+This table contains one row per graph-time-node combination included by the PF detail policy. In critical mode, this is usually critical-state data, not every time slice.
+
+Important columns:
+
+\begin{longtable}{p{0.27\linewidth}p{0.65\linewidth}}
+\toprule
+Column & Meaning \\
+\midrule
+\code{graph_id} & Joins to \code{labels.parquet}. \\
+\code{node_id} & Node identifier in the representative electrical graph. \\
+\code{node_type} & Type/category of node. Used as categorical input if allowed. \\
+\code{feeder_id} & Feeder grouping. Used as categorical input if allowed. \\
+\code{depth_to_root} & Radial distance/depth proxy from the source/root. \\
+\code{path_r_ohm_to_root} & Resistance along the path to root. \\
+\code{path_x_ohm_to_root} & Reactance along the path to root. \\
+\code{base_p_kw}, \code{base_q_kvar} & Base active/reactive load. \\
+\code{ev_p_kw}, \code{ev_q_kvar} & EV active/reactive load. \\
+\code{total_p_kw}, \code{total_q_kvar} & Total active/reactive injection/load. \\
+\code{vm_pu} & Node voltage magnitude target. This is a label, not an input feature. \\
+\code{va_degree} & Voltage angle if available. Usually target/diagnostic, not input. \\
+\bottomrule
+\end{longtable}
+
+\section{\code{pf_edge_labels.parquet}: Edge-Level PF Targets}
+This table contains one row per graph-time-edge combination.
+
+Important columns:
+
+\begin{longtable}{p{0.27\linewidth}p{0.65\linewidth}}
+\toprule
+Column & Meaning \\
+\midrule
+\code{graph_id} & Joins to \code{labels.parquet}. \\
+\code{edge_id} & Edge identifier. \\
+\code{from_node_id}, \code{to_node_id} & Directed endpoints used to build \code{edge_index}. \\
+\code{edge_type} & Edge type/category. \\
+\code{length_km} & Physical/electrical length proxy. \\
+\code{r_ohm_per_km}, \code{x_ohm_per_km} & Electrical parameters. \\
+\code{max_i_ka} & Current rating. \\
+\code{loading_percent} & Edge loading target. This is a label, not an input feature. \\
+\code{p_from_kw}, \code{q_from_kvar}, \code{p_to_kw}, \code{q_to_kvar} & PF flow outputs. Targets/diagnostics, not default inputs. \\
+\bottomrule
+\end{longtable}
+
+\section{\code{per_step_summary.parquet}}
+This table summarizes each graph over selected time steps. It can support time-step diagnostics and full time-slice analyses if the generator uses sampled/all detail modes. In critical mode, it is still useful for understanding selected stress states but should not be over-claimed as a full temporal PF dataset.
+
+\section{\code{timeseries_margins.parquet}}
+This table stores voltage and thermal margins over time or selected time states. It is useful for margin distributions and diagnosing whether stress families are actually landing near boundaries.
+
+\section{\code{boundary_ladder_summary.parquet}}
+The boundary ladder summary is an area-level or scenario-family-level diagnostic for boundary target generation. It helps answer:
+
+\begin{itemize}
+  \item did the generator find near-boundary cases?
+  \item did it hit violation targets?
+  \item are boundary scenarios balanced?
+  \item are some areas consistently infeasible?
+\end{itemize}
+
+\section{\code{run_manifest.json}}
+The manifest is the root's proof of provenance. It records generation mode, area offset, count, scenario suite, detail mode, worker/shard metadata, and completion status. Discovery should reject roots with missing or non-terminal manifests.
+
+\section{Optional OPF Proxy Tables}
+Optional OPF proxy files may appear under \code{opf_proxy/}. They are not required for PF training. If present, they support an EV demand-response maximum-served or curtailment proxy training task, not full AC OPF.
+
+\newpage
+\part{Notebook 30 Processing Pipeline}
+
+\section{End-To-End Pipeline Diagram}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=1.3cm, every node/.style={draw, rounded corners, align=center, minimum width=3.4cm, minimum height=0.8cm}]
+  \node (zips) {HF/Kaggle zips\\and extracted roots};
+  \node (discover) [below of=zips] {Root discovery\\and registry};
+  \node (audit) [below of=discover] {Schema audit\\duplicate keys\\required files};
+  \node (labels) [below of=audit] {Labels-only load\\clean valid labels};
+  \node (splits) [below of=labels] {Area-held-out splits};
+  \node (eda) [left of=splits, xshift=-3.6cm] {EDA plots\\and audits};
+  \node (tab) [below of=splits] {Streaming tabular\\graph summaries};
+  \node (cache) [right of=splits, xshift=3.8cm] {Disk PyG\\graph cache};
+  \node (train1) [below of=tab] {Tabular baselines};
+  \node (train2) [below of=cache] {GNN multi-task\\training};
+  \node (score) [below of=splits, yshift=-5.2cm] {Scoreboard\\reports\\model cards};
+
+  \draw[->] (zips) -- (discover);
+  \draw[->] (discover) -- (audit);
+  \draw[->] (audit) -- (labels);
+  \draw[->] (labels) -- (splits);
+  \draw[->] (splits) -- (eda);
+  \draw[->] (splits) -- (tab);
+  \draw[->] (splits) -- (cache);
+  \draw[->] (tab) -- (train1);
+  \draw[->] (cache) -- (train2);
+  \draw[->] (train1) -- (score);
+  \draw[->] (train2) -- (score);
+\end{tikzpicture}
+\caption{Notebook 30 memory-aware training pipeline.}
+\end{figure}
+
+\section{Discovery}
+Discovery recursively scans candidate roots. A root is eligible only if:
+
+\begin{itemize}
+  \item \code{run_manifest.json} exists;
+  \item completion status is terminal;
+  \item all required PF files exist and are non-empty;
+  \item no lock/tmp/incomplete marker is present;
+  \item scenario suite is accepted;
+  \item PF detail mode is accepted.
+\end{itemize}
+
+The live registry records:
+
+\begin{itemize}
+  \item root path;
+  \item scenario suite;
+  \item PF detail mode;
+  \item area offset and count;
+  \item label/node/edge row counts;
+  \item class distribution;
+  \item worker/shard IDs;
+  \item schema hash;
+  \item manifest hash;
+  \item quarantine reason if any.
+\end{itemize}
+
+\section{Schema Audit}
+The schema audit checks:
+
+\begin{itemize}
+  \item required file presence;
+  \item unique label keys;
+  \item unique node keys;
+  \item unique edge keys;
+  \item non-null \code{secondary_area_id};
+  \item valid node target \code{vm_pu};
+  \item valid edge target \code{loading_percent};
+  \item required edge electrical parameters;
+  \item expected label count: \code{area_count * 22} for full \code{pf_surrogate_v2}.
+\end{itemize}
+
+This is the gate before training. A model trained on broken labels can produce plausible-looking metrics that are scientifically worthless. Schema audit exists to prevent that.
+
+\section{Cleaning}
+Cleaning uses \code{label_valid_for_gnn}. The default policy is:
+
+\[
+  \mathcal{D}_{trainable}
+  =
+  \{g \in \mathcal{D}: \texttt{label\_valid\_for\_gnn}(g)=\text{True}\}
+\]
+
+This excludes infeasible PF non-convergence, topology-hard, density-hard, and production-invalid labels from default supervised training.
+
+\section{Area-Held-Out Splits}
+The notebook splits by \code{secondary_area_id}, not by random graph rows. This is crucial. If the same area appears in both train and test, the model can memorize area topology and overstate generalization.
+
+The default split policy:
+
+\begin{itemize}
+  \item train: 70 percent of areas;
+  \item validation: 10 percent;
+  \item calibration: 10 percent;
+  \item test: 10 percent.
+\end{itemize}
+
+The split is deterministic. New data can be added later without reshuffling old areas if the same hashing policy is used.
+
+\section{Memory-Aware Loading}
+The old unsafe approach was:
+
+\begin{lstlisting}
+labels = read all labels
+nodes = read all pf_node_labels
+edges = read all pf_edge_labels
+train from labels, nodes, edges
+\end{lstlisting}
+
+That can exceed RAM. The new approach is:
+
+\begin{lstlisting}
+labels = read all labels only
+nodes_sample, edges_sample = read small EDA sample
+for each root:
+    read root labels/nodes/edges
+    build graph summary or PyG graph cache
+    write graph files to disk
+    release root tables
+train GNN from disk graph cache
+\end{lstlisting}
+
+\newpage
+\part{EDA: Exploratory Data Analysis}
+
+\section{Why EDA Matters}
+EDA is where the dataset is interrogated before modelling. In power systems, blindly training on labels can hide generator mistakes, class imbalance, solver failure, unrealistic loading tails, or leakage.
+
+EDA should answer:
+
+\begin{enumerate}
+  \item Are scenario families balanced?
+  \item Are classes balanced enough for training?
+  \item Are invalid labels concentrated in certain families?
+  \item Are target distributions physically plausible?
+  \item Are edge loadings severely skewed?
+  \item Are there extreme outliers that dominate loss?
+  \item Are voltage and thermal margins correlated?
+  \item Are node/edge feature correlations expected or suspicious?
+  \item Do graph sizes vary widely?
+  \item Are train/validation/test splits balanced?
+\end{enumerate}
+
+\section{Class Distribution}
+The class distribution plot shows counts of \safe{}, \near{}, \violation{}, and \infeasible{}.
+
+Interpretation:
+
+\begin{itemize}
+  \item If \safe{} dominates, raw accuracy can be misleading.
+  \item If \near{} is rare, NEAR F1 is more important than overall accuracy.
+  \item If \infeasible{} is excluded from GNN training, the clean training table may have no infeasible class.
+\end{itemize}
+
+\section{Scenario Family Distribution}
+The current staged data reports each of the 22 scenario families has 4,720 labels. This is structurally excellent because it means the online campaign did not accidentally under-generate one scenario family.
+
+However, balanced scenario families do not imply balanced classes. A stress scenario may be \safe{} in one area and \violation{} in another.
+
+\section{Bell Histograms And Normal Fits}
+Bell histograms compare the empirical distribution to a fitted normal curve. The purpose is not to claim the data is normal. The purpose is to quickly see:
+
+\begin{itemize}
+  \item skew;
+  \item heavy tails;
+  \item multi-modality;
+  \item clipped/thresholded behavior;
+  \item extreme loading events.
+\end{itemize}
+
+For example, edge loading often has a long right tail. The log-transformed loading plot can show whether \(\log(1+\ell)\) is easier to model than raw loading.
+
+\section{Boxplots}
+Boxplots visualize median, quartiles, and outliers. They are especially useful for:
+
+\begin{itemize}
+  \item \code{v_min_pu};
+  \item \code{max_line_loading_percent};
+  \item \code{max_trafo_loading_percent};
+  \item node voltage \code{vm_pu};
+  \item edge loading \code{loading_percent}.
+\end{itemize}
+
+Many outliers are not automatically bad. In this project, stress scenarios are intentionally designed to reach boundaries. The question is whether the outliers are physically meaningful or schema/generator artifacts.
+
+\section{Outlier Methods}
+The notebook reports three outlier counters:
+
+\subsection{IQR Outliers}
+The interquartile range is:
+
+\[
+  IQR = Q_3 - Q_1
+\]
+
+IQR outliers are:
+
+\[
+  x < Q_1 - 1.5 IQR
+  \quad \text{or} \quad
+  x > Q_3 + 1.5 IQR
+\]
+
+IQR is robust to non-normal distributions but can flag many legitimate heavy-tail stress cases.
+
+\subsection{Z-Score Outliers}
+Z-score outliers are:
+
+\[
+  |x - \mu| > 3\sigma
+\]
+
+This assumes something closer to normality. It can be less appropriate for heavy-tailed power-system stress data, but it is still a useful diagnostic.
+
+\subsection{MAD Outliers}
+MAD means median absolute deviation:
+
+\[
+  MAD = median(|x - median(x)|)
+\]
+
+The notebook counts robust MAD outliers using a modified threshold. MAD is often better for skewed data.
+
+\section{Correlation Heatmaps}
+Correlation heatmaps answer: which numeric columns move together?
+
+Useful examples:
+
+\begin{itemize}
+  \item \code{v_min_pu} vs \code{voltage_margin}
+  \item \code{max_line_loading_percent} vs \code{thermal_margin}
+  \item \code{total_p_kw} vs \code{vm_pu}
+  \item \code{length_km}, \code{r_ohm_per_km}, \code{x_ohm_per_km}, and \code{loading_percent}
+\end{itemize}
+
+Correlation is not causation. Also, target columns must not become input features. A high target-to-target correlation is allowed; leakage occurs when target/result columns enter the model input tensor.
+
+\section{Scatter Matrix}
+The scatter matrix is a compact way to view pairwise relationships among graph-level PF targets:
+
+\begin{itemize}
+  \item \code{v_min_pu}
+  \item \code{max_line_loading_percent}
+  \item \code{max_trafo_loading_percent}
+  \item \code{voltage_margin}
+  \item \code{thermal_margin}
+\end{itemize}
+
+Look for:
+
+\begin{itemize}
+  \item clear boundary bands;
+  \item clusters by class;
+  \item impossible-looking values;
+  \item tails that may dominate regression loss.
+\end{itemize}
+
+\section{Graph-Structure EDA}
+Graph data has its own EDA. The notebook now reports:
+
+\begin{itemize}
+  \item node count per graph;
+  \item edge count per graph;
+  \item edge/node ratio;
+  \item sample node-degree distribution.
+\end{itemize}
+
+This matters because GNN runtime and message-passing behavior depend heavily on graph size and degree. Very large graphs may dominate training time. Very small graphs may behave differently from large radial feeders.
+
+\newpage
+\part{Baseline Training Outputs}
+
+\section{Why Baselines Exist}
+Baselines are not the final architecture. They are sanity checks.
+
+Good baselines answer:
+
+\begin{itemize}
+  \item Can simple summary statistics already predict class?
+  \item Are graph-level targets easy or hard?
+  \item Is the split likely working?
+  \item Is there suspicious leakage?
+  \item How much must a GNN beat to justify complexity?
+\end{itemize}
+
+\section{Classification Baselines}
+The classification baselines predict \code{primary_class}. They include:
+
+\begin{itemize}
+  \item \code{DummyMajority}
+  \item \code{LogisticRegression}
+  \item \code{RandomForest}
+  \item \code{HistGradientBoosting}
+  \item \code{XGBoost} if installed
+  \item \code{LightGBM} if installed
+  \item \code{CatBoost} if installed
+\end{itemize}
+
+\subsection{Dummy Majority}
+This model always predicts the most common class. If \safe{} is most common, it predicts \safe{} for every graph. It can have non-trivial accuracy but terrible violation recall and false-safe rate.
+
+\subsection{Logistic Regression}
+This is a linear classifier. It is useful because it is simple and interpretable. If logistic regression performs surprisingly well, the graph-summary features may already separate classes.
+
+\subsection{Random Forest}
+Random forests capture nonlinear feature interactions and thresholds. They can perform strongly on tabular summaries but do not perform message passing.
+
+\subsection{Gradient Boosting And XGBoost}
+Boosting methods are often strong tabular baselines. They can fit nonlinear decision boundaries and feature interactions. Good boosting performance is not automatically leakage, but near-perfect area-held-out performance should be investigated.
+
+\section{Regression Baselines}
+Regression baselines predict graph-level continuous targets:
+
+\begin{itemize}
+  \item \code{v_min_pu}
+  \item \code{max_line_loading_percent}
+  \item \code{max_trafo_loading_percent}
+\end{itemize}
+
+They include:
+
+\begin{itemize}
+  \item \code{Ridge}
+  \item \code{RandomForestRegressor}
+  \item \code{HistGradientBoostingRegressor}
+\end{itemize}
+
+\section{Why The Old Wide Table Had Many \code{NaN}s}
+Classification and regression metrics are different. A classifier row has no voltage MAE. A regressor row has no accuracy. Therefore a combined scoreboard naturally contains missing values.
+
+The notebook now writes separate tables:
+
+\begin{lstlisting}
+tabular_classification_metrics.csv
+tabular_classification_metrics.json
+tabular_regression_metrics.csv
+tabular_regression_metrics.json
+tabular_baseline_metrics.csv
+tabular_baseline_metrics.json
+\end{lstlisting}
+
+\section{Metric Definitions}
+\subsection{Accuracy}
+\[
+  Accuracy = \frac{\text{correct predictions}}{\text{total predictions}}
+\]
+
+Accuracy is easy to understand but can be misleading with imbalanced classes.
+
+\subsection{Balanced Accuracy}
+Balanced accuracy averages recall across classes:
+
+\[
+  BalancedAccuracy = \frac{1}{K}\sum_{k=1}^{K} Recall_k
+\]
+
+It is more robust when \near{} is rare.
+
+\subsection{Macro-F1}
+Macro-F1 averages F1 over classes:
+
+\[
+  F1_k = \frac{2 Precision_k Recall_k}{Precision_k + Recall_k}
+\]
+
+\[
+  MacroF1 = \frac{1}{K}\sum_{k=1}^{K}F1_k
+\]
+
+\subsection{NEAR F1}
+NEAR F1 isolates performance on the \near{} class. This is important because \near{} is a boundary class and often thesis-relevant.
+
+\subsection{Violation Recall}
+Violation recall asks:
+
+\[
+  \text{Of true violation cases, how many did the model catch?}
+\]
+
+\subsection{False-Safe Rate}
+False-safe rate asks:
+
+\[
+  \text{Of non-safe true cases, how many were predicted SAFE?}
+\]
+
+This is safety-critical. A false alarm is annoying; a false safe can be dangerous.
+
+\subsection{Regression MAE}
+\[
+  MAE = \frac{1}{n}\sum_i |\hat{y}_i - y_i|
+\]
+
+\subsection{Regression RMSE}
+\[
+  RMSE = \sqrt{\frac{1}{n}\sum_i(\hat{y}_i-y_i)^2}
+\]
+
+RMSE punishes large errors more strongly than MAE.
+
+\subsection{Max Error}
+\[
+  MaxError = \max_i |\hat{y}_i-y_i|
+\]
+
+Max error is important because one extreme unsafe miss can matter more than average performance.
+
+\newpage
+\part{Graph Neural Network Training}
+
+\section{PyG Graph Object}
+Each graph is converted to a PyTorch Geometric \code{Data} object:
+
+\begin{lstlisting}
+Data(
+    x                 # node feature matrix [num_nodes, node_features]
+    edge_index        # directed edge connectivity [2, num_edges * 2]
+    edge_attr         # edge feature matrix [num_edges * 2, edge_features]
+    y_node            # node voltage target [num_nodes, 1]
+    y_edge            # edge loading target [num_edges * 2, 1]
+    y_graph           # graph regression targets [1, 3]
+    y_class           # graph class target [1]
+)
+\end{lstlisting}
+
+The edge list is doubled to include reverse directions. If an undirected physical line connects \(i\) and \(j\), the model sees messages \(i \rightarrow j\) and \(j \rightarrow i\).
+
+\section{Input Feature Policy}
+Allowed node inputs include pre-solver physical/topological features:
+
+\begin{itemize}
+  \item base P/Q;
+  \item EV P/Q;
+  \item total P/Q;
+  \item customer count;
+  \item source/service/EV flags;
+  \item depth to root;
+  \item path resistance/reactance to root;
+  \item downstream demand if derived only from inputs.
+\end{itemize}
+
+Allowed edge inputs include:
+
+\begin{itemize}
+  \item length;
+  \item resistance/reactance;
+  \item current rating;
+  \item edge type;
+  \item role flags;
+  \item direction/depth features.
+\end{itemize}
+
+Forbidden as input:
+
+\begin{itemize}
+  \item PF outputs;
+  \item OPF outputs;
+  \item graph labels;
+  \item margins;
+  \item target fields;
+  \item solver status;
+  \item validity flags;
+  \item invalid reasons;
+  \item critical IDs.
+\end{itemize}
+
+\section{Shared Multi-Head Output}
+All GNN architectures use the same output heads:
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=1.2cm, every node/.style={draw, rounded corners, align=center, minimum width=3.2cm, minimum height=0.75cm}]
+  \node (x) {Input graph\\x, edge\_index, edge\_attr};
+  \node (gnn) [below of=x] {GNN encoder\\node embeddings h};
+  \node (node) [below left of=gnn, xshift=-2.0cm, yshift=-0.8cm] {Node head\\vm\_pu};
+  \node (edge) [below of=gnn, yshift=-1.1cm] {Edge head\\loading\_percent};
+  \node (graph) [below right of=gnn, xshift=2.0cm, yshift=-0.8cm] {Graph heads\\regression + class};
+  \draw[->] (x) -- (gnn);
+  \draw[->] (gnn) -- (node);
+  \draw[->] (gnn) -- (edge);
+  \draw[->] (gnn) -- (graph);
+\end{tikzpicture}
+\caption{Shared multi-head PF surrogate structure.}
+\end{figure}
+
+\section{Loss Function}
+The supervised loss combines:
+
+\[
+  \mathcal{L}
+  =
+  w_n \mathcal{L}_{node}
+  +
+  w_e \mathcal{L}_{edge}
+  +
+  w_g \mathcal{L}_{graph}
+  +
+  w_c \mathcal{L}_{class}
+  +
+  w_f \mathcal{L}_{false-safe}
+\]
+
+\subsection{Node Voltage Loss}
+\[
+  \mathcal{L}_{node}
+  =
+  SmoothL1(\hat{v}_{m,pu}, v_{m,pu})
+\]
+
+\subsection{Edge Loading Loss}
+The edge loading loss uses a log transform:
+
+\[
+  \mathcal{L}_{edge}
+  =
+  SmoothL1(\log(1+\widehat{\ell}_{\%}), \log(1+\ell_{\%}))
+\]
+
+This reduces the dominance of very large loading outliers.
+
+\subsection{Graph Regression Loss}
+\[
+  \mathcal{L}_{graph}
+  =
+  SmoothL1(\hat{y}_{graph}, y_{graph})
+\]
+
+where \(y_{graph}\) contains:
+
+\[
+  [v_{min,pu}, \max line loading, \max transformer loading]
+\]
+
+\subsection{Graph Classification Focal Loss}
+Focal loss focuses on harder class examples:
+
+\[
+  \mathcal{L}_{class}
+  =
+  -(1-p_t)^{\gamma}\log(p_t)
+\]
+
+\subsection{False-Safe Penalty}
+If the true class is non-safe, the model is penalized for assigning high probability to \safe{}:
+
+\[
+  \mathcal{L}_{false-safe}
+  =
+  \frac{1}{|\mathcal{N}|}\sum_{i \in \mathcal{N}} P_{\theta}(\safe{}|x_i)
+\]
+
+where \(\mathcal{N}\) is the set of non-safe true cases.
+
+\newpage
+\part{Architectures}
+
+\section{GraphMLPBaseline}
+This model does no message passing. It encodes node features with an MLP and uses the same readout heads.
+
+\begin{lstlisting}
+for each node:
+    h_i = MLP(x_i)
+
+node_voltage = NodeHead(h_i)
+edge_loading = EdgeHead(h_src, h_dst, edge_attr)
+graph_state = pool(mean(h), max(h))
+graph_targets = GraphRegressionHead(graph_state)
+graph_class = GraphClassHead(graph_state)
+\end{lstlisting}
+
+Purpose:
+
+\begin{itemize}
+  \item detect whether message passing is actually useful;
+  \item provide a neural baseline with the same heads;
+  \item isolate the value of topology-aware propagation.
+\end{itemize}
+
+\section{EdgeMPNN\_MultiTask}
+This model uses edge-conditioned message passing. Edge attributes determine how messages transform source node embeddings.
+
+Conceptually:
+
+\[
+  m_{ij} = W(e_{ij}) h_j
+\]
+
+\[
+  h_i^{(l+1)} = Norm(ReLU(\sum_{j \in N(i)} m_{ij}) + h_i^{(l)})
+\]
+
+Pseudocode:
+
+\begin{lstlisting}
+h = LinearNodeEncoder(x)
+for layer in layers:
+    W_edge = EdgeMLP(edge_attr)
+    message = NNConv(h, edge_index, W_edge)
+    h = LayerNorm(ReLU(message) + h)
+outputs = MultiHeadReadout(h, edge_index, edge_attr)
+\end{lstlisting}
+
+This is usually a strong default for electrical networks because line parameters matter directly.
+
+\section{GINE\_MultiTask}
+GINE is an edge-aware variant of graph isomorphism network. It injects edge attributes into message passing.
+
+High-level:
+
+\[
+  h_i^{(l+1)} = MLP((1+\epsilon)h_i^{(l)} + \sum_{j \in N(i)} ReLU(h_j^{(l)} + e_{ji}))
+\]
+
+Purpose:
+
+\begin{itemize}
+  \item stronger structural expressiveness than simple averaging;
+  \item edge-aware message passing;
+  \item useful comparison against NNConv.
+\end{itemize}
+
+\section{GraphSAGE\_MultiTask}
+GraphSAGE aggregates neighbor embeddings. In this implementation, edge attributes still influence the edge head, but the message passing itself is mainly topology/node-feature based.
+
+\begin{lstlisting}
+h = LinearNodeEncoder(x)
+for layer in layers:
+    neighbor_summary = SAGEConv(h, edge_index)
+    h = LayerNorm(ReLU(neighbor_summary) + h)
+outputs = MultiHeadReadout(h, edge_index, edge_attr)
+\end{lstlisting}
+
+Purpose:
+
+\begin{itemize}
+  \item robust topology baseline;
+  \item less edge-parameter specific than NNConv/GINE/PNA;
+  \item often stable and fast.
+\end{itemize}
+
+\section{GATv2\_MultiTask}
+GATv2 uses attention over graph neighbors. The model learns which neighbor messages matter more.
+
+\[
+  \alpha_{ij} = attention(h_i, h_j, e_{ij})
+\]
+
+\[
+  h_i^{(l+1)} = \sum_{j \in N(i)} \alpha_{ij} W h_j
+\]
+
+Purpose:
+
+\begin{itemize}
+  \item test whether learned attention improves boundary localization;
+  \item compare attention against physics-feature edge kernels;
+  \item provide a modern GNN baseline.
+\end{itemize}
+
+\section{PNA\_MultiTask\_PFNet}
+PNA means Principal Neighbourhood Aggregation. It uses multiple aggregators:
+
+\begin{itemize}
+  \item mean;
+  \item min;
+  \item max;
+  \item standard deviation.
+\end{itemize}
+
+It also uses degree scalers:
+
+\begin{itemize}
+  \item identity;
+  \item amplification;
+  \item attenuation.
+\end{itemize}
+
+This is useful because LV graphs vary in size and node degree. Mean aggregation alone can miss important extreme-neighbor signals.
+
+\section{RadialTypedPNA\_PFNet}
+This is a distinct reporting interface for radial typed PNA. The current implementation uses the PNA kernel while relying on already-present radial and typed features:
+
+\begin{itemize}
+  \item depth to root;
+  \item path impedance;
+  \item edge type;
+  \item feeder ID;
+  \item branch/service/backbone flags.
+\end{itemize}
+
+It is a stepping stone toward a more custom typed-edge basis model.
+
+\section{GraphGPS\_PFNet\_Fallback}
+GraphGPS-style models combine local message passing with transformer-style global attention. The fallback implementation uses:
+
+\begin{itemize}
+  \item local edge-aware NNConv;
+  \item per-graph transformer encoder blocks;
+  \item the shared multi-task heads.
+\end{itemize}
+
+Purpose:
+
+\begin{itemize}
+  \item test whether global context improves graph-level stress classification;
+  \item provide a paper-inspired architecture without requiring the full specialized GraphGPS stack;
+  \item compare local-only vs local-plus-global message processing.
+\end{itemize}
+
+\newpage
+\part{Training Pseudocode}
+
+\section{Root Discovery}
+\begin{lstlisting}
+candidate_roots = [
+    project_root / "implementation_root" / "solver",
+    project_root / "distributed_kaggle_colab_bundle" / "implementation_root" / "solver",
+    project_root / "implementation_root" / "reports" / "hf_downloads",
+]
+
+registry_all = discover_completed_roots(candidate_roots)
+registry = registry_all[root_path contains TRAINING_ROOT_NAME_FILTER]
+save registry
+\end{lstlisting}
+
+\section{Schema Audit}
+\begin{lstlisting}
+schema_report = audit_roots(registry)
+PASSED_ROOTS = schema_report["passed_roots"]
+if no passed roots:
+    skip training
+\end{lstlisting}
+
+\section{Labels-Only Cleaning}
+\begin{lstlisting}
+labels_raw = concatenate labels.parquet from all passed roots
+labels_clean = labels_raw[label_valid_for_gnn == True]
+splits = assign_area_splits(labels_clean.secondary_area_id)
+labels = attach_splits(labels_clean, splits)
+\end{lstlisting}
+
+\section{EDA}
+\begin{lstlisting}
+nodes_sample = read node labels from first EDA_NODE_EDGE_SAMPLE_ROOTS roots
+edges_sample = read edge labels from first EDA_NODE_EDGE_SAMPLE_ROOTS roots
+create class plots
+create bell histograms
+create boxplots
+create outlier audit
+create correlation heatmaps
+create graph-structure diagnostics
+write eda_report.json and eda_report.md
+\end{lstlisting}
+
+\section{Streaming Tabular Baseline}
+\begin{lstlisting}
+for root in PASSED_ROOTS:
+    labels = read root labels
+    nodes = read root node labels
+    edges = read root edge labels
+    summary = aggregate safe node/edge input features by graph_id
+    append summary
+train tabular classifiers and regressors
+write separate classification and regression metric tables
+\end{lstlisting}
+
+\section{Disk Graph Cache}
+\begin{lstlisting}
+for root in PASSED_ROOTS:
+    labels = read root labels
+    labels = labels[label_valid_for_gnn]
+    labels = attach_splits(labels, splits)
+    nodes = read root node labels
+    edges = read root edge labels
+    graphs = build PyG Data objects
+    for graph in graphs:
+        torch.save(graph, graph_path)
+    append graph_path to manifest
+write graph_cache_manifest.parquet
+\end{lstlisting}
+
+\section{GNN Training}
+\begin{lstlisting}
+dataset = GraphDiskDataset(graph_cache_manifest)
+train_dataset = dataset.subset("train")
+validation_dataset = dataset.subset("validation")
+test_dataset = dataset.subset({"test", "calibration"})
+
+for architecture in selected_architectures:
+    model = architecture(node_dim, edge_dim)
+    for epoch in range(GNN_EPOCHS):
+        train one epoch
+        compute validation loss
+        if validation improves:
+            save best state
+        if early stopping:
+            break
+    evaluate best model on test/calibration set
+    save metrics
+    save checkpoint
+\end{lstlisting}
+
+\newpage
+\part{Output Files And How To Read Them}
+
+\section{Registry Outputs}
+\begin{itemize}
+  \item \code{live_batch_registry.csv/json/parquet}: roots used for this run.
+  \item \code{live_batch_registry_all_discovered.*}: all discovered roots before training filter.
+  \item \code{surrogate_training_live_registry.md}: human-readable registry summary.
+\end{itemize}
+
+\section{Audit Outputs}
+\begin{itemize}
+  \item \code{schema_audit_report.json}
+  \item \code{schema_audit_report.md}
+  \item \code{clean_training_dataset_report.json}
+  \item \code{clean_training_dataset_report.md}
+\end{itemize}
+
+\section{EDA Outputs}
+\begin{itemize}
+  \item \code{eda_report.json}
+  \item \code{eda_report.md}
+  \item \code{figures/*.png}
+\end{itemize}
+
+Important figure families:
+
+\begin{itemize}
+  \item \code{class_distribution_*}
+  \item \code{label_*_bell_hist}
+  \item \code{label_*_boxplot}
+  \item \code{*_correlation_heatmap}
+  \item \code{label_target_scatter_matrix}
+  \item \code{graph_structure_*}
+  \item \code{graph_sample_node_degree_distribution}
+\end{itemize}
+
+\section{Baseline Outputs}
+\begin{itemize}
+  \item \code{tabular_classification_metrics.csv/json}
+  \item \code{tabular_regression_metrics.csv/json}
+  \item \code{tabular_baseline_metrics.csv/json}
+  \item \code{tabular_baseline_predictions.parquet}
+\end{itemize}
+
+\section{GNN Outputs}
+\begin{itemize}
+  \item \code{pyg_dataset_build_report.json}
+  \item \code{cache/pyg_graph_cache/graph_cache_manifest.parquet}
+  \item \code{gnn_baseline_metrics.csv/json}
+  \item \code{gnn_baseline_predictions.parquet}
+  \item \code{checkpoints/*_best.pt}
+\end{itemize}
+
+\section{Scoreboard Outputs}
+\begin{itemize}
+  \item \code{model_scoreboard.csv/json}
+  \item \code{training_report.json}
+  \item \code{next_generation_decision.md/json}
+\end{itemize}
+
+\newpage
+\part{Troubleshooting And Interpretation}
+
+\section{The Baseline Looks Like Random Guess}
+First ask: is this canary mode or full mode?
+
+If canary:
+
+\begin{itemize}
+  \item random-looking metrics are normal;
+  \item the sample is small;
+  \item rare classes may be absent from the split;
+  \item the goal is pipeline validation, not final performance.
+\end{itemize}
+
+If full mode:
+
+\begin{itemize}
+  \item check split class balance;
+  \item check whether the model is seeing enough features;
+  \item check whether labels were over-cleaned;
+  \item check target distributions;
+  \item check if \near{} is too rare;
+  \item check if the architecture is under-training.
+\end{itemize}
+
+\section{The Baseline Looks Too Good}
+Suspiciously high area-held-out accuracy can indicate:
+
+\begin{itemize}
+  \item leakage columns entered features;
+  \item split assignment failed;
+  \item repeated areas appear across splits;
+  \item scenario metadata accidentally dominates;
+  \item target-derived columns were used as input.
+\end{itemize}
+
+The feature policy and leakage assertions exist to prevent this.
+
+\section{Pandas Assertion Error In Graph Cache}
+If you see an error near:
+
+\begin{lstlisting}
+edge_targets.loc[edge_mask, "loading_percent"]
+\end{lstlisting}
+
+restart the notebook kernel and rerun. That was a fixed index-alignment bug. The corrected code uses positional indexing:
+
+\begin{lstlisting}
+edge_targets.iloc[edge_mask_np]["loading_percent"]
+\end{lstlisting}
+
+If Jupyter kept the old module in memory, a restart is required.
+
+\section{CUDA Out Of Memory}
+First reduce:
+
+\begin{lstlisting}
+GNN_BATCH_SIZE = 8
+\end{lstlisting}
+
+If still failing:
+
+\begin{lstlisting}
+GNN_HIDDEN_DIM = 64
+GNN_LAYERS = 2
+\end{lstlisting}
+
+If still failing:
+
+\begin{lstlisting}
+MAX_GNN_GRAPHS = 12000
+\end{lstlisting}
+
+That keeps the run bounded while preserving the data pipeline.
+
+\section{CPU RAM Out Of Memory}
+Make sure:
+
+\begin{lstlisting}
+USE_DISK_GRAPH_CACHE = True
+\end{lstlisting}
+
+Do not switch back to full in-memory graph construction for the complete staged campaign.
+
+\section{Disk Space}
+The disk graph cache writes one \code{.pt} file per graph. This trades RAM for disk. If disk becomes tight:
+
+\begin{itemize}
+  \item reduce \code{MAX_GNN_GRAPHS};
+  \item delete old run cache folders;
+  \item keep only best checkpoints;
+  \item move raw preserved zips elsewhere after extraction and verification.
+\end{itemize}
+
+\section{How To Report The Current Data In A Thesis}
+Safe wording:
+
+\begin{quote}
+The training data is a representative synthetic LV digital-twin dataset anchored to UKPN/LPN area evidence and enriched with EV demand scenarios. Power-flow labels are generated using pandapower on representative network realizations. The current PF surrogate experiment uses critical-state labels and is therefore evaluated as a critical-state/stress-boundary surrogate rather than a full time-slice PF surrogate.
+\end{quote}
+
+Avoid:
+
+\begin{quote}
+The model reconstructs exact UKPN LV cables.
+\end{quote}
+
+Avoid:
+
+\begin{quote}
+The critical-mode model predicts all time steps.
+\end{quote}
+
+Avoid:
+
+\begin{quote}
+The OPF proxy is a full AC OPF solver.
+\end{quote}
+
+\newpage
+\part{Advanced Notes}
+
+\section{Why Area-Held-Out Splits Matter More Than Random Splits}
+Graphs from the same secondary area share topology, equipment, road/building pattern, service terminals, and demand structure. A random graph split would leak this area identity from train to test. The model might appear to generalize while actually recognizing the area.
+
+Area-held-out evaluation is stricter:
+
+\[
+  Area(g_i) \cap Area(g_j) = \varnothing
+  \quad \text{for train/test overlap}
+\]
+
+This is the right thesis metric for deployment-like generalization.
+
+\section{Why Critical Mode Is Useful But Limited}
+Critical mode deliberately stores selected critical states. It is efficient and useful for:
+
+\begin{itemize}
+  \item stress screening;
+  \item boundary learning;
+  \item identifying unsafe scenarios;
+  \item training graph/node/edge predictors at important states.
+\end{itemize}
+
+But it does not represent every time step. Therefore:
+
+\begin{itemize}
+  \item it cannot support full daily time-series PF claims;
+  \item it cannot fully replace sampled/all PF detail modes;
+  \item it should be described as critical-state PF surrogate training.
+\end{itemize}
+
+\section{Why Multi-Task Learning Is Used}
+Node voltage, edge loading, graph stress class, and graph margins are related. Multi-task training lets the model share a graph representation:
+
+\[
+  h = Encoder(G)
+\]
+
+Then different heads learn:
+
+\[
+  \hat{y}_{node} = Head_{node}(h)
+\]
+
+\[
+  \hat{y}_{edge} = Head_{edge}(h, e)
+\]
+
+\[
+  \hat{y}_{graph} = Head_{graph}(Pool(h))
+\]
+
+\[
+  \hat{c} = Head_{class}(Pool(h))
+\]
+
+This can improve generalization because the model must explain the electrical state at multiple levels, not just memorize a class.
+
+\section{Why Graph Neural Networks Fit This Problem}
+Electrical networks are naturally graphs:
+
+\begin{itemize}
+  \item buses/nodes are graph nodes;
+  \item lines, transformers, and service laterals are graph edges;
+  \item electrical parameters live on edges;
+  \item loads/EV injections live on nodes;
+  \item voltage and loading are relational outcomes.
+\end{itemize}
+
+Traditional tabular summaries lose spatial structure. GNNs preserve it.
+
+\section{What A Good Result Looks Like}
+A good preliminary PF critical-state surrogate should show:
+
+\begin{itemize}
+  \item better macro-F1 than tabular baselines;
+  \item strong violation recall;
+  \item low false-safe rate;
+  \item reasonable node voltage MAE;
+  \item reasonable edge loading MAE/RMSE;
+  \item stable area-held-out performance;
+  \item no leakage warning;
+  \item interpretable EDA and residual diagnostics.
+\end{itemize}
+
+\section{What A Bad Result Looks Like}
+Warning signs:
+
+\begin{itemize}
+  \item high accuracy but poor macro-F1;
+  \item high false-safe rate;
+  \item NEAR F1 near zero;
+  \item enormous max edge loading error;
+  \item validation loss improves but test metrics collapse;
+  \item one scenario family dominates errors;
+  \item graph cache only contains one split;
+  \item EDA shows impossible values;
+  \item perfect performance from suspiciously simple features.
+\end{itemize}
+
+\section{Final Mental Model}
+Think of the notebook as five nested systems:
+
+\begin{enumerate}
+  \item \textbf{Data integrity system}: discovery, schema audit, cleaning.
+  \item \textbf{Understanding system}: EDA, outliers, skew, graph structure.
+  \item \textbf{Baseline system}: tabular graph summaries.
+  \item \textbf{Surrogate system}: graph cache, GNN training, multi-task heads.
+  \item \textbf{Decision system}: scoreboard, safety score, claim boundaries.
+\end{enumerate}
+
+Canary mode tests the systems quickly. Full mode uses them seriously. The final thesis claims must be based on full area-held-out metrics, not canary metrics and not same-area random splits.
+
+\newpage
+\part{Extended Lecture Series}
+
+\section{Lecture 1: Power-Flow Surrogates From First Principles}
+\subsection{What Is A Power System Graph?}
+A low-voltage distribution network can be represented as a graph. In graph language, a graph is:
+
+\[
+  G = (V, E)
+\]
+
+where \(V\) is a set of nodes and \(E\) is a set of edges. In the electrical interpretation:
+
+\begin{itemize}
+  \item nodes are buses, junctions, service terminals, or equivalent connection points;
+  \item edges are cables, lines, transformers, service laterals, or equivalent electrical links;
+  \item node features describe demand, EV load, node type, customer count, and position in the feeder;
+  \item edge features describe length, resistance, reactance, current rating, and line type;
+  \item labels describe solved electrical states such as voltage and loading.
+\end{itemize}
+
+The graph representation matters because the electrical state at one node depends on neighboring nodes and connecting impedances. A voltage drop is not only a function of the local load at a node. It is also a function of upstream path impedance, downstream demand, source voltage, and the distribution of power across the feeder.
+
+\subsection{What Is AC Power Flow?}
+AC power flow is the computation of steady-state voltages and flows in an electrical network given:
+
+\begin{itemize}
+  \item topology;
+  \item line/transformer impedances;
+  \item load and generation injections;
+  \item source/slack voltage assumptions;
+  \item transformer and equipment ratings.
+\end{itemize}
+
+The full AC equations are nonlinear. In simplified notation, for bus \(i\):
+
+\[
+  S_i = P_i + jQ_i = V_i I_i^*
+\]
+
+and current depends on the network admittance matrix:
+
+\[
+  I = YV
+\]
+
+Therefore:
+
+\[
+  S_i = V_i \left(\sum_j Y_{ij}V_j \right)^*
+\]
+
+This is nonlinear because voltages multiply other voltage terms. Pandapower solves this numerically. The surrogate model does not solve these equations directly; it learns from solved examples.
+
+\subsection{Why Learn A Surrogate?}
+A surrogate is useful when repeated PF solves are expensive or when fast screening is needed. If thousands of EV scenarios must be evaluated across thousands of representative areas, a trained model can provide a first-pass estimate of stress, voltage risk, and loading risk.
+
+The surrogate is not a replacement for a validated solver in final engineering decisions. It is a fast learned approximation. The correct scientific attitude is:
+
+\begin{quote}
+Use the surrogate to screen, rank, accelerate, and guide analysis; validate important decisions with the solver.
+\end{quote}
+
+\subsection{Critical-State Surrogate}
+The current dataset is critical-state data. That means the generator does not necessarily store every time step. It stores selected states that matter for stress and boundary behavior. This is a deliberate choice to make data generation and training more efficient.
+
+Critical-state models are excellent for:
+
+\begin{itemize}
+  \item identifying unsafe scenarios;
+  \item learning voltage and thermal boundaries;
+  \item prioritizing areas for additional simulation;
+  \item fast stress screening.
+\end{itemize}
+
+They are not enough for:
+
+\begin{itemize}
+  \item reconstructing a full daily voltage time series;
+  \item claiming full temporal PF replacement;
+  \item learning all low-stress operating states equally.
+\end{itemize}
+
+\section{Lecture 2: The Dataset As A Scientific Object}
+\subsection{Dataset Units}
+The dataset has multiple units of analysis:
+
+\begin{longtable}{p{0.2\linewidth}p{0.68\linewidth}}
+\toprule
+Unit & Meaning \\
+\midrule
+Area & A representative LV secondary area. This is the split unit. \\
+Scenario & A demand/EV/stress case for an area. There are 22 families in full \code{pf_surrogate_v2}. \\
+Graph & A scenario-specific network instance with node/edge features and labels. Often one row in \code{labels.parquet}. \\
+Node row & A bus/node target row for a graph and selected time. \\
+Edge row & A line/edge target row for a graph and selected time. \\
+Root & A completed batch/shard directory from a worker. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Why 22 Scenarios Per Area Matters}
+For full \code{pf_surrogate_v2}, every accepted area should have 22 scenario families. If an area has fewer, the dataset may be incomplete. If one scenario family is missing across many roots, the training set can become biased.
+
+The readiness report says each of the 22 scenario families has exactly 4,720 labels. That is a strong sign the current staged online campaign is structurally correct for the generated portion.
+
+\subsection{Class Balance Is Different From Scenario Balance}
+Even if each scenario family appears equally often, classes can be imbalanced. For example:
+
+\begin{itemize}
+  \item a stress scenario may still be \safe{} in a robust area;
+  \item a production scenario may become \violation{} in a weak area;
+  \item \near{} may be rare because boundary targeting is difficult;
+  \item \infeasible{} may be excluded from default GNN training.
+\end{itemize}
+
+Therefore, always inspect both:
+
+\begin{itemize}
+  \item scenario family counts;
+  \item primary class counts.
+\end{itemize}
+
+\subsection{What Is A GNN-Valid Label?}
+A GNN-valid label is a graph label allowed into supervised training. The generator or QA pipeline marks labels invalid when they would teach the model unreliable or unwanted targets.
+
+For example, if power flow did not converge, voltage and loading values may be missing or meaningless. Training a model to reproduce missing or failed solves as if they were physical truth would corrupt the target distribution.
+
+\section{Lecture 3: Leakage And Why It Is So Dangerous}
+\subsection{What Is Leakage?}
+Leakage occurs when information that would not be available at prediction time is included as a model input. In this project, examples of leakage would be:
+
+\begin{itemize}
+  \item using \code{v_min_pu} as an input while predicting \code{v_min_pu};
+  \item using \code{primary_class} as an input while predicting class;
+  \item using \code{pf_converged} as a physical input;
+  \item using \code{critical_edge_id} as a model feature;
+  \item using \code{boundary_target_hit} as a default feature.
+\end{itemize}
+
+Leakage can make a model appear excellent while learning nothing useful. It is one of the biggest threats to thesis validity.
+
+\subsection{Default Feature Philosophy}
+The default feature philosophy is:
+
+\begin{quote}
+Only use information that exists before the solver runs.
+\end{quote}
+
+Allowed:
+
+\begin{itemize}
+  \item topology;
+  \item equipment parameters;
+  \item load and EV injections;
+  \item source voltage assumption;
+  \item precomputed radial/topological descriptors.
+\end{itemize}
+
+Forbidden:
+
+\begin{itemize}
+  \item PF result fields;
+  \item OPF result fields;
+  \item target fields;
+  \item graph class labels;
+  \item solver status;
+  \item invalid reasons;
+  \item critical IDs;
+  \item post-control outputs.
+\end{itemize}
+
+\subsection{Metadata-Only Columns}
+Some columns are not necessarily forbidden forever, but they should not be default physical inputs. Scenario family is a good example. It is useful for stratified evaluation, but if the model simply learns that a scenario family is usually stressful, it may underuse physical topology and injections.
+
+\section{Lecture 4: How To Read EDA Like A Researcher}
+\subsection{Start With Counts}
+Before looking at advanced plots, ask:
+
+\begin{enumerate}
+  \item How many labels are present?
+  \item How many are valid?
+  \item How many areas are covered?
+  \item Are there overlaps?
+  \item Are required files missing?
+  \item Are scenario families balanced?
+\end{enumerate}
+
+If the counts are wrong, model results are secondary.
+
+\subsection{Then Inspect Distributions}
+Distribution plots tell you what the model must learn. For voltage, most values may cluster near 1.0 pu. For line loading, values may be heavily right-skewed. If a regression target has a long tail, MAE and RMSE will tell different stories.
+
+\subsection{Interpret Skew}
+Skew measures asymmetry. Positive skew means a long right tail. In this project, edge loading likely has positive skew because many lines are lightly loaded while a few become very overloaded in stress cases.
+
+\[
+  Skew(X) = E\left[\left(\frac{X-\mu}{\sigma}\right)^3\right]
+\]
+
+High skew suggests:
+
+\begin{itemize}
+  \item log transforms may help;
+  \item outliers may dominate RMSE;
+  \item class-specific metrics may be needed;
+  \item loss weighting may need care.
+\end{itemize}
+
+\subsection{Interpret Correlation}
+Correlation heatmaps are useful, but do not over-read them. A high correlation between \code{v_min_pu} and \code{voltage_margin} is expected. A high correlation between a supposed input feature and a target may be physically meaningful or may be leakage, depending on the feature.
+
+Always ask:
+
+\begin{quote}
+Would this column be known before running PF?
+\end{quote}
+
+\subsection{Graph EDA}
+Graph EDA is not optional for GNNs. If graph sizes vary widely, batching becomes harder. If degree distributions are unusual, message-passing assumptions may be stressed. If some roots contain much larger graphs, they may dominate runtime.
+
+\section{Lecture 5: Supervised Learning Foundations}
+\subsection{Training, Validation, Calibration, Test}
+The split roles are:
+
+\begin{itemize}
+  \item training: fit model weights;
+  \item validation: choose epoch and detect overfitting;
+  \item calibration: calibrate uncertainty or thresholds;
+  \item test: final held-out evaluation.
+\end{itemize}
+
+Do not tune repeatedly on the test set. If the test set influences choices, it becomes a validation set.
+
+\subsection{Why Same-Area Random Splits Are Invalid Here}
+Same-area random splits allow graph rows from the same area to appear in train and test. A model can then memorize area structure. That is not deployment-like generalization. Area-held-out splits are harder and more honest.
+
+\subsection{Overfitting}
+Overfitting means the model learns training-specific patterns that do not generalize. Signs:
+
+\begin{itemize}
+  \item training loss keeps falling while validation loss rises;
+  \item validation metrics are much better than test metrics;
+  \item model performs well on common areas but poorly on new areas;
+  \item complex models do not beat simple baselines.
+\end{itemize}
+
+\section{Lecture 6: Baseline Models In Detail}
+\subsection{Why A Dummy Model Is Useful}
+A dummy model gives the floor. If a real model does not beat the dummy model on safety metrics, the training setup is not useful yet.
+
+\subsection{Why Logistic Regression Is Useful}
+Logistic regression shows how much can be done with a linear boundary in graph-summary feature space. If it works well, the features carry strong signal. If it fails but GNNs work, topology-aware nonlinear message passing is adding value.
+
+\subsection{Why Random Forests And Boosting Are Useful}
+Tree models can capture nonlinear thresholds like:
+
+\begin{quote}
+if total EV load is high and path resistance is high and customer count is high, then violation risk rises.
+\end{quote}
+
+They are strong baselines for tabular graph summaries. A GNN should be compared against them, not only against a dummy baseline.
+
+\section{Lecture 7: Graph Neural Network Concepts}
+\subsection{Message Passing}
+The core idea of a GNN is message passing:
+
+\[
+  h_i^{(l+1)} = Update\left(h_i^{(l)}, Aggregate\{Message(h_i^{(l)}, h_j^{(l)}, e_{ij}) : j \in N(i)\}\right)
+\]
+
+In words:
+
+\begin{enumerate}
+  \item every node has an embedding;
+  \item neighboring nodes send messages;
+  \item messages are aggregated;
+  \item the node embedding is updated;
+  \item repeat for multiple layers.
+\end{enumerate}
+
+\subsection{Why Edge Features Matter}
+In electrical networks, two edges are not interchangeable. A short high-rating cable and a long high-impedance service lateral affect the network differently. Therefore edge-aware models are important.
+
+\subsection{Pooling}
+Graph-level predictions require pooling node embeddings:
+
+\[
+  h_G = Pool(\{h_i : i \in V\})
+\]
+
+Notebook 30 uses mean and max pooling in the shared readout. Mean captures average state; max captures extreme node embeddings.
+
+\section{Lecture 8: Architecture Comparison}
+\begin{longtable}{p{0.22\linewidth}p{0.32\linewidth}p{0.34\linewidth}}
+\toprule
+Architecture & Strength & Weakness \\
+\midrule
+GraphMLP & Fast, simple, same heads as GNN & No topology message passing \\
+EdgeMPNN & Uses electrical edge attributes directly & Can be heavier than simple GNNs \\
+GINE & Expressive edge-aware structure model & May be sensitive to feature scaling \\
+GraphSAGE & Stable topology baseline & Less edge-aware in convolution step \\
+GATv2 & Learns attention over neighbors & Can be slower and memory heavier \\
+PNA & Multi-aggregator, degree-aware & Heavier, degree histogram required \\
+RadialTypedPNA & Reports radial typed variant & Current implementation is a PNA-based interface \\
+GraphGPS fallback & Local plus global context & Heaviest, transformer cost can grow \\
+\bottomrule
+\end{longtable}
+
+\section{Lecture 9: Metric Selection For Safety}
+\subsection{Why Not Select By Accuracy Alone?}
+Suppose 90 percent of examples are \safe{}. A model that always predicts \safe{} gets 90 percent accuracy but is useless for detecting violations. Therefore, accuracy is not enough.
+
+\subsection{Safety-Weighted Selection}
+The safety-weighted score prioritizes:
+
+\begin{itemize}
+  \item macro-F1;
+  \item violation recall;
+  \item low false-safe rate;
+  \item voltage and loading error penalties when available.
+\end{itemize}
+
+This is closer to the project objective than raw accuracy.
+
+\section{Lecture 10: Reading A Full Run}
+After running notebook 30, read outputs in this order:
+
+\begin{enumerate}
+  \item \code{surrogate_training_live_registry.md}
+  \item \code{schema_audit_report.md}
+  \item \code{clean_training_dataset_report.md}
+  \item \code{eda_report.md} and \code{figures/}
+  \item \code{tabular_classification_metrics.csv}
+  \item \code{tabular_regression_metrics.csv}
+  \item \code{pyg_dataset_build_report.json}
+  \item \code{gnn_baseline_metrics.csv}
+  \item \code{model_scoreboard.csv}
+  \item \code{next_generation_decision.md}
+\end{enumerate}
+
+Do not jump directly to accuracy. The registry and audit tell you whether the run is valid. EDA tells you what the data looks like. Metrics tell you how models performed.
+
+\section{Lecture 11: Practical Overnight Run Strategy}
+For a 32 GB RAM workstation:
+
+\begin{enumerate}
+  \item Restart the kernel.
+  \item Confirm \code{USE_DISK_GRAPH_CACHE=True}.
+  \item Keep \code{GNN_BATCH_SIZE=16} initially.
+  \item If CUDA OOM occurs, lower to 8.
+  \item If disk becomes too large, set \code{MAX_GNN_GRAPHS=12000}.
+  \item Do not turn on full in-memory graph building for all roots.
+\end{enumerate}
+
+The first full graph-cache build can take time. Later runs can reuse it if \code{REBUILD_GRAPH_CACHE=False} and the cache exists.
+
+\section{Lecture 12: Thesis Writing Template}
+An appropriate method paragraph:
+
+\begin{quote}
+The surrogate models were trained on completed PF surrogate V2 roots that passed manifest, schema, duplicate-key, row-count, and label-validity checks. Splits were assigned deterministically by secondary area to prevent same-area leakage. The current experiment used critical-state PF labels and is therefore interpreted as a critical-state/stress-boundary surrogate experiment. Tabular graph-summary baselines were trained as leakage checks and performance floors. Multi-task GNNs were trained from disk-backed PyTorch Geometric graph caches, predicting node voltage, edge loading, graph-level PF extrema, and graph stress class.
+\end{quote}
+
+An appropriate limitation paragraph:
+
+\begin{quote}
+Because the current PF detail mode is critical, the results should not be interpreted as a full time-slice PF replacement. The dataset is representative synthetic LV evidence anchored to available UKPN/LPN-related inputs and public/spatial evidence, not exact hidden UKPN LV cable truth. OPF proxy experiments, if present, represent EV demand-response curtailment or maximum-served proxy labels rather than full AC OPF solutions.
+\end{quote}
+
+\newpage
+\part{Appendix: Deep Reference Notes}
+
+\section{Appendix A: A Beginner-To-Advanced Data Dictionary}
+This appendix gives a practical meaning for the data files and common fields. The exact schema can grow as the generator evolves, so the notebook does not hard-code every optional column. Instead it enforces required files, required keys, forbidden leakage columns, and safe feature policies.
+
+\subsection{Three Levels Of Label Granularity}
+The generated training data has three main label levels:
+
+\begin{enumerate}
+  \item Graph-level labels: one row per scenario graph. These live mainly in \code{labels.parquet}.
+  \item Node-level labels: one row per scenario, time index, and node. These live in \code{pf_node_labels.parquet}.
+  \item Edge-level labels: one row per scenario, time index, and edge. These live in \code{pf_edge_labels.parquet}.
+\end{enumerate}
+
+The graph-level file tells us whether an entire scenario was safe, near violation, violated, or infeasible. The node-level file tells us which nodes had which solved voltage. The edge-level file tells us which lines or transformers had which solved loading or flow values.
+
+\subsection{Why Graph-Level Labels Alone Are Not Enough}
+If you only have graph-level labels, the model can learn a screening task: this whole scenario is safe or not safe. That is useful but incomplete. It cannot learn where the voltage problem happens, which branch is overloaded, or how severe each local electrical state is. A proper PF surrogate needs node and edge targets because PF is spatial: the solution is distributed over buses and branches.
+
+\subsection{The Meaning Of \code{labels.parquet}}
+\code{labels.parquet} is the entry table for graph-level supervised learning. In the notebook it is used for registry checks, split assignment, graph-level metrics, and graph target extraction.
+
+\begin{longtable}{p{0.28\linewidth}p{0.62\linewidth}}
+\toprule
+Field or field family & Meaning \\
+\midrule
+\code{graph_id} & Stable scenario graph key when present. The notebook prefers this key. \\
+\code{scenario_id} & Scenario key used when \code{graph_id} is absent or as a human-readable scenario name. \\
+\code{secondary_area_id} & Area identity. This is the key used for area-held-out splitting. \\
+\code{primary_class} & Graph class label such as \safe, \near, \violation, or \infeasible. \\
+\code{pf_converged} & Whether pandapower converged for the scenario. Non-converged rows are not valid regression training labels. \\
+\code{label_valid_for_gnn} & Whether the row is allowed into GNN training after generator-side validity checks. \\
+\code{invalid_reason} & Human-readable reason when a row is excluded. \\
+\code{v_min_pu} & Minimum voltage magnitude in the solved network for that scenario. \\
+\code{max_line_loading_percent} & Maximum line loading in percent for that scenario. \\
+\code{max_trafo_loading_percent} & Maximum transformer loading in percent for that scenario. \\
+\code{scenario_family} & Metadata describing the scenario generator family. Used for stratified evaluation, not default physical input. \\
+\code{production_proxy} & Metadata identifying production-style scenarios. Not a default input feature. \\
+\code{stress_training} & Metadata identifying stress-training examples. Not a default input feature. \\
+\code{synthetic_stress} & Metadata identifying synthetic stress examples. Not a default input feature. \\
+\bottomrule
+\end{longtable}
+
+\subsection{The Meaning Of \code{pf_node_labels.parquet}}
+This table is the voltage target table. It also often contains node-side input features. The notebook must separate what is allowed as an input from what is a target or a leakage field.
+
+\begin{longtable}{p{0.28\linewidth}p{0.62\linewidth}}
+\toprule
+Field or field family & Meaning \\
+\midrule
+\code{graph_id} & Scenario graph key linking node rows to the graph-level label. \\
+\code{time_index} & Time step index. In critical mode this usually represents critical selected states, not full time-slice coverage. \\
+\code{node_id} & Node key inside the graph. \\
+\code{vm_pu} & Solved node voltage magnitude in per unit. This is the primary node regression target. \\
+\code{va_degree} & Solved voltage angle if available. This is a result field and must not enter default inputs. \\
+\code{base_p_kw}, \code{base_q_kvar} & Pre-solver base demand injection features if present. These can be valid inputs. \\
+\code{ev_p_kw}, \code{ev_q_kvar} & Pre-solver EV injection features if present. These can be valid inputs. \\
+\code{total_p_kw}, \code{total_q_kvar} & Pre-solver total injection features if derived before solving. These can be valid inputs. \\
+\code{node_type} & Node category, often encoded as numeric or categorical. Valid if not derived from PF results. \\
+\code{is_service_terminal} & Service-terminal indicator. Valid as topology or evidence input. \\
+\code{is_ev_terminal} & EV-terminal indicator. Valid as scenario input. \\
+\code{depth_to_root} & Topological depth from feeder or source. Valid if computed from topology only. \\
+\code{path_r_ohm}, \code{path_x_ohm} & Electrical path quantities from root if computed before solving. Valid topology/equipment input. \\
+\bottomrule
+\end{longtable}
+
+\subsection{The Meaning Of \code{pf_edge_labels.parquet}}
+This table is the branch state and loading target table. It is the reason this dataset is much richer than an old graph-only stress classifier.
+
+\begin{longtable}{p{0.28\linewidth}p{0.62\linewidth}}
+\toprule
+Field or field family & Meaning \\
+\midrule
+\code{graph_id} & Scenario graph key linking edge rows to the graph-level label. \\
+\code{time_index} & Time step index. In critical mode this is not a full time-series promise. \\
+\code{edge_id} & Edge key inside the graph. \\
+\code{from_node_id}, \code{to_node_id} & Directed or stored edge endpoints. The graph builder typically duplicates edges in both directions for message passing. \\
+\code{loading_percent} & Solved edge loading in percent. This is the primary edge regression target. \\
+\code{p_from_kw}, \code{q_from_kvar}, \code{p_to_kw}, \code{q_to_kvar} & Solved branch flow fields when available. They are targets or diagnostics, not default inputs. \\
+\code{length_km} & Physical line length if available. Valid input. \\
+\code{r_ohm_per_km}, \code{x_ohm_per_km} & Electrical impedance parameters. Valid input. \\
+\code{max_i_ka} or current rating fields & Thermal rating information. Valid input if pre-solver equipment data. \\
+\code{edge_type}, \code{role} & Topology/equipment category fields. Valid input after encoding if not result-derived. \\
+\bottomrule
+\end{longtable}
+
+\subsection{The Meaning Of \code{per_step_summary.parquet}}
+\code{per_step_summary.parquet} is a time-step or selected-step summary table. It is useful for diagnostics and EDA because it shows how scenario-level extrema evolve or were selected. In critical mode, interpret it as selected critical-state or diagnostic step information. Do not use it to claim that every daily or yearly time slice was learned unless the manifest says sampled or all-time PF detail exists.
+
+\subsection{The Meaning Of \code{timeseries_margins.parquet}}
+\code{timeseries_margins.parquet} contains margin-style summaries. A voltage margin asks how far the solved voltage is from a threshold. A thermal margin asks how far loading is from a limit. These values are useful targets or graph-level summaries, but they are solver-result fields. They must not be used as default input features.
+
+\subsection{The Meaning Of \code{boundary_ladder_summary.parquet}}
+\code{boundary_ladder_summary.parquet} summarizes boundary or stress ladder generation. It helps answer whether the generator produced meaningful safe, near, and violation boundaries. It is highly useful for QA and thesis explanation. It should be treated mostly as metadata or generator diagnostic information, not as direct model input.
+
+\subsection{The Meaning Of \code{run_manifest.json}}
+The manifest is the root's truth label. The notebook uses it before trusting parquet files. A root is not eligible just because parquet files exist. It must also have a manifest that says the root is complete or equivalent, the scenario suite is acceptable, the PF detail mode is acceptable, and required files are present.
+
+\section{Appendix B: What Happens When You Press Run All}
+When you press Run All in notebook 30, a correct full run follows a specific chain. Understanding this chain helps diagnose failures.
+
+\subsection{Stage 1: Configuration}
+The notebook first defines where the project is, where to scan for completed roots, what output folder to write into, which models to train, and whether canary mode is on. The important idea is that this configuration controls the scale of the run. Changing \code{CANARY_MODE} changes how much data and how many epochs are used. Changing \code{USE_DISK_GRAPH_CACHE} changes whether graph objects are streamed from disk instead of held entirely in memory.
+
+\subsection{Stage 2: Discovery}
+Discovery walks candidate roots and searches for completed solver outputs. It rejects incomplete roots before training. This protects you from reading a parquet file while another process is still writing it. A half-written root can create missing rows, duplicate keys, broken graphs, or silent label corruption.
+
+\subsection{Stage 3: Registry}
+The registry is the notebook's map of the dataset. It records root paths, manifest paths, scenario suite, PF detail mode, area offsets, counts, worker IDs, shard IDs, hashes, and quarantine reasons. If a worker output is missing from the registry, the notebook did not see it or rejected it. If a root is quarantined, the registry should explain why.
+
+\subsection{Stage 4: Schema Audit}
+Schema audit checks that keys are unique, required files exist, labels are count-consistent, targets are not null where they must be valid, and the root matches expected PF surrogate V2 structure. This is where the notebook catches old legacy roots with graph-only labels.
+
+\subsection{Stage 5: Cleaning}
+Cleaning removes or separates invalid rows. For example, infeasible rows can remain useful for classification but are not valid voltage regression targets. The notebook's default safe behavior is to use valid labels for GNN regression and graph classification where appropriate, while writing reports about what was removed and why.
+
+\subsection{Stage 6: Feature Policy}
+Feature policy is the anti-leakage contract. The notebook decides which columns can enter model tensors, which are metadata, and which are forbidden. A forbidden field entering the tensor path is an error, not a warning, because leakage can make a model look excellent while teaching it the answer directly.
+
+\subsection{Stage 7: EDA}
+EDA creates plots and tables. It is not decoration. It asks: are classes balanced, are targets skewed, are outliers real or bad data, do node and edge counts vary, do areas differ strongly, are scenario families balanced, and are there suspicious feature-target correlations?
+
+\subsection{Stage 8: Splitting}
+Splitting is by \code{secondary_area_id}. This means no area appears in train and test at the same time. It is stricter and more thesis-safe than random row splitting, because random row splitting would let the model see the same physical topology during training and testing.
+
+\subsection{Stage 9: Tabular Baselines}
+Tabular baselines summarize each graph into aggregate features and train classical models. These are not the final GNNs. They are performance floors, leakage detectors, and sanity checks. If a simple baseline performs impossibly well, you audit for leakage before trusting the result.
+
+\subsection{Stage 10: Graph Cache Building}
+The graph builder converts rows into PyTorch Geometric graphs. Each graph has node features, directed edge index, edge features, node targets, edge targets, graph targets, class labels, masks, and metadata. On a large dataset, this must be done with disk caching because loading every node and edge table into one giant in-memory pandas table can exceed RAM.
+
+\subsection{Stage 11: GNN Training}
+The GNN training stage loads graph mini-batches, runs forward passes, computes multi-head losses, applies gradients, evaluates on validation splits, checkpoints best models, and writes metrics. A full run can take a long time. A canary run only confirms that this pipeline works.
+
+\subsection{Stage 12: Reports}
+The final stage writes metrics, predictions, scoreboards, model cards, decision reports, and skip reports. A missing optional dependency should not crash the whole notebook. It should be reported and skipped clearly.
+
+\section{Appendix C: Why Canary Metrics Can Look Bad}
+Canary metrics can look random or weak for several reasons:
+
+\begin{enumerate}
+  \item The canary subset is small.
+  \item The canary may contain only a few held-out areas.
+  \item The model trains for very few epochs.
+  \item Rare classes such as \near{} may barely appear in the subset.
+  \item The graph cache may be limited to early roots, not the whole dataset.
+  \item Hyperparameters are intentionally conservative.
+  \item The goal is execution validation, not model selection.
+\end{enumerate}
+
+Therefore, a poor canary score does not mean the model is useless. It means the notebook should now be checked for pipeline correctness: did it discover roots, build splits, avoid leakage, build graph objects, train without NaN values, and save outputs?
+
+\subsection{A Good Canary Run}
+A good canary run should show:
+
+\begin{itemize}
+  \item Nonzero eligible roots.
+  \item Nonzero graph labels.
+  \item Nonzero node and edge labels.
+  \item No fatal schema audit failures.
+  \item A written registry.
+  \item EDA figures written.
+  \item A tabular baseline table.
+  \item A graph cache report.
+  \item At least one GNN metric row if PyG is installed.
+  \item A final decision report.
+\end{itemize}
+
+\subsection{A Bad Canary Run}
+A bad canary run is not simply a low accuracy run. A bad canary run is one where the pipeline itself is broken:
+
+\begin{itemize}
+  \item No completed roots are found although data exists.
+  \item Legacy roots enter the PF surrogate V2 training view.
+  \item Node or edge labels are missing.
+  \item The notebook trains on same-area random splits.
+  \item Forbidden columns enter feature tensors.
+  \item Edge targets no longer align with graph edges.
+  \item Loss becomes NaN or infinite.
+  \item Outputs overwrite a previous experiment root.
+\end{itemize}
+
+\section{Appendix D: Reading The Baseline Table Without Panic}
+The table you saw with many \code{NaN} values was a wide scoreboard that mixed classification metrics and regression metrics. That is why many cells were empty. A classification model has accuracy and macro-F1, but it does not have voltage MAE. A voltage regressor has voltage MAE, but it does not have class accuracy.
+
+\subsection{Classification Rows}
+Rows with \code{task=primary_class} are classification rows. The meaningful columns are:
+
+\begin{itemize}
+  \item \code{accuracy}: total fraction of correct class predictions.
+  \item \code{balanced_accuracy}: average recall across classes.
+  \item \code{macro_f1}: average F1 across classes without letting the largest class dominate.
+  \item \code{near_f1}: F1 for the \near{} class.
+  \item \code{violation_recall}: fraction of real violations detected.
+  \item \code{false_safe_rate}: fraction of non-safe cases predicted as safe.
+  \item \code{safety_weighted_score}: thesis-oriented selection score.
+\end{itemize}
+
+\subsection{Regression Rows}
+Rows with \code{task=v_min_pu}, \code{task=max_line_loading_percent}, or \code{task=max_trafo_loading_percent} are regression rows. The meaningful columns are:
+
+\begin{itemize}
+  \item \code{mae}: mean absolute error.
+  \item \code{rmse}: root mean squared error.
+  \item \code{max_error}: worst absolute error in the test set.
+\end{itemize}
+
+\subsection{Why Dummy Majority Has A False-Safe Rate Of One}
+If most examples are \safe{}, a dummy majority classifier predicts \safe{} for every graph. It will get many safe graphs correct, but it will call every non-safe graph safe. That is the most dangerous possible behavior for a screening model. This is why its false-safe rate can be 1.0 even when its accuracy looks nonzero.
+
+\subsection{Why Balanced Accuracy Can Be Much Lower Than Accuracy}
+Suppose \safe{} is common and \near{} is rare. A model can classify many safe examples correctly and therefore achieve high raw accuracy. But if it misses the rare classes, balanced accuracy and macro-F1 fall. For thesis safety claims, macro-F1, violation recall, and false-safe rate matter more than raw accuracy.
+
+\section{Appendix E: Worked Metric Examples}
+\subsection{Accuracy}
+Accuracy is:
+
+\[
+  \text{accuracy} = \frac{\text{number of correct predictions}}{\text{number of predictions}}.
+\]
+
+It is intuitive but can be misleading when classes are imbalanced.
+
+\subsection{Recall}
+Recall for a class is:
+
+\[
+  \text{recall} = \frac{\text{true positives}}{\text{true positives} + \text{false negatives}}.
+\]
+
+Violation recall asks: among all real violation cases, how many did the model catch?
+
+\subsection{False-Safe Rate}
+False-safe rate asks a safety-specific question:
+
+\[
+  \text{false-safe rate} =
+  \frac{\text{non-safe examples predicted safe}}{\text{non-safe examples}}.
+\]
+
+This metric is critical because a false alarm is inconvenient, but a false-safe prediction is dangerous for a screening surrogate.
+
+\subsection{Macro-F1}
+F1 combines precision and recall:
+
+\[
+  F1 = 2 \cdot \frac{\text{precision} \cdot \text{recall}}{\text{precision} + \text{recall}}.
+\]
+
+Macro-F1 computes F1 for each class and averages them. This gives rare classes a voice.
+
+\subsection{MAE And RMSE}
+For regression, mean absolute error is:
+
+\[
+  \text{MAE} = \frac{1}{N}\sum_i |y_i - \hat{y}_i|.
+\]
+
+Root mean squared error is:
+
+\[
+  \text{RMSE} =
+  \sqrt{\frac{1}{N}\sum_i (y_i - \hat{y}_i)^2}.
+\]
+
+RMSE punishes large errors more than MAE. If RMSE is much larger than MAE, there are likely outliers or rare severe cases.
+
+\section{Appendix F: EDA Interpretation Atlas}
+This appendix explains what to look for in each visualization.
+
+\subsection{Class Distribution Bar Chart}
+This plot shows how many scenarios are \safe{}, \near{}, \violation{}, or \infeasible{}. A useful PF surrogate training set should include enough non-safe cases for the model to learn boundary behavior. If \near{} is tiny, \near{} F1 will be unstable.
+
+\subsection{Class Distribution By Scenario Family}
+This plot checks whether the scenario generator is behaving as intended. Some families should produce mostly safe cases; stress families should produce more boundary and violation cases. If every family has identical class distribution, scenario metadata may not be meaningful. If one family produces all infeasible cases, that family may need generator review.
+
+\subsection{Voltage Histogram}
+A voltage histogram should usually show most values near nominal values, with tails near under-voltage or over-voltage limits. In critical-state mode, the tails may be deliberately heavier than a normal daily operational distribution because the generator targets stressful or boundary states.
+
+\subsection{Edge Loading Histogram}
+Edge loading is often skewed. Many edges carry little loading, while a smaller number are near or above limits. This is why the notebook uses raw and log-transformed loading views. The log view makes the dense low-loading region easier to inspect.
+
+\subsection{Boxplots And Outliers}
+Boxplots are useful for voltage, line loading, transformer loading, node counts, and edge counts. Outliers are not automatically bad. In this project they can mean:
+
+\begin{itemize}
+  \item a genuinely stressed scenario;
+  \item a topology or density-hard area;
+  \item a boundary ladder case;
+  \item a data error or invalid label.
+\end{itemize}
+
+The notebook should not delete outliers just because they are large. It should report them and let schema and validity checks decide whether they are usable.
+
+\subsection{Correlation Heatmaps}
+Correlation heatmaps answer whether features and targets move together. Strong correlations can be physically reasonable, such as EV load and thermal loading. They can also reveal leakage if a supposed input is nearly identical to a target.
+
+\subsection{Scatter Plots}
+The \code{v_min_pu} versus \code{max_line_loading_percent} scatter plot is especially important. It shows whether voltage and thermal stress occur together or represent different failure modes. Some areas may be voltage-limited. Others may be thermally limited. A good surrogate should handle both.
+
+\subsection{Graph Structure EDA}
+Graph EDA examines node counts, edge counts, degree distributions, approximate radiality, depth, component count, and edge types. This matters because GNN behavior depends on graph structure. A model trained mostly on tiny radial graphs may not generalize to larger or more branched areas.
+
+\section{Appendix G: Graph Neural Network Concepts From Zero}
+\subsection{What Is A Graph?}
+A graph is a set of nodes and edges. In this project:
+
+\begin{itemize}
+  \item nodes represent buses, service terminals, source nodes, or modeled electrical connection points;
+  \item edges represent lines, transformers, or connectivity branches;
+  \item node features describe injections and node metadata;
+  \item edge features describe cable or branch parameters;
+  \item graph targets describe whole-scenario safety and extrema.
+\end{itemize}
+
+\subsection{Why Not Use A Normal Table Only?}
+A normal table loses adjacency. It can know total load and maximum feeder depth, but it does not know exactly which node is connected to which branch unless you carefully engineer many summary features. A GNN uses the network itself as part of the computation.
+
+\subsection{Message Passing}
+Message passing means that each node receives information from its neighbors. A simple message-passing layer does:
+
+\[
+  h_i^{(k+1)} =
+  \phi\left(h_i^{(k)}, \sum_{j \in N(i)}
+  \psi(h_i^{(k)}, h_j^{(k)}, e_{ij})\right),
+\]
+
+where \(h_i\) is node \(i\)'s hidden representation, \(e_{ij}\) is an edge feature vector, and \(\phi\), \(\psi\) are learnable neural networks.
+
+\subsection{Why Edge Features Matter}
+Power flow depends strongly on line impedance, length, rating, and topology. A message from a close low-impedance neighbor should not be treated the same as a message across a long high-impedance branch. Edge-aware architectures such as EdgeMPNN and GINE can use this information directly.
+
+\subsection{Why Multi-Task Heads Matter}
+The model predicts several things at once. This is not just convenience. The tasks teach related structure:
+
+\begin{itemize}
+  \item Node voltage teaches spatial voltage behavior.
+  \item Edge loading teaches thermal stress behavior.
+  \item Graph extrema summarize worst-case behavior.
+  \item Class prediction teaches safety categories.
+\end{itemize}
+
+When trained together, these heads can regularize each other, but only if losses are balanced and invalid targets are masked.
+
+\section{Appendix H: Architecture Pseudocode Library}
+\subsection{GraphMLP Baseline}
+GraphMLP ignores message passing. It pools node and edge summaries and uses dense layers.
+
+\begin{lstlisting}[language=Python]
+def graph_mlp_forward(graph):
+    node_summary = pool_nodes(graph.x, graph.batch)
+    edge_summary = pool_edges(graph.edge_attr, graph.edge_batch)
+    z = concatenate(node_summary, edge_summary, graph.global_features)
+    h = mlp(z)
+    return {
+        "graph_class_logits": class_head(h),
+        "graph_regression": graph_reg_head(h),
+    }
+\end{lstlisting}
+
+This is useful as a sanity baseline. If GraphMLP beats every topology-aware GNN, either the task is mostly explained by aggregate features or the GNN training needs review.
+
+\subsection{EdgeMPNN Multi-Task}
+EdgeMPNN uses edge attributes inside messages.
+
+\begin{lstlisting}[language=Python]
+def edge_mpnn_forward(graph):
+    h = node_encoder(graph.x)
+    e = edge_encoder(graph.edge_attr)
+    for layer in layers:
+        messages = message_network(h[src], h[dst], e)
+        aggregated = aggregate(messages, dst)
+        h = update_network(h, aggregated)
+    edge_hidden = edge_decoder_inputs(h[src], h[dst], e)
+    graph_hidden = pool(h, graph.batch)
+    return {
+        "node_vm_pu": node_voltage_head(h),
+        "edge_loading_percent": edge_loading_head(edge_hidden),
+        "graph_regression": graph_reg_head(graph_hidden),
+        "graph_class_logits": class_head(graph_hidden),
+    }
+\end{lstlisting}
+
+\subsection{GINE Multi-Task}
+GINE uses edge features inside a graph isomorphism style update.
+
+\begin{lstlisting}[language=Python]
+def gine_layer(h, edge_index, edge_attr):
+    src, dst = edge_index
+    edge_msg = relu(h[src] + edge_encoder(edge_attr))
+    aggregated = sum_by_destination(edge_msg, dst)
+    return mlp((1 + eps) * h + aggregated)
+\end{lstlisting}
+
+GINE is expressive for graph structure and can work well when edge attributes are meaningful and scaled properly.
+
+\subsection{PNA Multi-Task}
+PNA uses multiple aggregators and degree scalers.
+
+\begin{lstlisting}[language=Python]
+def pna_layer(h, edge_index, edge_attr, degree_stats):
+    messages = make_messages(h, edge_index, edge_attr)
+    agg_mean = aggregate_mean(messages)
+    agg_max = aggregate_max(messages)
+    agg_min = aggregate_min(messages)
+    agg_std = aggregate_std(messages)
+    scaled = apply_degree_scalers(
+        concatenate(agg_mean, agg_max, agg_min, agg_std),
+        degree_stats,
+    )
+    return update_network(h, scaled)
+\end{lstlisting}
+
+PNA is attractive for LV networks because degree patterns can matter. It is heavier than simpler GNNs, so it should be compared against runtime and memory cost.
+
+\subsection{Radial Typed PNA}
+Radial typed PNA is meant to emphasize feeder direction, depth, role, and edge type. In the current practical implementation it may share the PNA backbone while exposing a radial typed interface. A mature version would:
+
+\begin{enumerate}
+  \item encode upstream versus downstream direction;
+  \item encode line versus transformer edge types;
+  \item encode feeder depth and branch role;
+  \item use typed message functions or typed edge embeddings;
+  \item evaluate whether radial features reduce false-safe predictions.
+\end{enumerate}
+
+\subsection{GraphGPS Fallback}
+GraphGPS-style models combine local message passing with global attention. They are useful when long-distance interactions matter, but they are expensive. On a 32 GB workstation, they should be run after simpler GNNs prove the data path is stable.
+
+\section{Appendix I: Multi-Task Loss Details}
+The total supervised PF loss is usually a weighted combination:
+
+\[
+  L =
+  \lambda_n L_{node}
+  + \lambda_e L_{edge}
+  + \lambda_g L_{graph}
+  + \lambda_c L_{class}
+  + \lambda_s L_{false-safe}.
+\]
+
+\subsection{Node Voltage Loss}
+\[
+  L_{node} = \text{SmoothL1}(v_{m,pu}, \hat{v}_{m,pu}).
+\]
+
+SmoothL1 is often more robust than MSE for data with occasional large errors.
+
+\subsection{Edge Loading Loss}
+\[
+  L_{edge} = \text{SmoothL1}(\ell_{\%}, \hat{\ell}_{\%}).
+\]
+
+For highly skewed loading, a log transform can be useful:
+
+\[
+  L_{edge-log} =
+  \text{SmoothL1}(\log(1+\ell_{\%}), \log(1+\hat{\ell}_{\%})).
+\]
+
+\subsection{Graph Regression Loss}
+Graph regression loss covers graph-level extrema such as minimum voltage and maximum loading. These targets are important because a model can have low average node error but still miss the worst node.
+
+\subsection{Class Loss}
+Class loss can be cross entropy, focal loss, or class-balanced focal loss. Focal loss is useful when easy majority-class examples dominate training.
+
+\subsection{False-Safe Penalty}
+The false-safe penalty adds extra cost when the model predicts \safe{} for a truly non-safe example. It aligns training with the project's safety objective.
+
+\subsection{Physics-Aware Losses}
+Physics-aware losses should come after supervised training works. They may include:
+
+\begin{itemize}
+  \item voltage hinge loss for predicted voltage outside limits;
+  \item thermal hinge loss for predicted loading above limits;
+  \item KCL residual if predicted flows and injections are available;
+  \item voltage-drop residual if graph direction and impedance are reliable.
+\end{itemize}
+
+These losses can help plausibility, but they can also destabilize training if implemented too early or with poor scaling.
+
+\section{Appendix J: Memory Engineering For This Project}
+The staged data can exceed normal notebook RAM if loaded naively. The labels are moderate. The node and edge labels are large. The dangerous operation is joining everything into one giant pandas DataFrame.
+
+\subsection{Why 25 GB Estimated Data Can Still Crash 32 GB RAM}
+An estimated pandas footprint of 25 GB does not mean a 32 GB machine is safe. Windows, the Python interpreter, Jupyter, pandas copies, temporary joins, numpy arrays, PyTorch tensors, graph objects, and CUDA transfers all add overhead. A 25 GB table can require much more than 25 GB during processing.
+
+\subsection{Safer Strategy}
+The safer strategy is:
+
+\begin{enumerate}
+  \item Load labels globally because they are smaller.
+  \item Sample node and edge labels for EDA.
+  \item Build graph summaries root by root.
+  \item Build PyG graphs root by root.
+  \item Save processed graphs to disk.
+  \item Train with a disk-backed dataset and DataLoader.
+  \item Reuse the graph cache between runs.
+\end{enumerate}
+
+\subsection{When To Lower Batch Size}
+Lower \code{GNN_BATCH_SIZE} if you see:
+
+\begin{itemize}
+  \item CUDA out-of-memory;
+  \item system RAM rising without falling;
+  \item long pauses during DataLoader collation;
+  \item notebook kernel death during training.
+\end{itemize}
+
+\subsection{When To Limit Graphs}
+Set \code{MAX_GNN_GRAPHS} if the graph cache build is too slow or disk-heavy. This creates a controlled full-pipeline experiment without pretending it is the final full-data run.
+
+\section{Appendix K: Troubleshooting By Symptom}
+\subsection{Symptom: No Eligible Roots}
+Likely causes:
+
+\begin{itemize}
+  \item Candidate root paths are wrong.
+  \item Outputs were downloaded but not extracted or staged.
+  \item Manifests do not say complete.
+  \item Roots are legacy rather than PF surrogate V2.
+  \item Required files are missing.
+\end{itemize}
+
+Action: read \code{live_batch_registry.csv} and quarantine reasons.
+
+\subsection{Symptom: Node Or Edge Labels Missing}
+Likely causes:
+
+\begin{itemize}
+  \item The worker ran with \code{pf_detail_mode=none}.
+  \item The command ran the old legacy suite.
+  \item The bundle was stale.
+  \item The root is a graph-only historical shard.
+\end{itemize}
+
+Action: reject the root for PF surrogate V2 training. It can still be used as a legacy graph-screening baseline if marked clearly.
+
+\subsection{Symptom: All Scenarios Infeasible}
+Likely causes:
+
+\begin{itemize}
+  \item pandapower or its dependency stack did not load correctly;
+  \item command flags changed solver behavior;
+  \item source voltage or scenario stress is too aggressive;
+  \item stale bundle omitted local runtime behavior;
+  \item generated topology has an electrical modeling fault.
+\end{itemize}
+
+Action: inspect \code{pf_error}, convergence counts, manifest flags, and a small local smoke test.
+
+\subsection{Symptom: Pandas Assertion Error During Graph Build}
+This can happen when a boolean mask from one DataFrame is applied to another DataFrame with a different index. The fix is to align by position or build the mask on the exact same DataFrame being indexed. In this project, the graph builder should use a numpy boolean mask and \code{iloc} for the edge target slice.
+
+\subsection{Symptom: Great Accuracy But Bad Macro-F1}
+The model probably learned the majority class. Check class balance, \near{} F1, violation recall, and false-safe rate.
+
+\subsection{Symptom: Graph Cache Huge}
+This is expected with millions of node and edge label rows. Use disk cache, limit graphs for experiments, and avoid rebuilding unless the feature policy or graph builder changed.
+
+\section{Appendix L: Thesis-Safe Interpretation Templates}
+\subsection{Acceptable Claim For Current Critical Data}
+\begin{quote}
+The trained models approximate pandapower-labelled critical-state PF outcomes on a representative synthetic LV dataset. The evaluation uses area-held-out splits to measure generalization to unseen secondary areas. Because the PF detail mode is critical, the results are interpreted as critical-state and stress-boundary surrogate results rather than full time-slice PF replacement.
+\end{quote}
+
+\subsection{Claim To Avoid}
+\begin{quote}
+The model reconstructs the true UKPN LV network and replaces full AC OPF for all operating conditions.
+\end{quote}
+
+This claim is not supported. The dataset is representative and synthetic, and OPF proxy outputs are not full AC OPF truth.
+
+\subsection{Good Limitation Statement}
+\begin{quote}
+The present experiment is limited by the critical-state sampling design and by the representative nature of the LV network construction. Further work should add sampled or all-time PF detail roots, validate OPF proxy subsets, and compare model predictions against additional independent held-out areas and stress families.
+\end{quote}
+
+\section{Appendix M: A Full Run Reading Checklist}
+Use this checklist after an overnight run:
+
+\begin{enumerate}
+  \item Open the run root and confirm it has a unique timestamp.
+  \item Read \code{surrogate_training_live_registry.md}.
+  \item Confirm eligible roots are the expected PF surrogate V2 roots.
+  \item Check that quarantined roots are understood.
+  \item Read \code{schema_audit_report.md}.
+  \item Confirm no fatal duplicate-key or missing-target issue.
+  \item Read \code{clean_training_dataset_report.md}.
+  \item Confirm invalid labels were excluded where appropriate.
+  \item Inspect \code{figures/}.
+  \item Read class balance and scenario family plots.
+  \item Read target histograms and outlier tables.
+  \item Read \code{split_manifest.json}.
+  \item Confirm splits are area-held-out.
+  \item Read tabular classification metrics.
+  \item Read tabular regression metrics.
+  \item Read graph cache build report.
+  \item Read GNN metrics.
+  \item Compare safety-weighted score, not just accuracy.
+  \item Inspect false-safe rate.
+  \item Read prediction exports for worst errors.
+  \item Read model cards and final decision report.
+\end{enumerate}
+
+\section{Appendix N: Mapping Notebook Outputs To Scientific Questions}
+\begin{longtable}{p{0.35\linewidth}p{0.55\linewidth}}
+\toprule
+Output file & Scientific question answered \\
+\midrule
+\code{live_batch_registry.parquet} & Which completed roots entered the experiment? \\
+\code{schema_audit_report.md} & Are the files structurally valid enough to train? \\
+\code{feature_policy.json} & Which columns were allowed as model inputs? \\
+\code{target_policy.json} & Which columns were treated as supervised targets? \\
+\code{splits.parquet} & Which areas were train, validation, calibration, and test? \\
+\code{eda_report.md} & What does the dataset look like before training? \\
+\code{tabular_classification_metrics.csv} & How well do simple graph-summary classifiers perform? \\
+\code{tabular_regression_metrics.csv} & How well do simple graph-summary regressors predict extrema? \\
+\code{pyg_dataset_build_report.json} & Did graph construction work and how many graphs were built? \\
+\code{gnn_baseline_metrics.csv} & How did GNN models perform on held-out areas? \\
+\code{model_scoreboard.csv} & Which model is preferred under safety and runtime criteria? \\
+\code{next_generation_decision.md} & Should generation continue, pause, or change mode? \\
+\bottomrule
+\end{longtable}
+
+\section{Appendix O: Practical Advice For The Next Experiments}
+\subsection{Before Starting}
+Restart the kernel. Confirm the package versions. Confirm the data roots. Confirm the output root is new. Confirm \code{USE_DISK_GRAPH_CACHE=True}. Confirm \code{CANARY_MODE=False} only when you are ready for a long run.
+
+\subsection{During The Run}
+Watch memory, disk, and GPU. If memory grows during EDA, reduce sample sizes. If memory grows during graph building, confirm the disk-backed path is active. If GPU memory fails, lower batch size before changing architecture.
+
+\subsection{After The Run}
+Do not judge by the first table alone. Read the registry, audit, EDA, split manifest, baseline metrics, GNN metrics, and final decision report. Treat a high-accuracy low-safety model as not acceptable.
+
+\section{Appendix P: Detailed Difference Between Baseline And GNN Training}
+Tabular baseline training converts each graph into a row. It might use total load, maximum load, number of nodes, number of edges, average edge length, or aggregate impedance summaries. This is fast and interpretable, but it compresses the network.
+
+GNN training keeps the network as a network. It sees node features, edge features, and edge connectivity. It can learn local-to-global propagation patterns. This is much closer to the physics structure of PF, but it is heavier and harder to debug.
+
+\subsection{When A Baseline Is Enough}
+A baseline is enough when you need a fast sanity check, a leakage test, or a deployment screening floor. It is not enough when you need node voltage and edge loading maps.
+
+\subsection{When A GNN Is Worth It}
+A GNN is worth it when spatial location matters. In LV networks, voltage drop and thermal loading depend on where loads are connected, path impedance, branch depth, and network structure. These are graph-native concepts.
+
+\section{Appendix Q: A Mental Model For The Whole Project}
+Think of the project as four nested layers:
+
+\begin{enumerate}
+  \item Evidence layer: roads, buildings, UPRNs, profiles, EV assumptions, and UKPN/LPN anchoring.
+  \item Generator layer: representative topology, scenarios, and pandapower PF labels.
+  \item Dataset layer: manifests, parquet tables, schema audits, feature policies, and splits.
+  \item Model layer: baselines, GNNs, PNA, GraphGPS fallback, metrics, calibration, and decision reports.
+\end{enumerate}
+
+Most failures happen at the boundaries between layers. A model failure may actually be a dataset failure. A dataset failure may actually be a generator flag failure. A generator failure may actually be a runtime bundle failure. The notebook's job is to make these boundaries visible.
+
+\section{Appendix R: Worked Example From Parquet Rows To A Graph Tensor}
+This section walks through one hypothetical scenario graph. The exact column names can differ, but the logic is stable.
+
+\subsection{Step 1: Start With A Graph Label}
+The graph-level row says:
+
+\begin{itemize}
+  \item graph identity: one scenario in one secondary area;
+  \item class: for example \violation{};
+  \item graph regression targets: minimum voltage, maximum line loading, maximum transformer loading;
+  \item validity: whether the PF converged and whether the label is valid for GNN training;
+  \item metadata: scenario family, worker, shard, suffix, and PF detail mode.
+\end{itemize}
+
+This row is not enough for node or edge surrogate training. It is the graph-level supervision and the index that links to node and edge tables.
+
+\subsection{Step 2: Pull Node Rows}
+For the same \code{graph_id}, the builder pulls all rows from \code{pf_node_labels.parquet}. Suppose there are 83 nodes. Then the node table for this graph has 83 rows for the selected time index. The model input matrix \(X\) has shape:
+
+\[
+  X \in \mathbb{R}^{83 \times F_n},
+\]
+
+where \(F_n\) is the number of allowed node input features.
+
+The node target vector has shape:
+
+\[
+  y_{node} \in \mathbb{R}^{83 \times 1}.
+\]
+
+The target is usually \code{vm_pu}. The feature policy must ensure \code{vm_pu} does not appear inside \(X\).
+
+\subsection{Step 3: Pull Edge Rows}
+For the same graph, the builder pulls edge rows from \code{pf_edge_labels.parquet}. Suppose there are 86 physical edges. A PyG message-passing graph usually stores both directions, so the model edge index may have 172 directed edges.
+
+\[
+  E_{directed} = 2 \times E_{physical}.
+\]
+
+The edge feature matrix has shape:
+
+\[
+  A \in \mathbb{R}^{172 \times F_e}.
+\]
+
+The edge target vector has shape:
+
+\[
+  y_{edge} \in \mathbb{R}^{172 \times 1}.
+\]
+
+If the target is duplicated in both directions, the same physical loading target is assigned to both directed copies. This is not saying there are two physical cables. It is only a computational representation for message passing.
+
+\subsection{Step 4: Build \code{edge_index}}
+\code{edge_index} is a two-row integer tensor:
+
+\[
+  \mathrm{edge\_index} \in \mathbb{Z}^{2 \times 172}.
+\]
+
+The first row contains source node indices. The second row contains destination node indices. PyG uses this to decide which nodes exchange messages.
+
+\subsection{Step 5: Attach Metadata Outside The Model Input}
+Metadata such as \code{secondary_area_id}, \code{scenario_family}, \code{worker_id}, and \code{snapshot_suffix} is useful for reports, grouping, debugging, and stratified metrics. It should not automatically enter the neural network. Keeping metadata outside tensors is a simple but powerful leakage prevention habit.
+
+\subsection{Step 6: Mini-Batch Many Graphs}
+PyG batches graphs by concatenating node matrices and edge lists while keeping a \code{batch} vector that tells which node belongs to which graph. If a mini-batch has 16 graphs, the model does not see a rectangular table of 16 rows. It sees a larger disconnected graph with bookkeeping that separates graph identities.
+
+\section{Appendix S: Detailed Feature Policy Lecture}
+Feature policy is where many surrogate projects succeed or fail. A model can appear brilliant if it is allowed to use fields that already contain the answer. That is not learning the physics; it is reading the label.
+
+\subsection{Allowed Feature Principle}
+A feature is allowed if it would be available before running pandapower at deployment time. Examples include topology, equipment parameters, and planned injections.
+
+\begin{longtable}{p{0.30\linewidth}p{0.24\linewidth}p{0.34\linewidth}}
+\toprule
+Feature family & Default status & Reason \\
+\midrule
+Base demand injections & Allowed & Known before PF solve. \\
+EV injections & Allowed & Scenario input. \\
+Total pre-solver P and Q & Allowed & Derived from inputs before PF solve. \\
+Line length and impedance & Allowed & Equipment input. \\
+Current or thermal rating & Allowed & Equipment input. \\
+Node type and terminal flags & Allowed & Topology/evidence input. \\
+Depth to root & Allowed & Derived from topology before PF solve. \\
+Downstream demand & Conditional & Allowed only if derived from pre-solver injections. \\
+Scenario family & Metadata only & Useful for evaluation, risky as default model input. \\
+Worker and shard ID & Metadata only & Operational provenance, not physical cause. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Forbidden Feature Principle}
+A feature is forbidden if it is the target, derived from the target, or derived from solver results. Examples include solved voltage, solved loading, margins, solver status, validity flags, and critical IDs.
+
+\begin{longtable}{p{0.30\linewidth}p{0.24\linewidth}p{0.34\linewidth}}
+\toprule
+Feature family & Default status & Reason \\
+\midrule
+\code{vm_pu} & Forbidden as input & It is the node voltage target. \\
+\code{loading_percent} & Forbidden as input & It is the edge loading target. \\
+\code{v_min_pu} & Forbidden as input & It is a graph target. \\
+\code{max_line_loading_percent} & Forbidden as input & It is a graph target. \\
+\code{primary_class} & Forbidden as input & It is the class label. \\
+\code{pf_converged} & Forbidden as input & Solver outcome, not pre-solver physics. \\
+\code{label_valid_for_gnn} & Forbidden as input & Validity metadata derived after label generation. \\
+\code{invalid_reason} & Forbidden as input & Directly reveals failure state. \\
+\code{boundary_target_hit} & Forbidden as input & Boundary result or generator targeting metadata. \\
+\code{critical_node_id} & Forbidden as input & Can identify the answer location. \\
+\code{critical_edge_id} & Forbidden as input & Can identify the answer location. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Why Metadata Is Not Automatically Bad}
+Metadata is not evil. You need it to understand performance. For example, scenario family can reveal that the model performs well on production proxy cases but poorly on synthetic stress cases. The rule is: metadata can be used for stratified evaluation, plots, sampling, and reports, but should not be default physical model input.
+
+\subsection{Leakage Example}
+Suppose \code{max_line_loading_percent} accidentally enters graph-summary features. A classifier can learn that values above 100 imply violation. That model will look excellent, but it cannot be deployed because at deployment time you do not know maximum line loading until after solving PF. The model has learned to repeat the solver output, not predict it.
+
+\section{Appendix T: Area-Held-Out Splits In Detail}
+\subsection{Why Same-Area Random Splits Are Too Easy}
+If the same secondary area appears in train and test, the model can learn area-specific topology patterns. It may not truly generalize to a new area. For a thesis, this is a serious methodological weakness because the test set is no longer independent in the way that matters.
+
+\subsection{Area-Held-Out Split Algorithm}
+A stable area-held-out split can be described as:
+
+\begin{lstlisting}[language=Python]
+areas = sorted(unique(labels.secondary_area_id))
+hashed = [(stable_hash(area), area) for area in areas]
+ordered = [area for _, area in sorted(hashed)]
+
+train_areas = first_70_percent(ordered)
+val_areas = next_10_percent(ordered)
+calibration_areas = next_10_percent(ordered)
+test_areas = final_10_percent(ordered)
+
+labels["split"] = labels.secondary_area_id.map(area_to_split)
+\end{lstlisting}
+
+The stable hash prevents the split from changing whenever new batches are appended. That matters because the dataset is live and growing.
+
+\subsection{What Calibration Split Is For}
+The calibration split is not the validation split. Validation helps choose model settings during training. Calibration helps adjust uncertainty estimates or probability thresholds after model training. For example, conformal intervals for voltage can use calibration residuals.
+
+\subsection{What A Good Split Report Should Show}
+A good split report should show:
+
+\begin{itemize}
+  \item number of areas per split;
+  \item number of graphs per split;
+  \item class distribution per split;
+  \item scenario family distribution per split;
+  \item production and stress counts per split;
+  \item node and edge size distributions per split.
+\end{itemize}
+
+If one split has almost no \near{} examples, \near{} metrics will be unstable. That does not invalidate the split, but it must be reported.
+
+\section{Appendix U: Architecture Pyramids}
+These pyramids are textual blueprints for the models. They describe the data flow from raw tensors to predictions.
+
+\subsection{GraphMLP Pyramid}
+\begin{lstlisting}
+GraphMLPBaseline
+|
++-- Inputs
+|   +-- Node feature matrix x
+|   +-- Edge feature matrix edge_attr
+|   +-- Batch vector
+|
++-- Aggregation
+|   +-- Mean pool node features
+|   +-- Max pool node features
+|   +-- Mean pool edge features
+|   +-- Max pool edge features
+|
++-- Dense trunk
+|   +-- Linear -> activation -> dropout
+|   +-- Linear -> activation -> dropout
+|
++-- Heads
+    +-- Graph class logits
+    +-- Graph regression targets
+\end{lstlisting}
+
+\subsection{EdgeMPNN Pyramid}
+\begin{lstlisting}
+EdgeMPNN_MultiTask
+|
++-- Encoders
+|   +-- Node encoder: x -> hidden node state
+|   +-- Edge encoder: edge_attr -> hidden edge state
+|
++-- Message passing layers
+|   +-- Build message from source node, destination node, edge state
+|   +-- Aggregate messages at destination nodes
+|   +-- Update node hidden state
+|
++-- Prediction heads
+|   +-- Node head: hidden node state -> vm_pu
+|   +-- Edge head: source, destination, edge state -> loading_percent
+|   +-- Graph pool: node states -> graph hidden state
+|   +-- Graph regression head
+|   +-- Graph class head
+\end{lstlisting}
+
+\subsection{GINE Pyramid}
+\begin{lstlisting}
+GINE_MultiTask
+|
++-- Node projection
++-- Edge projection
++-- Repeated GINE convolution
+|   +-- Add edge embedding to source node embedding
+|   +-- Aggregate messages
+|   +-- MLP update
+|
++-- Multi-task heads
+    +-- Node voltage
+    +-- Edge loading
+    +-- Graph extrema
+    +-- Safety class
+\end{lstlisting}
+
+\subsection{PNA Pyramid}
+\begin{lstlisting}
+PNA_MultiTask_PFNet
+|
++-- Node and edge encoders
++-- Degree histogram setup
++-- PNA layers
+|   +-- Mean aggregation
+|   +-- Max aggregation
+|   +-- Min aggregation
+|   +-- Standard-deviation aggregation
+|   +-- Degree scaling
+|   +-- Node update
+|
++-- Readout
+|   +-- Mean pool
+|   +-- Max pool
+|
++-- Heads
+    +-- Node regression
+    +-- Edge regression
+    +-- Graph regression
+    +-- Classification
+\end{lstlisting}
+
+\subsection{Radial Typed PNA Pyramid}
+\begin{lstlisting}
+RadialTypedPNA_PFNet
+|
++-- Pre-solver radial features
+|   +-- Root depth
+|   +-- Upstream/downstream direction
+|   +-- Feeder or branch role
+|   +-- Edge equipment type
+|
++-- Typed or type-aware edge embeddings
++-- PNA-style message passing
++-- Multi-task PF heads
+\end{lstlisting}
+
+\subsection{GraphGPS Fallback Pyramid}
+\begin{lstlisting}
+GraphGPS_PFNet_Fallback
+|
++-- Local message passing block
+|   +-- Edge-aware graph convolution
+|
++-- Global context block
+|   +-- Attention or transformer-style mixing
+|
++-- Fusion
+|   +-- Combine local electrical neighborhood information
+|   +-- Combine global graph context
+|
++-- Multi-task heads
+\end{lstlisting}
+
+\section{Appendix V: Training Hyperparameters And What They Mean}
+\subsection{Epochs}
+An epoch is one pass through the training dataset. Canary training uses very few epochs. Full training uses more. More epochs are not always better because the model can overfit.
+
+\subsection{Batch Size}
+Batch size is how many graphs are processed together. Larger batch size can improve throughput but uses more memory. For this project, batch size is constrained by graph sizes and node/edge count variation.
+
+\subsection{Hidden Dimension}
+Hidden dimension is the width of the neural representation. Larger hidden dimension gives the model more capacity but increases memory and overfitting risk.
+
+\subsection{Number Of Layers}
+More GNN layers allow information to travel farther across the graph. Too many layers can cause oversmoothing, where node representations become too similar.
+
+\subsection{Learning Rate}
+Learning rate controls how large each optimizer update is. Too high can diverge. Too low can train very slowly.
+
+\subsection{Early Stopping}
+Early stopping stops training when validation metrics stop improving. It protects against wasting time and overfitting.
+
+\subsection{Gradient Clipping}
+Gradient clipping limits extreme updates. This is useful when graph sizes and losses vary strongly.
+
+\section{Appendix W: Calibration, Uncertainty, OOD, And XAI}
+\subsection{Calibration}
+A model is calibrated if its probabilities mean what they say. If it predicts 80 percent probability of violation for 100 similar cases, roughly 80 should actually be violations. Calibration matters because a screening tool may use thresholds.
+
+\subsection{Conformal Intervals}
+Conformal prediction can build intervals for voltage or loading using calibration residuals. For voltage:
+
+\[
+  r_i = |v_i - \hat{v}_i|.
+\]
+
+The calibration residual quantile becomes an error band. This does not make the model physically correct, but it gives empirical uncertainty information under assumptions about exchangeability.
+
+\subsection{OOD Scores}
+OOD means out-of-distribution. An OOD score tries to detect examples that look unlike training data. In this project, OOD examples could be unusually large areas, unusual topology depth, extreme EV load, or scenario families not represented during training.
+
+\subsection{Entropy As A Simple OOD Signal}
+For classification, high predictive entropy can indicate uncertainty:
+
+\[
+  H(p) = -\sum_c p_c \log p_c.
+\]
+
+High entropy does not prove OOD, but it flags uncertainty.
+
+\subsection{Physical Explanation}
+Useful explanations in this project should identify:
+
+\begin{itemize}
+  \item predicted critical node;
+  \item predicted critical edge;
+  \item path from source to critical node;
+  \item largest EV/load contributors;
+  \item whether voltage or thermal stress dominates.
+\end{itemize}
+
+This is more useful than a generic feature importance list because the domain is electrical and spatial.
+
+\section{Appendix X: OPF Proxy Explanation}
+The OPF proxy task is not full AC OPF. It is an EV demand-response control proxy. The usual question is: how much EV demand can be served while keeping post-control voltage and thermal conditions acceptable?
+
+\subsection{Possible OPF Proxy Targets}
+Depending on generator output, OPF proxy targets may include:
+
+\begin{itemize}
+  \item served fraction;
+  \item curtailed EV power;
+  \item post-control feasible flag;
+  \item post-control voltage violation rate;
+  \item post-control thermal violation rate;
+  \item objective proxy or regret proxy.
+\end{itemize}
+
+\subsection{Why The PF Surrogate Matters For OPF Proxy}
+An OPF proxy can be trained independently from labels. A more advanced system can use a validated PF surrogate as feedback. But this should only happen after the PF surrogate is stable, because an inaccurate PF surrogate can teach the control model the wrong constraints.
+
+\subsection{Good OPF Proxy Claim}
+\begin{quote}
+The OPF proxy model approximates EV demand-response curtailment or maximum-served decisions under labelled representative scenarios. It is evaluated by served-fraction error and post-control feasibility metrics.
+\end{quote}
+
+\subsection{Bad OPF Proxy Claim}
+\begin{quote}
+The model solves full AC optimal power flow for the real UKPN network.
+\end{quote}
+
+That claim is not supported.
+
+\section{Appendix Y: Report Writing Guide For Results}
+\subsection{How To Write The Dataset Paragraph}
+Start with what was included:
+
+\begin{quote}
+The experiment used completed PF surrogate V2 critical-state roots discovered from the staged Hugging Face and local intake folders. Roots were accepted only when the manifest indicated completion and required graph, node, edge, step, margin, and boundary summary files were present.
+\end{quote}
+
+Then give counts:
+
+\begin{quote}
+The accepted roots covered \(N\) unique areas, \(M\) graph labels, \(P\) node PF label rows, and \(Q\) edge PF label rows. Invalid and non-converged labels were retained for audit but excluded from regression training where appropriate.
+\end{quote}
+
+\subsection{How To Write The Split Paragraph}
+\begin{quote}
+Splits were assigned by secondary area rather than random graph rows. This prevents the same modeled area from appearing in both train and test sets and gives a stricter estimate of generalization to unseen representative LV areas.
+\end{quote}
+
+\subsection{How To Write The Model Paragraph}
+\begin{quote}
+Tabular graph-summary baselines were trained first as sanity checks and performance floors. Multi-task GNNs were then trained using node features, edge attributes, and topology. The GNN heads predicted node voltage, edge loading, graph-level extrema, and graph safety class.
+\end{quote}
+
+\subsection{How To Write The Limitation Paragraph}
+\begin{quote}
+Because the current roots use critical PF detail mode, the experiment should be interpreted as critical-state and stress-boundary surrogate training, not as full time-slice PF replacement. Additional sampled or all-time roots are required before making full time-series PF surrogate claims.
+\end{quote}
+
+\section{Appendix Z: Final Concept Map}
+The whole training process can be compressed into one concept map:
+
+\begin{center}
+\begin{tikzpicture}[
+  node distance=0.9cm,
+  box/.style={rectangle, rounded corners, draw=black, fill=gray!8, align=center, text width=0.78\linewidth, minimum height=0.72cm},
+  arrow/.style={->, thick}
+]
+\node[box] (evidence) {Evidence and Assumptions: UKPN/LPN anchoring, OS roads, UPRN/building terminals, profiles, EV assumptions};
+\node[box, below=of evidence] (generator) {Generator: representative LV topology, scenarios, pandapower PF labels, optional OPF proxy labels};
+\node[box, below=of generator] (files) {Files: manifests, labels, node labels, edge labels, summaries, margins, boundary ladder};
+\node[box, below=of files] (audit) {Notebook 30 Audit: completed roots only, schema checks, duplicate checks, leakage policy};
+\node[box, below=of audit] (eda) {EDA: class balance, target distributions, outliers, correlations, graph structure};
+\node[box, below=of eda] (split) {Area-Held-Out Splits: train, validation, calibration, test by secondary area};
+\node[box, below=of split] (models) {Models: tabular baselines, GraphMLP, EdgeMPNN, GINE, PNA, radial typed PNA, GraphGPS fallback};
+\node[box, below=of models] (metrics) {Metrics: macro-F1, violation recall, false-safe rate, voltage error, loading error, runtime};
+\node[box, below=of metrics] (decision) {Decision: keep generation running, patch labels/schema, proceed to larger shards, or start sampled time-slice generation};
+
+\draw[arrow] (evidence) -- (generator);
+\draw[arrow] (generator) -- (files);
+\draw[arrow] (files) -- (audit);
+\draw[arrow] (audit) -- (eda);
+\draw[arrow] (eda) -- (split);
+\draw[arrow] (split) -- (models);
+\draw[arrow] (models) -- (metrics);
+\draw[arrow] (metrics) -- (decision);
+\end{tikzpicture}
+\end{center}
+
+The strongest practical rule is this: never let model metrics outrun data validity. A model trained on leaked or invalid labels can produce beautiful numbers and still be scientifically useless. A slower, stricter, area-held-out, leakage-audited run is the one that can survive thesis scrutiny.
+
+\end{document}
