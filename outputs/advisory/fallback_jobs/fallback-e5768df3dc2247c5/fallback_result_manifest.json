@@ -1,0 +1,16 @@
+{
+  "ac_pf_validation_status": "failed",
+  "all48_complete": true,
+  "artifact_hash": "sha256:bcb7231c0390aa8d83110739b439db54810554e96154429f4a0afb945d514e7c",
+  "baseline_scenario_id": "pf_surrogate_v3_physical_remaining3446_v3b_all48_b50_pdf_status_3446areas_v3_online_011_batch_2::phase3_9_secondary_area_LPN_S000000006019::boundary_safe_2",
+  "energy_conservation_passed": true,
+  "feasible": false,
+  "input_hash": "sha256:281aefde0556920d8e23582616880ec1ad789b20b0a2014a80159fdf9e649e09",
+  "job_id": "fallback-e5768df3dc2247c5",
+  "manifest_hash": "sha256:147a081ddac4628cbc303a70b6c137f288735b3f6ed83df21636d8ced9a72bbd",
+  "node_id": "pylovo_backbone_uprn_simbench:phase3_9_secondary_area:LPN-S000000006019:50area_fix1_pf_surrogate_v2_full6700_b50_k42w001_batch001:public_ev:000",
+  "proposal_hash": "cbc9fef1b5d608cc4c8e30af1a1f26c367b701edc25840f87cb2b6da09da8a41",
+  "runtime_seconds": 16.524781657000176,
+  "scenario_id": "opf_fallback::cbc9fef1b5d608cc4c8e30af",
+  "solver_status": "post_pf_infeasible"
+}

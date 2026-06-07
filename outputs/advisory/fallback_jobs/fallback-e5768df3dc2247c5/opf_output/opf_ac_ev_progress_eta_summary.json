@@ -1,0 +1,10 @@
+{
+  "generated_at_utc": "2026-06-19T08:49:11Z",
+  "engine": "all48_radial_branch_flow_socp",
+  "processed_this_run": 1,
+  "total_to_process": 1,
+  "elapsed_seconds": 13.725858954999921,
+  "avg_seconds_per_scenario": 12.445321033000027,
+  "weighted_avg_seconds_per_scenario": 12.445321033000027,
+  "progress_path": "/workspace/outputs/advisory/fallback_jobs/fallback-e5768df3dc2247c5/opf_output/opf_ac_ev_progress_eta.jsonl"
+}

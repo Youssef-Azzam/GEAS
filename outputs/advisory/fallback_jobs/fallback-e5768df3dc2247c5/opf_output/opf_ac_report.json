@@ -1,0 +1,35 @@
+{
+  "artifact": "pylovo_backbone_uprn_simbench_opf_ac_ev_labels",
+  "contract_version": "opf_ac_ev_all48_v1_2026_06_11",
+  "generated_at_utc": "2026-06-19T08:49:11Z",
+  "row_count": 1,
+  "valid_for_regression_count": 0,
+  "valid_for_policy_training_count": 0,
+  "status_distribution": {
+    "post_pf_infeasible": 1
+  },
+  "post_class_distribution": {
+    "VIOLATION": 1
+  },
+  "formulation_distribution": {
+    "all48_radial_branch_flow_socp": 1
+  },
+  "engine": "all48_radial_branch_flow_socp",
+  "requested_scenario_count": 1,
+  "processed_this_run": 1,
+  "completed_scenario_count": 1,
+  "failure_count_this_run": 0,
+  "runtime_seconds": 13.818358321999995,
+  "eta_summary": {
+    "generated_at_utc": "2026-06-19T08:49:11Z",
+    "engine": "all48_radial_branch_flow_socp",
+    "processed_this_run": 1,
+    "total_to_process": 1,
+    "elapsed_seconds": 13.725858954999921,
+    "avg_seconds_per_scenario": 12.445321033000027,
+    "weighted_avg_seconds_per_scenario": 12.445321033000027,
+    "progress_path": "/workspace/outputs/advisory/fallback_jobs/fallback-e5768df3dc2247c5/opf_output/opf_ac_ev_progress_eta.jsonl"
+  },
+  "validation_pass": true,
+  "claim_language": "The project uses pandapower AC OPF for single-step AC optimization evidence and a radial branch-flow SOCP relaxation for scalable all48 EV scheduling, with all accepted labels validated by nonlinear AC PF."
+}
