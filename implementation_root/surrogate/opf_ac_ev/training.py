@@ -1730,3 +1730,463 @@ def _train_torch_terminal_model(
         row["best_epoch"] = int(best_epoch)
         row["best_validation_loss"] = float(best_score)
     return row, _diagnostic_prediction_sample(pred_frame, max_rows=diagnostic_prediction_max_rows)
+
+
+def _prediction_base_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    cols = [
+        "scenario_id",
+        "secondary_area_id",
+        "scenario_family",
+        "solver_status_detail",
+        "split",
+        "time_index",
+        "original_ev_p_kw",
+        "optimized_ev_p_kw",
+        "ev_cap_kw",
+        "pre_control_primary_class_canonical",
+        "pre_control_primary_subclass",
+    ]
+    return frame[[col for col in cols if col in frame.columns]].copy()
+
+
+def _diagnostic_prediction_sample(
+    predictions: pd.DataFrame,
+    max_rows: int | None = 25_000,
+    random_state: int = 20260617,
+) -> pd.DataFrame:
+    """Return a bounded sample that still contains hard OPF-action rows.
+
+    A plain ``head()`` sample is misleading for OPF labels because most terminal
+    rows have optimized EV power almost equal to the original proposal. The
+    diagnostic sample intentionally keeps changed rows, high-EV rows, late-day
+    rows, and high-error rows before filling the rest randomly.
+    """
+
+    if predictions.empty:
+        return predictions
+    frame = predictions.copy()
+    if max_rows is None:
+        frame["diagnostic_sample_reason"] = "all_rows_unbounded_export"
+        return frame.reset_index(drop=True)
+    max_rows = int(max_rows)
+    if max_rows <= 0:
+        frame["diagnostic_sample_reason"] = "all_rows_nonpositive_cap"
+        return frame.reset_index(drop=True)
+    if len(frame) <= max_rows:
+        frame["diagnostic_sample_reason"] = "all_rows"
+        return frame
+
+    rng = np.random.default_rng(random_state)
+    true = pd.to_numeric(frame.get("optimized_ev_p_kw_true"), errors="coerce")
+    pred = pd.to_numeric(frame.get("optimized_ev_p_kw_pred"), errors="coerce")
+    original = pd.to_numeric(frame.get("original_ev_p_kw"), errors="coerce")
+    time_index = pd.to_numeric(frame.get("time_index"), errors="coerce")
+    delta = (true - original).abs()
+    abs_error = (pred - true).abs()
+
+    chunks: list[pd.DataFrame] = []
+
+    def add_chunk(mask: pd.Series | np.ndarray, count: int, reason: str, *, largest_by: pd.Series | None = None) -> None:
+        part = frame.loc[pd.Series(mask, index=frame.index).fillna(False)]
+        if part.empty or count <= 0:
+            return
+        if largest_by is not None:
+            order = largest_by.loc[part.index].sort_values(ascending=False).index[:count]
+            sample = part.loc[order].copy()
+        elif len(part) > count:
+            chosen = rng.choice(part.index.to_numpy(), size=count, replace=False)
+            sample = part.loc[chosen].copy()
+        else:
+            sample = part.copy()
+        sample["diagnostic_sample_reason"] = reason
+        chunks.append(sample)
+
+    add_chunk(delta > 1e-2, int(max_rows * 0.25), "opf_changed_gt_0_01kw", largest_by=delta)
+    add_chunk(delta > 1e-4, int(max_rows * 0.20), "opf_changed_gt_0_0001kw", largest_by=delta)
+    add_chunk(abs_error.notna(), int(max_rows * 0.20), "largest_abs_error", largest_by=abs_error)
+    if original.notna().any():
+        high_ev_threshold = max(1.0, float(original.quantile(0.90)))
+        add_chunk(original >= high_ev_threshold, int(max_rows * 0.15), "high_original_ev_power", largest_by=original)
+    add_chunk(time_index >= 36, int(max_rows * 0.10), "late_day_time_index")
+
+    combined = pd.concat(chunks, axis=0) if chunks else pd.DataFrame(columns=frame.columns)
+    if not combined.empty:
+        combined = combined.loc[~combined.index.duplicated(keep="first")]
+    remaining = max_rows - len(combined)
+    if remaining > 0:
+        available = frame.drop(index=combined.index, errors="ignore")
+        if len(available) > remaining:
+            chosen = rng.choice(available.index.to_numpy(), size=remaining, replace=False)
+            available = available.loc[chosen]
+        available = available.copy()
+        available["diagnostic_sample_reason"] = "random_fill"
+        combined = pd.concat([combined, available], axis=0)
+    return combined.head(max_rows).reset_index(drop=True)
+
+
+def _as_float32_array(value: Any) -> np.ndarray:
+    if hasattr(value, "toarray"):
+        value = value.toarray()
+    return np.asarray(value, dtype=np.float32)
+
+
+def _iter_frame_batches(frame: pd.DataFrame, *, batch_size: int, random_state: int):
+    if frame.empty:
+        return
+    order = np.random.default_rng(random_state).permutation(len(frame))
+    for start in range(0, len(order), int(batch_size)):
+        yield frame.iloc[order[start : start + int(batch_size)]]
+
+
+def _iter_stratified_frame_batches(
+    frame: pd.DataFrame,
+    *,
+    batch_size: int,
+    changed_threshold_kw: float = 1e-4,
+    random_state: int,
+):
+    """Yield mini-batches with guaranteed changed-row representation.
+
+    Each batch is composed of:
+      - 40% rows with |delta| > changed_threshold_kw (changed rows)
+      - 20% rows with high original_ev_p_kw but no change (hard negatives)
+      - 15% rows from NEAR/VIOLATION scenarios (stressed controls)
+      - 25% random fill from all remaining rows
+
+    If a stratum has fewer rows than its quota, the remainder is filled randomly.
+    """
+    if frame.empty:
+        return
+    rng = np.random.default_rng(random_state)
+    bs = max(1, int(batch_size))
+
+    # Pre-compute stratum masks
+    original = pd.to_numeric(frame.get("original_ev_p_kw"), errors="coerce").fillna(0.0)
+    optimized = pd.to_numeric(frame.get("optimized_ev_p_kw"), errors="coerce").fillna(0.0)
+    delta = (optimized - original).abs()
+    changed_mask = delta > float(changed_threshold_kw)
+
+    high_ev_threshold = float(original.quantile(0.85)) if len(original) > 10 else 1.0
+    high_ev_mask = (original > max(high_ev_threshold, 0.1)) & ~changed_mask
+
+    stressed_mask = pd.Series(False, index=frame.index)
+    if "pre_control_primary_class_canonical" in frame.columns:
+        cls = frame["pre_control_primary_class_canonical"].astype(str)
+        stressed_mask = cls.isin({"NEAR", "VIOLATION"}) & ~changed_mask & ~high_ev_mask
+
+    # Index arrays for each stratum
+    changed_idx = frame.index[changed_mask].to_numpy()
+    high_ev_idx = frame.index[high_ev_mask].to_numpy()
+    stressed_idx = frame.index[stressed_mask].to_numpy()
+    all_idx = frame.index.to_numpy()
+
+    # Quotas per batch
+    n_changed = max(1, int(bs * 0.40))
+    n_high_ev = max(1, int(bs * 0.20))
+    n_stressed = max(1, int(bs * 0.15))
+
+    # Number of batches based on total rows
+    n_batches = max(1, int(np.ceil(len(frame) / bs)))
+
+    for b in range(n_batches):
+        batch_indices = []
+        used: set = set()
+
+        # Sample from each stratum with replacement if needed
+        for pool, quota in [(changed_idx, n_changed), (high_ev_idx, n_high_ev), (stressed_idx, n_stressed)]:
+            if len(pool) == 0:
+                continue
+            take = min(quota, len(pool))
+            chosen = rng.choice(pool, size=take, replace=len(pool) < take)
+            for idx in chosen:
+                if idx not in used:
+                    batch_indices.append(idx)
+                    used.add(idx)
+
+        # Fill remaining slots randomly
+        remaining = bs - len(batch_indices)
+        if remaining > 0:
+            available = np.setdiff1d(all_idx, np.array(list(used), dtype=all_idx.dtype))
+            if len(available) == 0:
+                available = all_idx
+            take = min(remaining, len(available))
+            chosen = rng.choice(available, size=take, replace=len(available) < take)
+            batch_indices.extend(chosen.tolist())
+
+        if batch_indices:
+            yield frame.loc[batch_indices]
+
+
+def _tensorboard_writer(tensorboard_log_dir: str | Path | None, model_name: str):
+    if tensorboard_log_dir is None:
+        return None
+    try:
+        from torch.utils.tensorboard import SummaryWriter
+    except Exception:
+        return None
+    log_dir = Path(tensorboard_log_dir) / model_name
+    log_dir.mkdir(parents=True, exist_ok=True)
+    return SummaryWriter(log_dir=str(log_dir))
+
+
+def _torch_eval_loss(
+    model: Any,
+    pre: Any,
+    frame: pd.DataFrame,
+    feature_cols: list[str],
+    loss_fn: Any,
+    device: Any,
+    batch_size: int,
+    *,
+    terminal_target_mode: str,
+    loss_weight_mode: str,
+    changed_threshold_kw: float,
+    changed_positive_weight: float,
+    over_serve_penalty_weight: float,
+    changed_head_loss_weight: float,
+) -> float:
+    if frame.empty:
+        return float("nan")
+    try:
+        import torch
+    except Exception:
+        return float("nan")
+    losses = []
+    positive_weight_t = torch.tensor([float(changed_positive_weight)], dtype=torch.float32, device=device)
+    model.eval()
+    with torch.no_grad():
+        for start in range(0, len(frame), int(batch_size)):
+            batch = frame.iloc[start : start + int(batch_size)]
+            x_batch = _as_float32_array(pre.transform(batch[feature_cols]))
+            y_batch = _terminal_target_values(batch, terminal_target_mode).astype("float32").to_numpy().reshape(-1, 1)
+            x_t = torch.from_numpy(x_batch).to(device)
+            y_t = torch.from_numpy(y_batch).to(device)
+            original_t = torch.from_numpy(batch["original_ev_p_kw"].astype("float32").to_numpy().reshape(-1, 1)).to(device)
+            true_opt_t = torch.from_numpy(batch[TERMINAL_TARGET].astype("float32").to_numpy().reshape(-1, 1)).to(device)
+            weight_t = torch.from_numpy(_repair_importance_weight(batch, mode=loss_weight_mode).reshape(-1, 1)).to(device)
+            changed_t = torch.from_numpy(
+                (_terminal_target_values(batch, TERMINAL_TARGET_MODE_DELTA).abs() > float(changed_threshold_kw)).astype("float32").to_numpy().reshape(-1, 1)
+            ).to(device)
+            pred_target, changed_logit = model(x_t)
+            pred_opt = original_t + pred_target if terminal_target_mode == TERMINAL_TARGET_MODE_DELTA else pred_target
+            reg_loss = (loss_fn(pred_target, y_t) * weight_t).sum() / weight_t.sum().clamp_min(1.0)
+            over_loss = (torch.relu(pred_opt - true_opt_t).pow(2) * weight_t).sum() / weight_t.sum().clamp_min(1.0)
+            bce = torch.nn.functional.binary_cross_entropy_with_logits(
+                changed_logit,
+                changed_t,
+                reduction="none",
+                pos_weight=positive_weight_t,
+            )
+            pt = torch.exp(-bce)
+            focal_bce = ((1.0 - pt).pow(2.0) * bce * weight_t).sum() / weight_t.sum().clamp_min(1.0)
+            loss = reg_loss + float(over_serve_penalty_weight) * over_loss + float(changed_head_loss_weight) * focal_bce
+            losses.append(float(loss.detach().cpu()))
+    return float(np.mean(losses)) if losses else float("nan")
+
+
+def _torch_predict(model: Any, pre: Any, frame: pd.DataFrame, feature_cols: list[str], device: Any, batch_size: int) -> tuple[np.ndarray, np.ndarray]:
+    try:
+        import torch
+    except Exception as exc:
+        raise RuntimeError(f"torch unavailable during prediction: {exc}") from exc
+    preds = []
+    changed_probs = []
+    model.eval()
+    with torch.no_grad():
+        for start in range(0, len(frame), int(batch_size)):
+            batch = frame.iloc[start : start + int(batch_size)]
+            x_batch = _as_float32_array(pre.transform(batch[feature_cols]))
+            pred, changed_logit = model(torch.from_numpy(x_batch).to(device))
+            preds.append(pred.detach().cpu().numpy().reshape(-1))
+            changed_probs.append(torch.sigmoid(changed_logit).detach().cpu().numpy().reshape(-1))
+    if not preds:
+        return np.asarray([], dtype=float), np.asarray([], dtype=float)
+    return np.concatenate(preds), np.concatenate(changed_probs)
+
+
+class _EtaTracker:
+    def __init__(self, total: int, historical_seconds: float | None = None) -> None:
+        self.total = max(int(total), 0)
+        self.historical_seconds = float(historical_seconds) if historical_seconds is not None and np.isfinite(historical_seconds) and historical_seconds > 0 else None
+        self.durations: list[float] = []
+        self.started_at = time.perf_counter()
+
+    def update(self, duration_seconds: float) -> dict[str, float]:
+        self.durations.append(float(max(duration_seconds, 0.0)))
+        return self.snapshot()
+
+    def current_seconds_per_item(self) -> float | None:
+        if self.durations:
+            weights = np.arange(1, len(self.durations) + 1, dtype=float)
+            return float(np.average(np.asarray(self.durations, dtype=float), weights=weights))
+        return self.historical_seconds
+
+    def eta_seconds(self) -> float:
+        per_item = self.current_seconds_per_item()
+        if per_item is None:
+            return float("nan")
+        return float(per_item * max(self.total - len(self.durations), 0))
+
+    def snapshot(self) -> dict[str, float]:
+        completed = len(self.durations)
+        elapsed = time.perf_counter() - self.started_at
+        if self.durations:
+            avg = float(np.mean(self.durations))
+            weights = np.arange(1, completed + 1, dtype=float)
+            weighted = float(np.average(np.asarray(self.durations, dtype=float), weights=weights))
+            last = float(self.durations[-1])
+        else:
+            avg = float(self.historical_seconds) if self.historical_seconds is not None else float("nan")
+            weighted = avg
+            last = float("nan")
+        remaining = max(self.total - completed, 0)
+        eta = weighted * remaining if np.isfinite(weighted) else float("nan")
+        estimated_total = elapsed + eta if np.isfinite(eta) else float("nan")
+        return {
+            "completed": float(completed),
+            "total": float(self.total),
+            "remaining": float(remaining),
+            "last_seconds": last,
+            "avg_seconds": avg,
+            "weighted_avg_seconds": weighted,
+            "elapsed_seconds": float(elapsed),
+            "eta_seconds": float(eta),
+            "estimated_total_seconds": float(estimated_total),
+        }
+
+
+def _format_duration(seconds: float | int | None) -> str:
+    if seconds is None:
+        return "unknown"
+    try:
+        value = float(seconds)
+    except Exception:
+        return "unknown"
+    if not np.isfinite(value):
+        return "unknown"
+    value = max(value, 0.0)
+    if value < 60:
+        return f"{value:.1f}s"
+    minutes, sec = divmod(int(round(value)), 60)
+    if minutes < 60:
+        return f"{minutes}m {sec:02d}s"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h {minutes:02d}m {sec:02d}s"
+
+
+def _append_eta_event(path: Path, event: dict[str, Any]) -> None:
+    payload = {
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        **event,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(payload, default=str) + "\n")
+
+
+def _load_eta_history(run_root: Path, run_context: str) -> dict[str, Any]:
+    parent = run_root.parent
+    summaries: list[dict[str, Any]] = []
+    if parent.exists():
+        for path in sorted(parent.glob("*/eta_summary.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+            if path.parent == run_root:
+                continue
+            try:
+                summary = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if str(summary.get("run_context", "")) == str(run_context):
+                summaries.append(summary)
+            if len(summaries) >= 10:
+                break
+    model_seconds: list[float] = []
+    epoch_seconds_by_model: dict[str, list[float]] = {}
+    for summary in summaries:
+        for value in summary.get("model_runtime_seconds", {}).values():
+            try:
+                if float(value) > 0:
+                    model_seconds.append(float(value))
+            except Exception:
+                pass
+        for model_name, value in summary.get("avg_epoch_seconds_by_model", {}).items():
+            try:
+                if float(value) > 0:
+                    epoch_seconds_by_model.setdefault(str(model_name), []).append(float(value))
+            except Exception:
+                pass
+    return {
+        "suite_model_seconds": float(np.median(model_seconds)) if model_seconds else None,
+        "epoch_seconds_by_model": {
+            model_name: float(np.median(values))
+            for model_name, values in epoch_seconds_by_model.items()
+            if values
+        },
+        "source_summary_count": len(summaries),
+    }
+
+
+def _write_eta_summary(run_root: Path, *, run_context: str, suite_runtime_seconds: float, metrics: pd.DataFrame) -> dict[str, Any]:
+    model_runtime_seconds: dict[str, float] = {}
+    avg_epoch_seconds_by_model: dict[str, float] = {}
+    if not metrics.empty and "model_name" in metrics.columns:
+        for row in metrics.to_dict(orient="records"):
+            model_name = str(row.get("model_name", ""))
+            if not model_name:
+                continue
+            runtime = row.get("model_runtime_seconds")
+            avg_epoch = row.get("avg_epoch_seconds")
+            try:
+                if runtime is not None and np.isfinite(float(runtime)):
+                    model_runtime_seconds[model_name] = float(runtime)
+            except Exception:
+                pass
+            try:
+                if avg_epoch is not None and np.isfinite(float(avg_epoch)):
+                    avg_epoch_seconds_by_model[model_name] = float(avg_epoch)
+            except Exception:
+                pass
+    summary = {
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "run_context": run_context,
+        "suite_runtime_seconds": float(suite_runtime_seconds),
+        "model_runtime_seconds": model_runtime_seconds,
+        "avg_model_runtime_seconds": float(np.mean(list(model_runtime_seconds.values()))) if model_runtime_seconds else None,
+        "weighted_avg_model_runtime_seconds": _weighted_average(list(model_runtime_seconds.values())),
+        "avg_epoch_seconds_by_model": avg_epoch_seconds_by_model,
+    }
+    write_json(run_root / "eta_summary.json", summary)
+    return summary
+
+
+def _weighted_average(values: list[float]) -> float | None:
+    if not values:
+        return None
+    weights = np.arange(1, len(values) + 1, dtype=float)
+    return float(np.average(np.asarray(values, dtype=float), weights=weights))
+
+
+def _write_model_card(run_root: Path, metrics: pd.DataFrame, skipped: list[dict[str, Any]]) -> None:
+    best_line = ""
+    if not metrics.empty and "optimized_ev_p_kw_mae" in metrics.columns:
+        best = metrics.sort_values("optimized_ev_p_kw_mae", na_position="last").head(1)
+        if not best.empty:
+            best_line = f"Best optimized EV kW MAE: `{best.iloc[0]['model_name']}` = `{best.iloc[0]['optimized_ev_p_kw_mae']}`."
+    lines = [
+        "# OPF AC-EV Surrogate Model Card",
+        "",
+        f"Generated: {datetime.now(timezone.utc).isoformat()}",
+        "",
+        "This run trains surrogate models from solver-backed `opf_ac_ev` labels.",
+        "The labels come from radial branch-flow SOCP EV schedule optimization with nonlinear AC-PF validation.",
+        "",
+        best_line,
+        "",
+        "## Metrics",
+        "",
+        metrics.to_markdown(index=False) if not metrics.empty else "No metrics written.",
+        "",
+        "## Skipped",
+        "",
+        pd.DataFrame(skipped).to_markdown(index=False) if skipped else "None.",
+    ]
+    (run_root / "opf_ac_ev_model_card.md").write_text("\n".join(lines), encoding="utf-8")
