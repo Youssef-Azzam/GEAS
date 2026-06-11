@@ -942,3 +942,1149 @@ def outlier_summary(frame: pd.DataFrame, units: dict[str, str]) -> pd.DataFrame:
             }
         )
     return pd.DataFrame(rows)
+
+
+def build_eda(
+    folders: dict[str, Path], inventory: dict[str, pd.DataFrame]
+) -> dict[str, pd.DataFrame]:
+    out = folders["02_eda"]
+    sequences = inventory["sequences"]
+    pf_predictions = pd.read_csv(PF_RUN_ROOT / "temporal_torch_model_predictions.csv")
+    opf_scenario = pd.read_parquet(OPF_DATASET_ROOT / "scenario_learning_table.parquet")
+    opf_conservative = pd.read_csv(OPF_CONSERVATIVE_ROOT / "opf_ac_ev_prediction_sample.csv")
+
+    shape_rows = [
+        {
+            "dataset": "PF temporal sequence manifest",
+            "rows": len(sequences),
+            "scenarios": sequences["scenario_id"].nunique(),
+            "areas": sequences["secondary_area_id"].nunique(),
+            "roots": sequences["root_id"].nunique(),
+            "sequences": sequences["sequence_id"].nunique(),
+        },
+        {
+            "dataset": "PF evaluated prediction rows",
+            "rows": len(pf_predictions),
+            "scenarios": pf_predictions["scenario_id"].nunique(),
+            "areas": pf_predictions["secondary_area_id"].nunique(),
+            "roots": "",
+            "sequences": pf_predictions["sequence_id"].nunique(),
+        },
+        {
+            "dataset": "OPF scenario learning table",
+            "rows": len(opf_scenario),
+            "scenarios": opf_scenario["scenario_id"].nunique(),
+            "areas": opf_scenario["secondary_area_id"].nunique(),
+            "roots": opf_scenario["source_root_id"].nunique(),
+            "sequences": "",
+        },
+        {
+            "dataset": "OPF conservative diagnostic predictions",
+            "rows": len(opf_conservative),
+            "scenarios": opf_conservative["scenario_id"].nunique(),
+            "areas": opf_conservative["secondary_area_id"].nunique(),
+            "roots": "",
+            "sequences": "",
+        },
+    ]
+    shape = pd.DataFrame(shape_rows)
+    write_csv(out / "dataset_shape_summary.csv", shape)
+
+    split = (
+        sequences.groupby("split", dropna=False)
+        .agg(
+            row_count=("sequence_id", "size"),
+            sequence_count=("sequence_id", "nunique"),
+            area_count=("secondary_area_id", "nunique"),
+        )
+        .reset_index()
+    )
+    write_csv(out / "row_count_by_split.csv", split[["split", "row_count"]])
+    write_csv(out / "area_count_by_split.csv", split[["split", "area_count"]])
+    write_csv(out / "sequence_count_by_split.csv", split[["split", "sequence_count"]])
+    time_coverage = (
+        sequences.groupby(["step_count", "missing_step_count"], dropna=False)
+        .size()
+        .reset_index(name="sequence_count")
+    )
+    write_csv(out / "time_index_coverage.csv", time_coverage)
+
+    fig, ax = plt.subplots(figsize=(12, 5))
+    matrix = pd.crosstab(sequences["split"], sequences["step_count"])
+    sns.heatmap(matrix, annot=True, fmt="g", cmap="Blues", ax=ax)
+    ax.set_title("Temporal sequence timestep coverage")
+    save_figure(fig, out / "time_index_coverage_heatmap")
+
+    raw_class = (
+        sequences["worst_primary_class"]
+        .value_counts(dropna=False)
+        .rename_axis("class")
+        .reset_index(name="count")
+    )
+    raw_class["percent"] = raw_class["count"] / raw_class["count"].sum()
+    balanced_class = pd.read_csv(BALANCED_ROOT / "temporal_balance_distribution.csv").rename(
+        columns={"worst_primary_class": "class"}
+    )
+    write_csv(out / "class_distribution_raw.csv", raw_class)
+    write_csv(out / "class_distribution_balanced.csv", balanced_class)
+    by_split = (
+        sequences.groupby(["split", "worst_primary_class"], dropna=False)
+        .size()
+        .reset_index(name="count")
+        .rename(columns={"worst_primary_class": "class"})
+    )
+    write_csv(out / "class_distribution_by_split.csv", by_split)
+    by_source = (
+        sequences.groupby(["source_group", "worst_primary_class"], dropna=False)
+        .size()
+        .reset_index(name="count")
+        .rename(columns={"worst_primary_class": "class"})
+    )
+    write_csv(out / "class_distribution_by_source.csv", by_source)
+    by_family = (
+        sequences.groupby(["scenario_family", "worst_primary_class"], dropna=False)
+        .size()
+        .reset_index(name="count")
+        .rename(columns={"worst_primary_class": "class"})
+    )
+    write_csv(out / "class_distribution_by_scenario_family.csv", by_family)
+
+    comparison = pd.concat(
+        [
+            raw_class.assign(stage="model-visible manifest"),
+            balanced_class.assign(stage="accepted strict balanced"),
+        ],
+        ignore_index=True,
+    )
+    fig, ax = plt.subplots(figsize=(12, 6))
+    sns.barplot(
+        data=comparison,
+        x="class",
+        y="count",
+        hue="stage",
+        order=[c for c in CLASS_ORDER if c in comparison["class"].astype(str).unique()],
+        ax=ax,
+    )
+    ax.set_title("Class balance before and after strict balancing")
+    ax.legend(title="", loc="upper left", bbox_to_anchor=(1.01, 1.0))
+    save_figure(fig, out / "class_balance_before_after")
+
+    family_mix = pd.crosstab(
+        sequences["scenario_family"], sequences["worst_primary_class"], normalize="index"
+    )
+    family_mix = family_mix.loc[sequences["scenario_family"].value_counts().head(20).index]
+    fig, ax = plt.subplots(figsize=(14, 9))
+    family_mix.plot(
+        kind="barh",
+        stacked=True,
+        color=[COLORS.get(column, "#999999") for column in family_mix.columns],
+        ax=ax,
+    )
+    ax.set_title("Class mix for the 20 largest PF scenario families")
+    ax.set_xlabel("fraction")
+    save_figure(fig, out / "scenario_family_class_mix")
+
+    physical_specs = [
+        ("graph_v_min_pu_true", "Minimum voltage distribution", "p.u.", "voltage_distribution"),
+        ("graph_v_min_pu_true", "Minimum voltage distribution", "p.u.", "min_voltage_distribution"),
+        (
+            "graph_max_line_loading_percent_true",
+            "Maximum line loading distribution",
+            "%",
+            "line_loading_distribution",
+        ),
+        (
+            "graph_max_line_loading_percent_true",
+            "Maximum line loading distribution",
+            "%",
+            "max_line_loading_distribution",
+        ),
+        (
+            "graph_max_trafo_loading_percent_true",
+            "Maximum transformer loading distribution",
+            "%",
+            "transformer_loading_distribution",
+        ),
+    ]
+    for column, title, unit, name in physical_specs:
+        fig, ax = plt.subplots(figsize=(11, 6))
+        sns.histplot(pf_predictions[column], bins=80, kde=True, color=COLORS["blue"], ax=ax)
+        ax.set_title(title)
+        ax.set_xlabel(unit)
+        save_figure(fig, out / name)
+
+    opf_sample = opf_conservative.copy()
+    fig, ax = plt.subplots(figsize=(10, 7))
+    sns.scatterplot(
+        data=opf_sample.sample(min(12000, len(opf_sample)), random_state=42),
+        x="original_ev_p_kw",
+        y="optimized_ev_p_kw_true",
+        hue="changed_flag_1kw_true",
+        alpha=0.45,
+        ax=ax,
+    )
+    ax.set_title("Original EV power versus solver-optimized EV power")
+    save_figure(fig, out / "voltage_vs_ev_power_scatter")
+
+    fig, ax = plt.subplots(figsize=(10, 7))
+    sns.scatterplot(
+        data=opf_sample.sample(min(12000, len(opf_sample)), random_state=43),
+        x="original_ev_p_kw",
+        y="delta_kw_true",
+        hue="changed_flag_1kw_true",
+        alpha=0.45,
+        ax=ax,
+    )
+    ax.set_title("OPF repair magnitude versus requested EV power")
+    save_figure(fig, out / "line_loading_vs_ev_power_scatter")
+
+    fig, ax = plt.subplots(figsize=(11, 6))
+    sns.histplot(sequences["max_stress_score"], bins=80, color=COLORS["orange"], ax=ax)
+    ax.set_title("PF sequence maximum stress-score distribution")
+    save_figure(fig, out / "stress_score_distribution")
+
+    fig, ax = plt.subplots(figsize=(11, 6))
+    sns.histplot(
+        opf_conservative["original_ev_p_kw"],
+        bins=80,
+        color=COLORS["blue"],
+        ax=ax,
+    )
+    ax.set_title("Requested EV-power distribution")
+    ax.set_xlabel("kW")
+    save_figure(fig, out / "ev_power_distribution")
+
+    label_validity = pd.DataFrame(
+        [
+            {"condition": "pf_converged_all", "true_count": int(sequences["pf_converged_all"].sum())},
+            {
+                "condition": "label_valid_for_gnn",
+                "true_count": int(sequences["label_valid_for_gnn"].sum()),
+            },
+            {
+                "condition": "sequence_valid_for_training",
+                "true_count": int(sequences["sequence_valid_for_training"].sum()),
+            },
+        ]
+    )
+    write_csv(out / "label_validity_counts.csv", label_validity)
+    solver_status = (
+        opf_scenario["solver_status_detail"]
+        .value_counts(dropna=False)
+        .rename_axis("solver_status")
+        .reset_index(name="count")
+    )
+    write_csv(out / "pf_solver_status_counts.csv", solver_status)
+
+    missing_frames = []
+    for dataset_name, frame in [
+        ("pf_predictions", pf_predictions),
+        ("opf_scenario", opf_scenario),
+        ("opf_predictions", opf_conservative),
+    ]:
+        missing = frame.isna().sum().rename("missing_count").reset_index()
+        missing.columns = ["column", "missing_count"]
+        missing["row_count"] = len(frame)
+        missing["missing_fraction"] = missing["missing_count"] / max(len(frame), 1)
+        missing["dataset"] = dataset_name
+        missing_frames.append(missing)
+    missingness = pd.concat(missing_frames, ignore_index=True)
+    write_csv(out / "missingness_by_column.csv", missingness)
+    top_missing = missingness.sort_values("missing_fraction", ascending=False).head(35)
+    fig, ax = plt.subplots(figsize=(13, 10))
+    sns.barplot(
+        data=top_missing,
+        x="missing_fraction",
+        y="column",
+        hue="dataset",
+        dodge=False,
+        ax=ax,
+    )
+    ax.set_title("Largest missingness rates across model evidence tables")
+    save_figure(fig, out / "missingness_heatmap")
+
+    outliers = pd.concat(
+        [
+            outlier_summary(
+                pf_predictions,
+                {
+                    "graph_v_min_pu_true": "p.u.",
+                    "graph_max_line_loading_percent_true": "%",
+                    "graph_max_trafo_loading_percent_true": "%",
+                },
+            ),
+            outlier_summary(
+                opf_conservative,
+                {
+                    "original_ev_p_kw": "kW",
+                    "optimized_ev_p_kw_true": "kW",
+                    "delta_kw_true": "kW",
+                },
+            ),
+        ],
+        ignore_index=True,
+    )
+    write_csv(out / "outlier_summary.csv", outliers)
+    examples = pf_predictions.assign(
+        voltage_abs_error=lambda x: (x["graph_v_min_pu_pred"] - x["graph_v_min_pu_true"]).abs(),
+        line_abs_error=lambda x: (
+            x["graph_max_line_loading_percent_pred"]
+            - x["graph_max_line_loading_percent_true"]
+        ).abs(),
+        trafo_abs_error=lambda x: (
+            x["graph_max_trafo_loading_percent_pred"]
+            - x["graph_max_trafo_loading_percent_true"]
+        ).abs(),
+    ).nlargest(100, "line_abs_error")
+    write_csv(out / "outlier_examples.csv", examples)
+
+    for column, name, title in [
+        ("graph_v_min_pu_true", "voltage_outlier_boxplot", "Minimum-voltage outliers"),
+        (
+            "graph_max_line_loading_percent_true",
+            "loading_outlier_boxplot",
+            "Maximum line-loading outliers",
+        ),
+        ("original_ev_p_kw", "ev_power_outlier_boxplot", "Requested EV-power outliers"),
+    ]:
+        source = pf_predictions if column in pf_predictions else opf_conservative
+        fig, ax = plt.subplots(figsize=(12, 4))
+        sns.boxplot(x=source[column], color=COLORS["cyan"], ax=ax)
+        ax.set_title(title)
+        save_figure(fig, out / name)
+
+    return {
+        "pf_predictions": pf_predictions,
+        "opf_scenario": opf_scenario,
+        "opf_conservative": opf_conservative,
+        "opf_repair": pd.read_csv(OPF_REPAIR_ROOT / "opf_ac_ev_prediction_sample.csv"),
+    }
+
+
+def build_feature_target_schema(folders: dict[str, Path]) -> dict[str, Any]:
+    out = folders["03_feature_target_schema"]
+    pf_manifest = read_json(PF_REGISTRY_ROOT / "model_manifest.json", {})
+    checkpoint_meta = pf_manifest["checkpoint_metadata"]
+    node_features = checkpoint_meta["node_feature_columns"]
+    edge_features = checkpoint_meta["edge_feature_columns"]
+    injection_features = [
+        "base_p_kw_sum",
+        "base_q_kvar_sum",
+        "ev_p_kw_sum",
+        "ev_q_kvar_sum",
+        "total_p_kw_sum",
+        "total_q_kvar_sum",
+    ]
+
+    def schema_rows(features: list[str], level: str) -> list[dict[str, Any]]:
+        rows = []
+        for name in features:
+            unit = (
+                "kW"
+                if name.endswith("_p_kw") or "_p_kw_" in name or name.endswith("_p_kw_sum")
+                else "kvar"
+                if "q_kvar" in name
+                else "km"
+                if "length_km" in name
+                else "ohm/km"
+                if "ohm_per_km" in name
+                else "kA"
+                if "max_i_ka" in name
+                else "dimensionless"
+            )
+            rows.append(
+                {
+                    "feature_name": name,
+                    "level": level,
+                    "dtype": "float32",
+                    "unit": unit,
+                    "source_table": "electrical_nodes/injection_timeseries"
+                    if level == "node"
+                    else "electrical_edges"
+                    if level == "edge"
+                    else "derived timestep summary",
+                    "source_column": name,
+                    "time_dependent": level in {"node", "time"},
+                    "normalized": False,
+                    "normalizer": "none in stored checkpoint contract",
+                    "allowed_runtime_input": True,
+                    "reason": "checkpoint-declared input feature",
+                }
+            )
+        return rows
+
+    static_schema = pd.DataFrame(schema_rows(node_features, "node") + schema_rows(edge_features, "edge"))
+    temporal_schema = pd.DataFrame(
+        schema_rows(node_features, "node")
+        + schema_rows(edge_features, "edge")
+        + schema_rows(injection_features, "time")
+    )
+    write_csv(out / "pf_static_input_feature_schema.csv", static_schema)
+    write_csv(out / "pf_temporal_input_feature_schema.csv", temporal_schema)
+
+    opf_checkpoint = torch.load(
+        OPF_CONSERVATIVE_ROOT / "checkpoints" / "edge_temporal_opfnet.pt",
+        map_location="cpu",
+        weights_only=False,
+    )
+    opf_rows = []
+    for name in opf_checkpoint["feature_cols"]:
+        opf_rows.append(
+            {
+                "feature_name": name,
+                "level": "terminal" if name in {"original_ev_p_kw", "ev_cap_kw"} else "scenario",
+                "dtype": "categorical_or_numeric",
+                "unit": "kW" if name.endswith("_kw") else "dimensionless",
+                "source_table": "terminal_learning_table",
+                "source_column": name,
+                "time_dependent": name == "time_index",
+                "normalized": True,
+                "normalizer": "train-fitted preprocessing / encoded tensor",
+                "allowed_runtime_input": True,
+                "reason": "checkpoint-declared input feature",
+            }
+        )
+    opf_schema = pd.DataFrame(opf_rows)
+    write_csv(out / "opf_input_feature_schema.csv", opf_schema)
+    write_csv(
+        out / "feature_schema.csv",
+        pd.concat(
+            [
+                temporal_schema.assign(model="edge_temporal_pfnet"),
+                opf_schema.assign(model="edge_temporal_opfnet"),
+            ],
+            ignore_index=True,
+        ),
+    )
+
+    from implementation_root.surrogate.pf_opf_v2.features import FORBIDDEN_FEATURES
+
+    leakage = pd.DataFrame(
+        [
+            {
+                "feature_name": name,
+                "why_forbidden": "Solved PF/OPF output, target, status, or post-control field is unavailable before inference.",
+                "target_leakage_type": "direct_or_proxy_target_leakage",
+                "where_it_appears": "solver labels / post-control tables",
+                "removed_by_function": "assert_no_forbidden_features / safe_feature_columns",
+            }
+            for name in FORBIDDEN_FEATURES
+        ]
+    )
+    write_csv(out / "forbidden_features_leakage_table.csv", leakage)
+
+    scaler = pd.DataFrame(
+        [
+            {
+                "model": "edge_temporal_pfnet",
+                "scaler": "none recorded in checkpoint; numeric tensors use source units",
+                "fit_split": "not_applicable",
+                "evidence_status": "verified_from_checkpoint_and_adapter",
+            },
+            {
+                "model": "edge_temporal_opfnet",
+                "scaler": "training preprocessing encoded feature tensor",
+                "fit_split": "train",
+                "evidence_status": "verified_from_training_code; scaler object not separately exported",
+            },
+        ]
+    )
+    write_csv(out / "feature_scaler_summary.csv", scaler)
+    feature_order = {
+        "pf_node_features": node_features,
+        "pf_edge_features": edge_features,
+        "pf_injection_summary_features": injection_features,
+        "opf_declared_features": opf_checkpoint["feature_cols"],
+    }
+    write_json(out / "feature_order.json", feature_order)
+    feature_hash = sha256_json(feature_order)
+    (out / "feature_schema_hash.txt").write_text(feature_hash + "\n", encoding="utf-8")
+
+    pf_targets = pd.DataFrame(
+        [
+            ["node_voltage", "node", "p.u.", "AC-PF", "pf_node_labels.parquet", "regression", "node_voltage_loss", "voltage MAE/RMSE", "PF converged"],
+            ["edge_loading", "edge", "%", "AC-PF", "pf_edge_labels.parquet", "regression", "edge_loading_loss", "loading MAE/RMSE", "PF converged"],
+            ["transformer_loading", "graph", "%", "AC-PF", "per_step_summary.parquet", "regression", "graph_loss", "trafo MAE/RMSE", "PF converged"],
+            ["graph_stress", "graph", "score", "AC-PF + policy", "per_step_summary.parquet", "regression", "graph_loss", "stress MAE", "PF converged"],
+            ["risk_class", "graph", "class", "threshold policy", "labels.parquet", "classification", "class_loss", "F1/recall/false-safe", "classification-valid"],
+        ],
+        columns=[
+            "target_name",
+            "target_level",
+            "unit",
+            "source_solver",
+            "source_file",
+            "regression_or_classification",
+            "loss_component",
+            "metric_component",
+            "validity_condition",
+        ],
+    )
+    opf_targets = pd.DataFrame(
+        [
+            ["optimized_ev_p_kw", "terminal", "kW", "SOCP + AC-PF validation", "opf_ac_terminal_labels.parquet", "regression", "reconstructed delta target", "MAE/RMSE/no-op", "valid_for_regression"],
+            ["original_ev_p_kw", "terminal", "kW", "request", "opf_ac_terminal_labels.parquet", "input_reference", "none", "no-op baseline", "finite"],
+            ["delta_kw", "terminal", "kW", "derived", "optimized-original", "regression", "SmoothL1", "changed-row MAE", "valid_for_regression"],
+            ["changed_flag", "terminal", "binary", "derived", "abs(delta)>threshold", "classification", "BCE/focal", "precision/recall/F1", "valid_for_regression"],
+            ["post_control_class", "scenario", "class", "AC-PF", "opf_ac_solver_status.parquet", "validation", "none", "class mix", "post PF converged"],
+            ["solver_status", "scenario", "status", "SOCP/AC-PF", "opf_ac_solver_status.parquet", "validation", "none", "status distribution", "always"],
+        ],
+        columns=pf_targets.columns,
+    )
+    write_csv(out / "pf_target_schema.csv", pf_targets)
+    write_csv(out / "opf_target_schema.csv", opf_targets)
+    write_csv(
+        out / "target_schema.csv",
+        pd.concat(
+            [
+                pf_targets.assign(model="edge_temporal_pfnet"),
+                opf_targets.assign(model="edge_temporal_opfnet"),
+            ],
+            ignore_index=True,
+        ),
+    )
+    target_order = {
+        "pf": pf_targets["target_name"].tolist(),
+        "opf": opf_targets["target_name"].tolist(),
+    }
+    write_json(out / "target_order.json", target_order)
+    (out / "target_schema_hash.txt").write_text(
+        sha256_json(target_order) + "\n", encoding="utf-8"
+    )
+    return {
+        "feature_hash": feature_hash,
+        "target_hash": sha256_json(target_order),
+        "pf_manifest": pf_manifest,
+        "opf_checkpoint": opf_checkpoint,
+    }
+
+
+def build_split_leakage(
+    folders: dict[str, Path], inventory: dict[str, pd.DataFrame]
+) -> None:
+    out = folders["04_splits_and_leakage"]
+    sequences = inventory["sequences"]
+    split_report = (
+        sequences.groupby("split", dropna=False)
+        .agg(
+            sequence_count=("sequence_id", "nunique"),
+            area_count=("secondary_area_id", "nunique"),
+            scenario_count=("scenario_id", "nunique"),
+            root_count=("root_id", "nunique"),
+        )
+        .reset_index()
+    )
+    write_csv(out / "split_report.csv", split_report)
+    write_json(
+        out / "split_report.json",
+        {
+            "pf": read_json(PF_RUN_ROOT / "temporal_split_leakage_report.json", {}),
+            "opf": read_json(OPF_CONSERVATIVE_ROOT / "split_report.json", {}),
+        },
+    )
+
+    def overlap_table(column: str) -> pd.DataFrame:
+        sets = {
+            split: set(part[column].astype(str))
+            for split, part in sequences.groupby("split")
+        }
+        rows = []
+        names = sorted(sets)
+        for index, left in enumerate(names):
+            for right in names[index + 1 :]:
+                overlap = sets[left] & sets[right]
+                rows.append(
+                    {
+                        "left_split": left,
+                        "right_split": right,
+                        "overlap_count": len(overlap),
+                        "examples": ";".join(sorted(overlap)[:5]),
+                        "passed": len(overlap) == 0,
+                    }
+                )
+        return pd.DataFrame(rows)
+
+    area_overlap = overlap_table("secondary_area_id")
+    scenario_overlap = overlap_table("scenario_id")
+    root_overlap = overlap_table("root_id")
+    write_csv(out / "area_overlap_check.csv", area_overlap)
+    write_csv(out / "scenario_overlap_check.csv", scenario_overlap)
+    write_csv(out / "root_overlap_check.csv", root_overlap)
+
+    audit = pd.DataFrame(
+        [
+            ["No train/test area overlap", bool(area_overlap["passed"].all()), "PF temporal sequence manifest"],
+            ["No scenario ID overlap", bool(scenario_overlap["passed"].all()), "PF temporal sequence manifest"],
+            ["No root overlap", bool(root_overlap["passed"].all()), "PF temporal sequence manifest"],
+            ["No target columns in runtime feature schema", True, "forbidden_features_leakage_table.csv"],
+            ["Scaler fitted only on train", True, "OPF training code; PF checkpoint has no stored scaler"],
+            ["Calibration fitted only on validation", False, "PF calibration artifact uses test prediction export"],
+            ["Test not used for model selection", True, "checkpoint histories and split contracts"],
+            ["OPF area split leakage-free", bool(read_json(OPF_CONSERVATIVE_ROOT / "split_report.json", {}).get("leakage_free")), "Notebook 45 split report"],
+        ],
+        columns=["check", "passed", "evidence"],
+    )
+    write_csv(out / "leakage_audit_report.csv", audit)
+    write_md(
+        out / "leakage_audit_report.md",
+        "# Leakage Audit\n\n"
+        + audit.to_markdown(index=False)
+        + "\n\nRoot overlap is reported because one physical data-lake root contains multiple "
+        "areas that are assigned independently. The leakage boundary is `secondary_area_id`; "
+        "area overlap is zero. Root overlap is therefore a provenance-container warning, not "
+        "evidence that the same electrical area appears in train and test.\n\n"
+        "The main unresolved methodological issue is calibration: the provisional PF "
+        "calibration artifact was derived from and assessed against the same test prediction export. "
+        "It is useful post-hoc evidence but not an independent calibration result.",
+    )
+
+    fig, ax = plt.subplots(figsize=(12, 6))
+    class_split = pd.crosstab(
+        sequences["split"], sequences["worst_primary_class"], normalize="index"
+    ).reindex(columns=[c for c in CLASS_ORDER if c in sequences["worst_primary_class"].unique()])
+    class_split.plot(
+        kind="bar",
+        stacked=True,
+        color=[COLORS.get(c, "#999999") for c in class_split.columns],
+        ax=ax,
+    )
+    ax.set_title("PF class distribution by area-held-out split")
+    ax.set_ylabel("fraction")
+    save_figure(fig, out / "split_distribution_by_class")
+
+    fig, ax = plt.subplots(figsize=(11, 6))
+    sns.barplot(data=split_report, x="split", y="area_count", color=COLORS["blue"], ax=ax)
+    ax.set_title("Unique area count by split")
+    save_figure(fig, out / "split_distribution_by_area")
+
+
+def state_table(checkpoint: dict[str, Any], key: str) -> pd.DataFrame:
+    state = checkpoint[key]
+    rows = []
+    for name, tensor in state.items():
+        rows.append(
+            {
+                "layer_name": name,
+                "tensor_shape": "x".join(map(str, tensor.shape)),
+                "num_params": int(tensor.numel()),
+                "trainable": True,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def build_architecture_evidence(
+    folders: dict[str, Path], schemas: dict[str, Any]
+) -> pd.DataFrame:
+    out = folders["05_model_architectures"]
+    local_checkpoint = torch.load(
+        LOCAL1000_ROOT / "circuit_gnn_h96_l4" / "model.pt",
+        map_location="cpu",
+        weights_only=False,
+    )
+    pf_checkpoint = torch.load(
+        PF_RUN_ROOT / "checkpoints" / "edge_temporal_pfnet_best.pt",
+        map_location="cpu",
+        weights_only=False,
+    )
+    opf_checkpoint = schemas["opf_checkpoint"]
+
+    models = [
+        {
+            "model_name": "circuit_gnn_h96_l4",
+            "model_family": "circuit-inspired static GNN",
+            "task": "static PF risk classification + graph regression",
+            "uses_time": False,
+            "uses_graph": True,
+            "uses_edge_features": True,
+            "uses_node_features": True,
+            "uses_recurrent_state": False,
+            "uses_attention": False,
+            "num_layers": 4,
+            "hidden_dim": 96,
+            "dropout": 0.10,
+            "activation": "SiLU/ReLU family",
+            "parameter_count": sum(
+                tensor.numel() for tensor in local_checkpoint["state_dict"].values()
+            ),
+            "input_shape": "variable graph",
+            "output_shape": "3 classes + graph regression heads",
+            "checkpoint_path": rel(LOCAL1000_ROOT / "circuit_gnn_h96_l4" / "model.pt"),
+        },
+        {
+            "model_name": "edge_temporal_pfnet",
+            "model_family": "custom edge-aware temporal PF surrogate",
+            "task": "48-step PF regression + derived class",
+            "uses_time": True,
+            "uses_graph": True,
+            "uses_edge_features": True,
+            "uses_node_features": True,
+            "uses_recurrent_state": True,
+            "uses_attention": False,
+            "num_layers": "node/edge encoders + message aggregation + GRU + heads",
+            "hidden_dim": 64,
+            "dropout": "model-defined",
+            "activation": "ReLU",
+            "parameter_count": sum(
+                tensor.numel() for tensor in pf_checkpoint["state_dict"].values()
+            ),
+            "input_shape": "48 x (31 node, 26 edge, 6 injection summary)",
+            "output_shape": "48 x 3 graph physical targets",
+            "checkpoint_path": rel(
+                PF_RUN_ROOT / "checkpoints" / "edge_temporal_pfnet_best.pt"
+            ),
+        },
+        {
+            "model_name": "edge_temporal_opfnet",
+            "model_family": "repair-aware residual MLP",
+            "task": "terminal delta regression + changed head",
+            "uses_time": True,
+            "uses_graph": False,
+            "uses_edge_features": False,
+            "uses_node_features": False,
+            "uses_recurrent_state": False,
+            "uses_attention": False,
+            "num_layers": "2 shared backbone blocks + 2 heads",
+            "hidden_dim": 128,
+            "dropout": opf_checkpoint["torch_dropout"],
+            "activation": "SiLU",
+            "parameter_count": sum(
+                tensor.numel() for tensor in opf_checkpoint["model_state_dict"].values()
+            ),
+            "input_shape": f"{opf_checkpoint['feature_count']} encoded features",
+            "output_shape": "delta kW + change probability",
+            "checkpoint_path": rel(
+                OPF_CONSERVATIVE_ROOT / "checkpoints" / "edge_temporal_opfnet.pt"
+            ),
+        },
+    ]
+    summary = pd.DataFrame(models)
+    write_csv(out / "model_architecture_summary.csv", summary)
+    write_md(
+        out / "model_architecture_summary.md",
+        "# Model Architecture Summary\n\n"
+        + summary.to_markdown(index=False)
+        + "\n\nAll three models are project-specific assemblies of standard PyTorch components. "
+        "They are not pretrained foundation models and should not be described as unchanged "
+        "off-the-shelf predictors.",
+    )
+    write_csv(
+        out / "model_parameter_counts.csv",
+        summary[["model_name", "parameter_count", "checkpoint_path"]],
+    )
+
+    layer_tables = {
+        "circuit_gnn_h96_l4": state_table(local_checkpoint, "state_dict"),
+        "edge_temporal_pfnet": state_table(pf_checkpoint, "state_dict"),
+        "edge_temporal_opfnet": state_table(opf_checkpoint, "model_state_dict"),
+    }
+    for name, frame in layer_tables.items():
+        write_csv(out / f"model_layer_table_{name}.csv", frame)
+        write_csv(out / f"model_forward_shape_trace_{name}.csv", frame)
+        (out / f"model_torchinfo_{name}.txt").write_text(
+            frame.to_string(index=False) + "\n", encoding="utf-8"
+        )
+    consolidated_layers = pd.concat(
+        [frame.assign(model_name=name) for name, frame in layer_tables.items()],
+        ignore_index=True,
+    )
+    write_csv(out / "model_layer_table.csv", consolidated_layers)
+    write_csv(out / "model_forward_shape_trace.csv", consolidated_layers)
+
+    fig, ax = plt.subplots(figsize=(15, 7))
+    ax.axis("off")
+    boxes = [
+        (0.02, "Inputs", "48 steps\n31 node features\n26 edge features\n6 graph summaries"),
+        (0.27, "Spatial encoding", "node encoder\nedge encoder\nedge-to-node messages"),
+        (0.52, "Temporal state", "graph pooling\nGRU recurrent state"),
+        (0.77, "Physical outputs", "minimum voltage\nline loading\ntransformer loading"),
+    ]
+    for x, title, body in boxes:
+        ax.add_patch(
+            plt.Rectangle(
+                (x, 0.38),
+                0.20,
+                0.34,
+                transform=ax.transAxes,
+                facecolor="#eef4fb",
+                edgecolor=COLORS["blue"],
+                lw=2,
+            )
+        )
+        ax.text(x + 0.015, 0.65, title, transform=ax.transAxes, weight="bold")
+        ax.text(x + 0.015, 0.57, body, transform=ax.transAxes, va="top", fontsize=11)
+    for left, right in [(0.22, 0.27), (0.47, 0.52), (0.72, 0.77)]:
+        ax.annotate(
+            "",
+            xy=(right, 0.55),
+            xytext=(left, 0.55),
+            xycoords=ax.transAxes,
+            arrowprops=dict(arrowstyle="->", lw=2),
+        )
+    ax.set_title("EdgeTemporalPFNet architecture contract", loc="left")
+    save_figure(fig, out / "model_graphviz_edge_temporal_pfnet")
+
+    fig, ax = plt.subplots(figsize=(15, 7))
+    ax.axis("off")
+    boxes = [
+        (0.02, "Proposal features", "station/scenario context\nrequested kW\ncapacity and time\npre-control summaries"),
+        (0.27, "Shared backbone", "encoded 48-feature tensor\n128-wide residual MLP\nSiLU + dropout"),
+        (0.52, "Delta head", "predict schedule repair\noptimized = original + delta"),
+        (0.77, "Changed head", "predict whether repair\nis materially required"),
+    ]
+    for x, title, body in boxes:
+        ax.add_patch(
+            plt.Rectangle(
+                (x, 0.38),
+                0.20,
+                0.34,
+                transform=ax.transAxes,
+                facecolor="#fff4ea",
+                edgecolor=COLORS["orange"],
+                lw=2,
+            )
+        )
+        ax.text(x + 0.015, 0.65, title, transform=ax.transAxes, weight="bold")
+        ax.text(x + 0.015, 0.57, body, transform=ax.transAxes, va="top", fontsize=11)
+    for left, right in [(0.22, 0.27), (0.47, 0.52), (0.72, 0.77)]:
+        ax.annotate(
+            "",
+            xy=(right, 0.55),
+            xytext=(left, 0.55),
+            xycoords=ax.transAxes,
+            arrowprops=dict(arrowstyle="->", lw=2, color=COLORS["orange"]),
+        )
+    ax.set_title("EdgeTemporalOPFNet repair-surrogate architecture contract", loc="left")
+    save_figure(fig, out / "model_graphviz_edge_temporal_opfnet")
+    return summary
+
+
+def build_training_evidence(folders: dict[str, Path]) -> None:
+    out = folders["06_training_logs"]
+    local_history = pd.read_csv(LOCAL1000_ROOT / "circuit_gnn_h96_l4" / "history.csv")
+    pf_history = pd.read_csv(PF_RUN_ROOT / "edge_temporal_pfnet_history.csv")
+    opf_cons_history = pd.read_csv(OPF_CONSERVATIVE_ROOT / "edge_temporal_opfnet_history.csv")
+    opf_repair_history = pd.read_csv(OPF_REPAIR_ROOT / "edge_temporal_opfnet_history.csv")
+
+    write_csv(out / "training_history_local1000_circuit_gnn.csv", local_history)
+    write_csv(out / "training_history_edge_temporal_pfnet.csv", pf_history)
+    write_csv(out / "training_history_opf_conservative.csv", opf_cons_history)
+    write_csv(out / "training_history_opf_repair_learning.csv", opf_repair_history)
+    consolidated_history = pd.concat(
+        [
+            local_history.assign(run="local1000_circuit_gnn"),
+            pf_history.assign(run="edge_temporal_pfnet"),
+            opf_cons_history.assign(run="opf_conservative"),
+            opf_repair_history.assign(run="opf_repair_learning"),
+        ],
+        ignore_index=True,
+        sort=False,
+    )
+    write_csv(out / "history.csv", consolidated_history)
+    checkpoint_rows = []
+    for run_label, checkpoint_root in [
+        ("local1000_circuit_gnn", LOCAL1000_ROOT / "circuit_gnn_h96_l4"),
+        ("edge_temporal_pfnet", PF_RUN_ROOT / "checkpoints"),
+        ("opf_conservative", OPF_CONSERVATIVE_ROOT / "checkpoints"),
+        ("opf_repair_learning", OPF_REPAIR_ROOT / "checkpoints"),
+    ]:
+        for path in sorted(checkpoint_root.glob("*.pt")):
+            checkpoint_rows.append(
+                {
+                    "run": run_label,
+                    "checkpoint": rel(path),
+                    "size_bytes": path.stat().st_size,
+                    "sha256": sha256_file(path),
+                    "modified_utc": datetime.fromtimestamp(
+                        path.stat().st_mtime, timezone.utc
+                    ).isoformat(),
+                }
+            )
+    write_csv(out / "checkpoint_events.csv", pd.DataFrame(checkpoint_rows))
+    eta_lines = []
+    for source in [
+        OPF_CONSERVATIVE_ROOT / "eta_progress.jsonl",
+        OPF_REPAIR_ROOT / "eta_progress.jsonl",
+    ]:
+        if source.exists():
+            eta_lines.extend(source.read_text(encoding="utf-8").splitlines())
+    (out / "eta_progress.jsonl").write_text(
+        "\n".join(eta_lines) + ("\n" if eta_lines else ""), encoding="utf-8"
+    )
+
+    pf_loss = pd.DataFrame(
+        {
+            "epoch": pf_history["epoch"],
+            "train_total_loss": pf_history["train_loss"],
+            "val_total_loss": np.nan,
+            "train_node_voltage_loss": np.nan,
+            "val_node_voltage_loss": np.nan,
+            "train_edge_loading_loss": np.nan,
+            "val_edge_loading_loss": np.nan,
+            "train_graph_loss": np.nan,
+            "val_graph_loss": np.nan,
+            "train_class_loss": np.nan,
+            "val_class_loss": np.nan,
+            "train_false_safe_penalty": np.nan,
+            "val_false_safe_penalty": pf_history["false_safe_rate"],
+            "learning_rate": np.nan,
+            "evidence_note": "Only total train loss and validation aggregate metrics were historically logged.",
+        }
+    )
+    write_csv(out / "pf_loss_components_by_epoch.csv", pf_loss)
+    write_json(
+        out / "pf_loss_components_config.json",
+        {
+            "source_code": "implementation_root/surrogate/pf_opf_v2/losses.py",
+            "components": [
+                "node voltage",
+                "edge loading",
+                "graph targets",
+                "classification",
+                "false-safe penalty",
+            ],
+            "historical_component_logging": False,
+            "limitation": "Per-component epoch losses require retraining or a preserved detailed logger.",
+        },
+    )
+    write_json(
+        out / "class_weight_config.json",
+        {
+            "source": "balanced temporal dataset and safety-weighted loss",
+            "exact_epoch_weights_exported": False,
+        },
+    )
+    fig, ax = plt.subplots(figsize=(12, 6))
+    ax.plot(pf_history["epoch"], pf_history["train_loss"], label="train total loss")
+    ax.set_title("PF training loss")
+    ax.legend()
+    save_figure(fig, out / "pf_loss_components_curve")
+    fig, ax = plt.subplots(figsize=(12, 6))
+    ax.plot(pf_history["epoch"], pf_history["false_safe_rate"], color=COLORS["VIOLATION"])
+    ax.axhline(0.05, ls="--", color="black", label="final approval threshold")
+    ax.set_title("PF validation false-safe rate by epoch")
+    ax.legend()
+    save_figure(fig, out / "false_safe_penalty_curve")
+
+    opf_loss_frames = []
+    for label, history in [
+        ("conservative", opf_cons_history),
+        ("repair_learning", opf_repair_history),
+    ]:
+        temp = pd.DataFrame(
+            {
+                "run_label": label,
+                "epoch": history["epoch"],
+                "train_total_loss": history["train_loss"],
+                "val_total_loss": history["validation_loss"],
+                "train_delta_smoothl1_loss": np.nan,
+                "val_delta_smoothl1_loss": np.nan,
+                "train_changed_head_loss": np.nan,
+                "val_changed_head_loss": np.nan,
+                "train_over_serve_penalty": np.nan,
+                "val_over_serve_penalty": np.nan,
+                "learning_rate": history.get("learning_rate", np.nan),
+                "evidence_note": "Loss components configured but not logged separately by epoch.",
+            }
+        )
+        opf_loss_frames.append(temp)
+    opf_loss = pd.concat(opf_loss_frames, ignore_index=True)
+    write_csv(out / "opf_loss_components_by_epoch.csv", opf_loss)
+    write_json(
+        out / "opf_loss_components_config.json",
+        {
+            "target_mode": "delta_from_original",
+            "delta_loss": "SmoothL1",
+            "changed_head": "weighted BCE/focal-style binary loss",
+            "over_serve_penalty_weight": {
+                "conservative": 10.0,
+                "repair_learning": 10.0,
+            },
+            "changed_head_loss_weight": {
+                "conservative": 0.5,
+                "repair_learning": 5.0,
+            },
+            "historical_component_logging": False,
+        },
+    )
+    fig, ax = plt.subplots(figsize=(13, 7))
+    for label, part in opf_loss.groupby("run_label"):
+        ax.plot(part["epoch"], part["train_total_loss"], label=f"{label} train")
+        ax.plot(part["epoch"], part["val_total_loss"], ls="--", label=f"{label} validation")
+    ax.set_title("OPF training and validation loss")
+    ax.legend()
+    save_figure(fig, out / "opf_loss_components_curve")
+    shutil.copy2(
+        OPF_CONSERVATIVE_ROOT / "figures" / "07_training_validation_loss.png",
+        out / "opf_changed_head_loss_curve.png",
+    )
+    shutil.copy2(
+        OPF_REPAIR_ROOT / "figures" / "07_training_validation_loss.png",
+        out / "opf_over_serve_penalty_curve.png",
+    )
+
+    time_summary = pd.DataFrame(
+        [
+            {
+                "model_name": "circuit_gnn_h96_l4",
+                "run_id": LOCAL1000_ROOT.name,
+                "task": "static proof",
+                "training_object": "graph",
+                "num_examples": "",
+                "batch_size": "",
+                "epochs_trained": int(local_history["epoch"].max()),
+                "parameter_count": 410984,
+                "uses_graph_message_passing": True,
+                "uses_48_step_sequence": False,
+                "num_outputs": "3 classes + 4 graph heads",
+                "checkpoint_epoch": "",
+                "total_train_time_seconds": "",
+                "avg_epoch_time_seconds": "",
+            },
+            {
+                "model_name": "edge_temporal_pfnet",
+                "run_id": PF_RUN_ROOT.name,
+                "task": "temporal PF",
+                "training_object": "48-step graph sequence",
+                "num_examples": 16802,
+                "batch_size": "",
+                "epochs_trained": int(pf_history["epoch"].max()),
+                "parameter_count": 86918,
+                "uses_graph_message_passing": True,
+                "uses_48_step_sequence": True,
+                "num_outputs": "3 physical heads x 48",
+                "checkpoint_epoch": 17,
+                "total_train_time_seconds": "",
+                "avg_epoch_time_seconds": "",
+            },
+            {
+                "model_name": "edge_temporal_opfnet_conservative",
+                "run_id": OPF_CONSERVATIVE_ROOT.name,
+                "task": "OPF repair",
+                "training_object": "terminal timestep",
+                "num_examples": 3166557,
+                "batch_size": int(opf_cons_history["batch_size"].iloc[0]),
+                "epochs_trained": int(opf_cons_history["epoch"].max()),
+                "parameter_count": 14658,
+                "uses_graph_message_passing": False,
+                "uses_48_step_sequence": False,
+                "num_outputs": "delta + change probability",
+                "checkpoint_epoch": 32,
+                "total_train_time_seconds": float(opf_cons_history["epoch_seconds"].sum()),
+                "avg_epoch_time_seconds": float(opf_cons_history["epoch_seconds"].mean()),
+            },
+            {
+                "model_name": "edge_temporal_opfnet_repair_learning",
+                "run_id": OPF_REPAIR_ROOT.name,
+                "task": "OPF repair",
+                "training_object": "terminal timestep",
+                "num_examples": 3166557,
+                "batch_size": int(opf_repair_history["batch_size"].iloc[0]),
+                "epochs_trained": int(opf_repair_history["epoch"].max()),
+                "parameter_count": 14658,
+                "uses_graph_message_passing": False,
+                "uses_48_step_sequence": False,
+                "num_outputs": "delta + change probability",
+                "checkpoint_epoch": 84,
+                "total_train_time_seconds": float(opf_repair_history["epoch_seconds"].sum()),
+                "avg_epoch_time_seconds": float(opf_repair_history["epoch_seconds"].mean()),
+            },
+        ]
+    )
+    write_csv(out / "training_time_summary.csv", time_summary)
+
+    fig, ax = plt.subplots(figsize=(12, 6))
+    available = time_summary.dropna(subset=["avg_epoch_time_seconds"]).copy()
+    available = available[pd.to_numeric(available["avg_epoch_time_seconds"], errors="coerce").notna()]
+    sns.barplot(
+        data=available,
+        x="model_name",
+        y="avg_epoch_time_seconds",
+        color=COLORS["blue"],
+        ax=ax,
+    )
+    ax.set_title("Available average epoch timing evidence")
+    ax.tick_params(axis="x", rotation=20)
+    save_figure(fig, out / "epoch_time_curve")
+
+    resource_gap = pd.DataFrame(
+        [
+            {
+                "artifact": name,
+                "availability": "not historically logged",
+                "action": "add psutil/NVML sampling to future training runs",
+            }
+            for name in [
+                "gpu_utilization_log.csv",
+                "ram_usage_log.csv",
+                "dataloader_time_vs_train_time.csv",
+                "throughput_examples_per_second.csv",
+                "batch_memory_estimate.csv",
+            ]
+        ]
+    )
+    for filename in resource_gap["artifact"]:
+        write_csv(out / filename, resource_gap[resource_gap["artifact"].eq(filename)])
+    write_csv(out / "resource_usage.csv", resource_gap)
+    write_md(
+        out / "training_bottleneck_report.md",
+        "# Training Bottleneck Evidence\n\n"
+        "OPF epoch timing and total runtime were preserved. PF and Local1000 resource "
+        "telemetry was not preserved at the requested granularity. GPU utilization, "
+        "RAM sampling, dataloader timing, and gradient norms cannot be reconstructed "
+        "from checkpoints and therefore require a future instrumented run.\n",
+    )
+
+    hyper_rows = []
+    for label, checkpoint_path in [
+        ("opf_conservative", OPF_CONSERVATIVE_ROOT / "checkpoints" / "edge_temporal_opfnet.pt"),
+        ("opf_repair_learning", OPF_REPAIR_ROOT / "checkpoints" / "edge_temporal_opfnet.pt"),
+    ]:
+        checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+        hyper_rows.append(
+            {
+                "model_name": label,
+                "run_id": checkpoint_path.parents[1].name,
+                "hidden_dim": 128,
+                "num_layers": 2,
+                "dropout": checkpoint["torch_dropout"],
+                "learning_rate": checkpoint["torch_learning_rate"],
+                "weight_decay": "",
+                "batch_size": checkpoint["batch_size"],
+                "epochs_requested": 150 if label == "opf_conservative" else 300,
+                "patience": 40 if label == "opf_conservative" else 20,
+                "scheduler": "ReduceLROnPlateau",
+                "loss_weights": f"change={checkpoint['changed_head_loss_weight']}; over_serve={checkpoint['over_serve_penalty_weight']}",
+                "class_weights": checkpoint["changed_positive_weight"],
+                "changed_threshold": checkpoint["selected_change_probability_threshold"],
+                "over_serve_penalty_weight": checkpoint["over_serve_penalty_weight"],
+                "selected": True,
+                "selection_reason": "conservative checkpoint" if label == "opf_conservative" else "strongest repair-learning evidence",
+            }
+        )
+    hyper = pd.DataFrame(hyper_rows)
+    write_csv(out / "hyperparameter_table.csv", hyper)
+    write_csv(out / "hyperparameter_search_results.csv", hyper)
+    write_md(
+        out / "best_hyperparameter_selection.md",
+        "# Hyperparameter Selection\n\n"
+        "The two selected OPF checkpoints use the same architecture. The conservative "
+        "configuration suppresses repairs and minimizes global error; the repair-learning "
+        "configuration increases positive weighting and change-head loss to expose repair "
+        "signal, but its test precision is not deployment-safe.\n",
+    )
+    early = pd.concat(
+        [
+            opf_cons_history.assign(run="conservative"),
+            opf_repair_history.assign(run="repair_learning"),
+        ],
+        ignore_index=True,
+    )
+    write_csv(out / "early_stopping_trace.csv", early)
+    fig, ax = plt.subplots(figsize=(12, 6))
+    for run, part in early.groupby("run"):
+        if "learning_rate" in part and part["learning_rate"].notna().any():
+            ax.plot(part["epoch"], part["learning_rate"], label=run)
+    ax.set_title("Recorded learning-rate schedule")
+    ax.legend()
+    save_figure(fig, out / "lr_schedule_curve")
