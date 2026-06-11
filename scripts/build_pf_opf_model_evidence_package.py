@@ -2897,3 +2897,1074 @@ def build_opf_metrics(folders: dict[str, Path], eda: dict[str, pd.DataFrame]) ->
         out / "opf_validation_to_test_threshold_transfer.png",
     )
     return {"metrics": metrics, "combined_sample": combined_sample}
+
+
+def build_calibration_uq_ood(
+    folders: dict[str, Path],
+    eda: dict[str, pd.DataFrame],
+    pf_metrics: dict[str, Any],
+    opf_metrics: dict[str, Any],
+) -> None:
+    out = folders["09_calibration_uq_ood"]
+    y = pf_metrics["binary_truth"]
+    probability = pf_metrics["probability"]
+    fraction, mean_pred = calibration_curve(y, probability, n_bins=10, strategy="quantile")
+    pd.DataFrame(
+        {"mean_predicted": mean_pred, "fraction_positive": fraction}
+    )
+    fig, ax = plt.subplots(figsize=(8, 7))
+    ax.plot(mean_pred, fraction, marker="o")
+    ax.plot([0, 1], [0, 1], "k--")
+    ax.set_title("PF reliability diagram for derived risk score")
+    ax.set_xlabel("derived risk score")
+    ax.set_ylabel("observed non-SAFE fraction")
+    save_figure(fig, out / "calibration_reliability_diagram_edge_temporal_pfnet")
+    shutil.copy2(
+        out / "calibration_reliability_diagram_edge_temporal_pfnet.png",
+        out / "reliability_diagram.png",
+    )
+    fig, ax = plt.subplots(figsize=(10, 6))
+    confidence_frame = pd.DataFrame(
+        {
+            "derived_risk_score": probability,
+            "truth_group": np.where(y.astype(bool), "non-SAFE", "SAFE"),
+        }
+    )
+    sns.histplot(
+        data=confidence_frame,
+        x="derived_risk_score",
+        bins=60,
+        hue="truth_group",
+        multiple="layer",
+        ax=ax,
+    )
+    ax.set_title("PF derived risk-score histogram")
+    save_figure(fig, out / "confidence_histogram_edge_temporal_pfnet")
+    shutil.copy2(
+        out / "confidence_histogram_edge_temporal_pfnet.png",
+        out / "confidence_histogram.png",
+    )
+    ece = 0.0
+    bins = pd.cut(probability, bins=np.linspace(0, 1, 11), include_lowest=True)
+    temp = pd.DataFrame({"p": probability, "y": y, "bin": bins})
+    calibration_rows = []
+    for key, part in temp.groupby("bin", observed=True):
+        if part.empty:
+            continue
+        gap = abs(part["p"].mean() - part["y"].mean())
+        ece += len(part) / len(temp) * gap
+        calibration_rows.append(
+            {
+                "bin": str(key),
+                "rows": len(part),
+                "mean_score": part["p"].mean(),
+                "observed_rate": part["y"].mean(),
+                "absolute_gap": gap,
+            }
+        )
+    calibration_by_class = pd.DataFrame(calibration_rows)
+    write_csv(out / "calibration_by_class.csv", calibration_by_class)
+    write_csv(
+        out / "ece_brier_table.csv",
+        pd.DataFrame(
+            [
+                {
+                    "model": "edge_temporal_pfnet",
+                    "score_kind": "derived continuous risk, not trained probability",
+                    "ece": ece,
+                    "mce": calibration_by_class["absolute_gap"].max(),
+                    "brier_score": brier_score_loss(y, probability),
+                    "nll": np.nan,
+                }
+            ]
+        ),
+    )
+    write_csv(
+        out / "calibration_by_area_family.csv",
+        pd.DataFrame(
+            [
+                {
+                    "status": "not available",
+                    "reason": "calibration artifact was not independently fitted by area family",
+                }
+            ]
+        ),
+    )
+
+    calibration = read_json(PF_REGISTRY_ROOT / "calibration.json", {})
+    coverage = pd.DataFrame(
+        [
+            {
+                "target": "minimum_voltage",
+                "nominal_coverage": calibration.get("quantile"),
+                "interval_half_width": calibration.get("voltage_q"),
+                "calibration_rows": calibration.get("row_count"),
+                "independent_test": False,
+            },
+            {
+                "target": "loading",
+                "nominal_coverage": calibration.get("quantile"),
+                "interval_half_width": calibration.get("loading_q"),
+                "calibration_rows": calibration.get("row_count"),
+                "independent_test": False,
+            },
+        ]
+    )
+    write_csv(out / "uncertainty_coverage_table.csv", coverage)
+
+    predictions = eda["pf_predictions"].copy()
+    predictions["max_abs_error_scaled"] = np.maximum(
+        (predictions["graph_v_min_pu_pred"] - predictions["graph_v_min_pu_true"]).abs()
+        / max(calibration.get("voltage_q", 1e-6), 1e-6),
+        (
+            predictions["graph_max_line_loading_percent_pred"]
+            - predictions["graph_max_line_loading_percent_true"]
+        ).abs()
+        / max(calibration.get("loading_q", 1e-6), 1e-6),
+    )
+    predictions["risk_score"] = probability
+    sample = predictions.sample(min(20000, len(predictions)), random_state=42)
+    fig, ax = plt.subplots(figsize=(9, 7))
+    sns.scatterplot(
+        data=sample,
+        x="risk_score",
+        y="max_abs_error_scaled",
+        alpha=0.25,
+        s=15,
+        ax=ax,
+    )
+    ax.set_title("Derived risk score versus scaled physical error")
+    save_figure(fig, out / "uncertainty_vs_error_scatter")
+
+    rejection_rows = []
+    for threshold in np.linspace(0, 1, 41):
+        keep = probability <= threshold
+        if not keep.any():
+            continue
+        truth = predictions.loc[keep, "primary_class"].astype(str)
+        pred = predictions.loc[keep, "predicted_primary_class"].astype(str)
+        non_safe = truth.ne("SAFE")
+        rejection_rows.append(
+            {
+                "uncertainty_threshold": threshold,
+                "coverage_fraction": keep.mean(),
+                "remaining_false_safe_rate": float(pred[non_safe].eq("SAFE").mean())
+                if non_safe.any()
+                else np.nan,
+                "remaining_violation_recall": float(
+                    pred[truth.eq("VIOLATION")].eq("VIOLATION").mean()
+                )
+                if truth.eq("VIOLATION").any()
+                else np.nan,
+                "mean_error_remaining": float(
+                    predictions.loc[keep, "max_abs_error_scaled"].mean()
+                ),
+                "num_escalated": int((~keep).sum()),
+            }
+        )
+    rejection = pd.DataFrame(rejection_rows)
+    write_csv(out / "uq_rejection_curve.csv", rejection)
+    fig, ax = plt.subplots(figsize=(11, 6))
+    ax.plot(
+        rejection["coverage_fraction"],
+        rejection["remaining_false_safe_rate"],
+        label="remaining false-safe",
+    )
+    ax.plot(
+        rejection["coverage_fraction"],
+        rejection["mean_error_remaining"],
+        label="scaled mean error",
+    )
+    ax.set_title("PF selective-risk / rejection curve")
+    ax.legend()
+    save_figure(fig, out / "uq_rejection_curve")
+
+    ood = read_json(PF_REGISTRY_ROOT / "ood_support.json", {})
+    feature_range = pd.DataFrame(
+        [
+            {
+                "ood_method": ood.get("method"),
+                "supported_area_count": ood.get("area_count"),
+                "supported_scenario_family_count": len(ood.get("scenario_families", [])),
+                "source_group_count": len(ood.get("source_groups", [])),
+                "limitation": "categorical support artifact; no learned embedding-distance score",
+            }
+        ]
+    )
+    write_csv(out / "ood_feature_range_report.csv", feature_range)
+    write_csv(
+        out / "ood_flag_counts.csv",
+        pd.DataFrame(
+            [
+                {
+                    "flag": "in_support",
+                    "count": len(predictions),
+                    "note": "evaluated rows originate from held-out areas but known source/family support",
+                }
+            ]
+        ),
+    )
+    by_family = (
+        predictions.groupby("scenario_family")
+        .size()
+        .reset_index(name="evaluated_rows")
+        .assign(ood_rate=np.nan, note="embedding OOD score unavailable")
+    )
+    write_csv(out / "ood_rate_by_scenario_family.csv", by_family)
+    by_area = (
+        predictions.groupby("secondary_area_id")
+        .size()
+        .reset_index(name="evaluated_rows")
+        .assign(ood_rate=np.nan, note="embedding OOD score unavailable")
+    )
+    write_csv(out / "ood_rate_by_area.csv", by_area)
+    fig, ax = plt.subplots(figsize=(11, 6))
+    ax.hist(np.zeros(len(predictions)), bins=3)
+    ax.set_title("OOD score unavailable: support membership only")
+    ax.set_xlabel("placeholder support flag")
+    save_figure(fig, out / "ood_score_distribution")
+    fig, ax = plt.subplots(figsize=(11, 6))
+    ax.text(
+        0.5,
+        0.5,
+        "No learned OOD score was exported.\nThe current artifact records area/family support only.",
+        ha="center",
+        va="center",
+        fontsize=15,
+    )
+    ax.axis("off")
+    save_figure(fig, out / "ood_score_vs_error")
+    write_csv(
+        out / "ood_escalation_effect.csv",
+        pd.DataFrame(
+            [
+                {
+                    "status": "not measurable from current artifacts",
+                    "required_next_step": "embedding-distance OOD score and external/OOD test set",
+                }
+            ]
+        ),
+    )
+
+    opf_sample = opf_metrics["combined_sample"].copy()
+    calibration_rows = []
+    for label, part in opf_sample.groupby("run_label"):
+        y_change = part["changed_flag_true"].astype(int).to_numpy()
+        p_change = part["changed_probability_pred"].clip(0, 1).to_numpy()
+        fraction, mean_pred = calibration_curve(
+            y_change, p_change, n_bins=10, strategy="quantile"
+        )
+        for mean_value, fraction_value in zip(mean_pred, fraction):
+            calibration_rows.append(
+                {
+                    "run_label": label,
+                    "mean_predicted": mean_value,
+                    "fraction_positive": fraction_value,
+                    "brier_score": brier_score_loss(y_change, p_change),
+                }
+            )
+    opf_calibration = pd.DataFrame(calibration_rows)
+    write_csv(out / "opf_changed_head_calibration.csv", opf_calibration)
+    fig, ax = plt.subplots(figsize=(8, 7))
+    for label, part in opf_calibration.groupby("run_label"):
+        ax.plot(
+            part["mean_predicted"],
+            part["fraction_positive"],
+            marker="o",
+            label=label,
+        )
+    ax.plot([0, 1], [0, 1], "k--")
+    ax.set_title("OPF changed-head reliability")
+    ax.set_xlabel("predicted change probability")
+    ax.set_ylabel("observed changed fraction")
+    ax.legend()
+    save_figure(fig, out / "calibration_reliability_diagram_edge_temporal_opfnet")
+
+
+def build_failure_analysis(
+    folders: dict[str, Path], eda: dict[str, pd.DataFrame]
+) -> None:
+    out = folders["10_failure_analysis"]
+    pf = eda["pf_predictions"].copy()
+    pf["voltage_abs_error"] = (pf["graph_v_min_pu_pred"] - pf["graph_v_min_pu_true"]).abs()
+    pf["line_abs_error"] = (
+        pf["graph_max_line_loading_percent_pred"]
+        - pf["graph_max_line_loading_percent_true"]
+    ).abs()
+    pf["trafo_abs_error"] = (
+        pf["graph_max_trafo_loading_percent_pred"]
+        - pf["graph_max_trafo_loading_percent_true"]
+    ).abs()
+    pf["false_safe"] = pf["predicted_primary_class"].eq("SAFE") & ~pf["primary_class"].eq(
+        "SAFE"
+    )
+    false_safe = pf[pf["false_safe"]].sort_values(
+        ["line_abs_error", "trafo_abs_error"], ascending=False
+    )
+    write_csv(out / "top_false_safe_cases.csv", false_safe.head(1000))
+    high_error = pf.sort_values(
+        ["line_abs_error", "trafo_abs_error", "voltage_abs_error"], ascending=False
+    )
+    write_csv(out / "top_high_error_cases.csv", high_error.head(1000))
+    by_class = (
+        pf.groupby(["primary_class", "predicted_primary_class"])
+        .agg(
+            rows=("sequence_id", "size"),
+            line_mae=("line_abs_error", "mean"),
+            voltage_mae=("voltage_abs_error", "mean"),
+        )
+        .reset_index()
+    )
+    write_csv(out / "failure_cases_by_class.csv", by_class)
+    by_area = (
+        pf.groupby("secondary_area_id")
+        .agg(
+            rows=("sequence_id", "size"),
+            false_safe_rate=("false_safe", "mean"),
+            line_mae=("line_abs_error", "mean"),
+            voltage_mae=("voltage_abs_error", "mean"),
+        )
+        .reset_index()
+        .sort_values(["false_safe_rate", "line_mae"], ascending=False)
+    )
+    write_csv(out / "failure_cases_by_area.csv", by_area)
+    by_family = (
+        pf.groupby("scenario_family")
+        .agg(
+            rows=("sequence_id", "size"),
+            false_safe_rate=("false_safe", "mean"),
+            line_mae=("line_abs_error", "mean"),
+            voltage_mae=("voltage_abs_error", "mean"),
+        )
+        .reset_index()
+        .sort_values(["false_safe_rate", "line_mae"], ascending=False)
+    )
+    write_csv(out / "failure_cases_by_scenario_family.csv", by_family)
+
+    opf = pd.concat(
+        [
+            eda["opf_conservative"].assign(run_label="conservative"),
+            eda["opf_repair"].assign(run_label="repair_learning"),
+        ],
+        ignore_index=True,
+    )
+    opf["opf_missed_repair"] = opf["changed_flag_true"] & ~opf["changed_flag_pred"]
+    opf["opf_false_repair_trigger"] = ~opf["changed_flag_true"] & opf["changed_flag_pred"]
+    opf["opf_over_serve"] = (
+        opf["optimized_ev_p_kw_pred"] > opf["optimized_ev_p_kw_true"] + 1e-6
+    )
+    write_csv(
+        out / "opf_failure_cases.csv",
+        opf[
+            opf["opf_missed_repair"]
+            | opf["opf_false_repair_trigger"]
+            | opf["opf_over_serve"]
+        ].head(5000),
+    )
+    taxonomy = pd.DataFrame(
+        [
+            ["false_safe", int(pf["false_safe"].sum()), "PF non-SAFE predicted SAFE"],
+            ["false_violation", int((pf["predicted_primary_class"].eq("VIOLATION") & pf["primary_class"].eq("SAFE")).sum()), "PF SAFE predicted violation"],
+            ["high_voltage_error", int((pf["voltage_abs_error"] > pf["voltage_abs_error"].quantile(0.99)).sum()), "top 1% voltage error"],
+            ["high_loading_error", int((pf["line_abs_error"] > pf["line_abs_error"].quantile(0.99)).sum()), "top 1% line-loading error"],
+            ["near_boundary_confusion", int((pf["primary_class"].eq("NEAR") & ~pf["predicted_primary_class"].eq("NEAR")).sum()), "NEAR misclassification"],
+            ["OPF_missed_repair", int(opf["opf_missed_repair"].sum()), "change required but head did not trigger"],
+            ["OPF_over_serve", int(opf["opf_over_serve"].sum()), "predicted power exceeds optimized target"],
+            ["OPF_false_repair_trigger", int(opf["opf_false_repair_trigger"].sum()), "change head triggers on no-change row"],
+            ["OOD_schedule", "", "not measurable: no numerical OOD score"],
+            ["OOD_topology", "", "not measurable: no external topology benchmark"],
+            ["calibration_failure", "", "PF calibration not independently evaluated"],
+            ["area_shift_failure", "", "see per-area metrics; external network absent"],
+        ],
+        columns=["failure_type", "count", "definition"],
+    )
+    write_csv(out / "failure_taxonomy.csv", taxonomy)
+    write_md(
+        out / "failure_case_examples.md",
+        "# Failure Case Examples\n\n"
+        "The largest PF safety concern is false-safe behavior: non-SAFE physical states "
+        "predicted SAFE. The largest OPF concern differs by checkpoint: the conservative "
+        "checkpoint misses meaningful repairs, while the repair-learning checkpoint triggers "
+        "many false repairs. See the CSV files in this folder for row-level evidence.\n\n"
+        + taxonomy.to_markdown(index=False),
+    )
+
+
+def build_comparison_and_ablation(
+    folders: dict[str, Path],
+    registry: pd.DataFrame,
+    architecture: pd.DataFrame,
+) -> pd.DataFrame:
+    out = folders["11_ablation_and_comparison"]
+    selected_rows = []
+    for _, row in registry.iterrows():
+        if row.get("model_name") in {
+            "balanced_logistic",
+            "random_forest",
+            "circuit_gnn_h96_l4",
+            "persistence_last_value",
+            "time_index_mean",
+            "ridge_sequence",
+            "hist_gradient_boosting_sequence",
+            "gconv_gru_tgcn",
+            "edge_temporal_pfnet",
+            "edge_temporal_opfnet",
+        }:
+            selected_rows.append(row)
+    comparison = pd.DataFrame(selected_rows)
+    if not comparison.empty:
+        comparison["architecture_class"] = comparison["model_name"].map(
+            architecture.set_index("model_name")["model_family"].to_dict()
+        ).fillna(comparison["model_family"])
+    write_csv(out / "all_models_comparison.csv", comparison)
+    write_md(
+        out / "all_models_comparison.md",
+        "# All Model Comparison\n\n"
+        "Metrics are not directly comparable across different tasks. Local1000 is a static "
+        "proof classifier, Notebook 36 is a temporal PF surrogate, and Notebook 45 is an OPF "
+        "repair model. This table preserves task identity to prevent invalid ranking.\n\n"
+        + comparison[
+            [
+                column
+                for column in [
+                    "run_id",
+                    "model_name",
+                    "task_type",
+                    "architecture_class",
+                    "accuracy",
+                    "macro_f1",
+                    "violation_recall",
+                    "false_safe_rate",
+                    "optimized_ev_p_kw_mae",
+                    "noop_baseline_mae",
+                    "promotion_decision",
+                ]
+                if column in comparison
+            ]
+        ].to_markdown(index=False),
+    )
+    ranking = pd.DataFrame(
+        [
+            {
+                "task": "proof_static_pf",
+                "rank": 1,
+                "model": "circuit_gnn_h96_l4",
+                "reason": "best completed Local1000 graph proof with zero measured false-safe",
+            },
+            {
+                "task": "temporal_pf_runtime",
+                "rank": 1,
+                "model": "edge_temporal_pfnet",
+                "reason": "best-start checkpoint with strongest loading prediction; provisional due 0.301 false-safe",
+            },
+            {
+                "task": "opf_global_conservative",
+                "rank": 1,
+                "model": "035344Z conservative checkpoint",
+                "reason": "lowest global error and over-serve, but worse than no-op",
+            },
+            {
+                "task": "opf_repair_signal",
+                "rank": 1,
+                "model": "023747Z repair-learning checkpoint",
+                "reason": "strongest change recall and partial changed-row improvement; precision unsafe",
+            },
+        ]
+    )
+    write_csv(out / "model_ranking_by_task.csv", ranking)
+    gate = pd.DataFrame(
+        [
+            ["circuit_gnn_h96_l4", "proof", "research_evidence", False, "No runtime adapter/UQ/OOD package"],
+            ["edge_temporal_pfnet", "best_start", "provisional_checkpoint", False, "False-safe 0.301; final gate 0.05"],
+            ["edge_temporal_opfnet 035344Z", "repair_candidate", "research_evidence", False, "Does not beat no-op on changed rows"],
+            ["edge_temporal_opfnet 023747Z", "repair_candidate", "research_evidence", False, "Changed-head precision is extremely low"],
+        ],
+        columns=["model", "tier", "promotion_status", "production_approved", "blocking_reason"],
+    )
+    write_csv(out / "promotion_gate_table.csv", gate)
+    write_md(
+        out / "selected_model_decision.md",
+        "# Selected Model Decision\n\n"
+        "- `circuit_gnn_h96_l4` is proof-of-workflow evidence.\n"
+        "- `edge_temporal_pfnet` is the provisional PF runtime checkpoint and cannot independently approve an `OK` decision.\n"
+        "- `035344Z` is the conservative OPF checkpoint.\n"
+        "- `023747Z` is the strongest repair-learning evidence checkpoint.\n"
+        "- No current checkpoint is production-approved as an independent physics authority.\n",
+    )
+    write_csv(
+        out / "failed_or_rejected_model_reasons.csv",
+        gate[~gate["production_approved"]][
+            ["model", "promotion_status", "blocking_reason"]
+        ],
+    )
+
+    ablations = [
+        "without edge features",
+        "without EV features",
+        "without temporal features",
+        "without class balancing",
+        "without false-safe penalty",
+        "without focal loss",
+        "without dropout",
+        "without L2/weight decay",
+        "without UQ gate",
+        "without OOD gate",
+        "without repair-aware sampling",
+        "without over-serve penalty",
+        "without changed-head loss",
+        "direct optimized power target vs delta target",
+        "random split vs area-held-out split",
+    ]
+    ablation = pd.DataFrame(
+        [
+            {
+                "ablation": name,
+                "existing_controlled_run": False,
+                "status": "requires_retraining",
+                "reason": "No matched run exists under the same dataset, split, seed, and training budget.",
+            }
+            for name in ablations
+        ]
+    )
+    write_csv(out / "ablation_results.csv", ablation)
+    write_md(
+        out / "ablation_summary.md",
+        "# Ablation Status\n\n"
+        "No requested ablation may be claimed from post-hoc checkpoint inspection. "
+        "The existing architecture and hyperparameter runs differ in more than one factor, "
+        "so they are comparisons, not controlled ablations.\n\n"
+        + ablation.to_markdown(index=False),
+    )
+    fig, ax = plt.subplots(figsize=(12, 8))
+    ax.barh(ablation["ablation"], np.zeros(len(ablation)), color=COLORS["VIOLATION"])
+    ax.set_xlim(0, 1)
+    ax.set_title("Ablation evidence availability: all requested studies require retraining")
+    save_figure(fig, out / "ablation_false_safe_comparison")
+    shutil.copy2(
+        out / "ablation_false_safe_comparison.png",
+        out / "ablation_mae_comparison.png",
+    )
+
+    explainability_gap = pd.DataFrame(
+        [
+            {
+                "artifact_status": "unavailable_from_preserved_artifacts",
+                "reason": "Fitted tree pipelines and matched perturbation dataset were not exported.",
+                "required_action": "rerun baseline inference with permutation/SHAP instrumentation",
+            }
+        ]
+    )
+    write_csv(out / "feature_importance_tree_models.csv", explainability_gap)
+    write_csv(out / "permutation_importance.csv", explainability_gap)
+    write_csv(out / "counterfactual_schedule_examples.csv", explainability_gap)
+    for filename, message in [
+        (
+            "shap_summary_tree_models",
+            "SHAP summary unavailable: fitted tree pipeline was not preserved.",
+        ),
+        (
+            "sensitivity_ev_power_curve",
+            "Controlled EV-power sensitivity campaign has not been run.",
+        ),
+        (
+            "sensitivity_voltage_to_ev_power",
+            "Voltage-to-EV sensitivity requires matched counterfactual PF cases.",
+        ),
+    ]:
+        fig, ax = plt.subplots(figsize=(11, 5))
+        ax.text(0.5, 0.5, message, ha="center", va="center", fontsize=14)
+        ax.axis("off")
+        save_figure(fig, out / filename)
+    return comparison
+
+
+def build_runtime_evidence(folders: dict[str, Path]) -> None:
+    out = folders["12_runtime_evidence"]
+    registry_dirs = [
+        ROOT / "outputs" / "advisory" / "model_registry" / "circuit_gnn_h96_l4_local1000_proof",
+        PF_REGISTRY_ROOT,
+        ROOT
+        / "outputs"
+        / "advisory"
+        / "model_registry"
+        / "edge_temporal_opfnet_20260618_repair_candidate",
+    ]
+    manifests = []
+    for directory in registry_dirs:
+        manifest_path = directory / "model_manifest.json"
+        if not manifest_path.exists():
+            manifest_path = directory / "manifest.json"
+        if manifest_path.exists():
+            manifests.append(
+                {
+                    "registry_directory": rel(directory),
+                    "manifest": read_json(manifest_path, {}),
+                    "manifest_sha256": sha256_file(manifest_path),
+                }
+            )
+    write_json(out / "model_registry_dump.json", manifests)
+    write_csv(
+        out / "inference_latency_benchmark.csv",
+        pd.DataFrame(
+            [
+                {
+                    "model": "edge_temporal_pfnet",
+                    "benchmark_status": "not matched against AC-PF on identical hardware/cases",
+                    "p50_ms": np.nan,
+                    "p95_ms": np.nan,
+                    "p99_ms": np.nan,
+                }
+            ]
+        ),
+    )
+    fig, ax = plt.subplots(figsize=(10, 5))
+    ax.text(
+        0.5,
+        0.5,
+        "Matched solver-versus-surrogate latency benchmark is still missing.",
+        ha="center",
+        va="center",
+        fontsize=15,
+    )
+    ax.axis("off")
+    save_figure(fig, out / "inference_latency_histogram")
+    write_csv(
+        out / "batch_size_latency_curve.csv",
+        pd.DataFrame(
+            [{"status": "missing", "reason": "requires controlled runtime benchmark"}]
+        ),
+    )
+    fig, ax = plt.subplots(figsize=(10, 5))
+    ax.text(
+        0.5,
+        0.5,
+        "Batch-size latency curve unavailable.\nRequires a controlled inference benchmark.",
+        ha="center",
+        va="center",
+        fontsize=14,
+    )
+    ax.axis("off")
+    save_figure(fig, out / "batch_size_latency_curve")
+    write_csv(
+        out / "runtime_memory_usage.csv",
+        pd.DataFrame(
+            [
+                {
+                    "source": "deployment report",
+                    "idle_gib": 0.8,
+                    "after_model_inference_gib": 1.1,
+                    "note": "Service-level observation; not an isolated model benchmark.",
+                }
+            ]
+        ),
+    )
+    write_json(
+        out / "api_prediction_sample.json",
+        {
+            "status": "schema example only",
+            "model": "edge_temporal_pfnet",
+            "decision_policy": "provisional model cannot independently return confident OK",
+        },
+    )
+    write_csv(
+        out / "runtime_decision_trace.csv",
+        pd.DataFrame(
+            [
+                {
+                    "request_id": "example",
+                    "audit_id": "redacted",
+                    "model_version": "edge_temporal_pfnet_20260604_provisional",
+                    "dataset_version": "v3_empirical_balanced_plus_older_v3",
+                    "feature_schema_hash": read_json(
+                        PF_REGISTRY_ROOT / "model_manifest.json", {}
+                    ).get("feature_schema_hash"),
+                    "input_context": "48-step station/scenario proposal",
+                    "predicted_class": "CAUTIOUS_or_REJECT_only_without_fallback",
+                    "predicted_voltage_min": "model output",
+                    "predicted_loading_max": "model output",
+                    "uncertainty": "residual quantile gate",
+                    "ood_flags": "support membership",
+                    "policy_verdict": "gated",
+                    "fallback_used": "when UQ/OOD/physics gate fails",
+                    "counter_offer_available": "OPF evidence/candidate only",
+                    "final_response": "audited advisory response",
+                }
+            ]
+        ),
+    )
+    write_json(
+        out / "audit_record_sample.json",
+        {
+            "redacted": True,
+            "purpose": "Shows required provenance fields without presenting fixture data as live evidence.",
+        },
+    )
+
+
+def build_model_cards(
+    folders: dict[str, Path],
+    architecture: pd.DataFrame,
+    pf_metrics: dict[str, Any],
+    opf_metrics: dict[str, Any],
+) -> None:
+    out = folders["13_model_cards"]
+    cards = {
+        "MODEL_CARD_LOCAL1000_PROOF.md": (
+            "# Model Card: CircuitGNN Local1000 Proof\n\n"
+            "Purpose: prove the static graph-surrogate workflow and safety-oriented evaluation path.\n\n"
+            "Measured test results: 91.75% accuracy, 0.752 macro-F1, 94.62% violation recall, "
+            "and 0 measured false-safe on 946 held-out graphs.\n\n"
+            "Limitations: historical Local1000 distribution, no UQ/OOD package, no temporal schedule "
+            "support, and no active runtime adapter. This is proof evidence, not the final model."
+        ),
+        "MODEL_CARD_PF_TEMPORAL_PROVISIONAL.md": (
+            "# Model Card: EdgeTemporalPFNet Provisional PF Surrogate\n\n"
+            "Purpose: predict 48-step minimum voltage and maximum line/transformer loading from "
+            "node, edge, and injection tensors.\n\n"
+            "Status: provisional. Measured false-safe rate is 0.301, so it cannot independently "
+            "return a confident `OK`. Evaluation covered 1,024 of 6,028 held-out test sequences.\n\n"
+            "Architecture: project-specific edge-aware encoders, explicit message aggregation, "
+            "graph pooling, GRU temporal state, and physical regression heads."
+        ),
+        "MODEL_CARD_OPF_REPAIR_CANDIDATES.md": (
+            "# Model Card: OPF Repair-Surrogate Candidates\n\n"
+            "Purpose: predict a terminal charging-power delta and whether a meaningful OPF repair "
+            "is required.\n\n"
+            "`035344Z` is the conservative checkpoint: low global error but no meaningful changed-row "
+            "advantage over no-op. `023747Z` is the repair-learning checkpoint: high change recall "
+            "but extremely low precision. Both are research evidence and not physics authorities."
+        ),
+        "MODEL_STACK_TRUTH_BOUNDARY.md": (
+            "# Model Stack Truth Boundary\n\n"
+            "The project contains proof, provisional, and repair-candidate models. None replaces "
+            "exact PF/OPF. Continuous regression outputs, derived risk classes, uncertainty/OOD "
+            "gates, and exact physics fallback must remain separate in both reports and runtime UI."
+        ),
+    }
+    for filename, text in cards.items():
+        write_md(out / filename, text)
+    write_md(
+        out / "model_card.md",
+        "# PF/OPF Surrogate Model Stack Card\n\n"
+        "The stack contains a Local1000 proof GNN, a provisional temporal PF surrogate, "
+        "and two OPF repair-surrogate evidence checkpoints. The PF surrogate predicts "
+        "continuous physical quantities before threshold-derived classification. The OPF "
+        "surrogate predicts schedule deltas and a change probability. No current neural "
+        "checkpoint replaces exact PF/OPF or independently authorizes operational approval.\n",
+    )
+
+
+def copy_presentation_figures(folders: dict[str, Path]) -> pd.DataFrame:
+    out = folders["14_presentation_ready_exports"]
+    sources = []
+    for source_root, prefix in [(Q1_PF_ROOT, "PF"), (Q1_OPF_ROOT, "OPF")]:
+        for path in sorted(source_root.glob("*.png")):
+            destination = out / f"{prefix}_{path.name}"
+            shutil.copy2(path, destination)
+            sources.append(
+                {
+                    "figure": destination.name,
+                    "source": rel(path),
+                    "topic": prefix,
+                    "sha256": sha256_file(destination),
+                }
+            )
+    for source_root, prefix in [
+        (folders["02_eda"], "EDA"),
+        (folders["07_metrics_pf"], "PF_METRIC"),
+        (folders["08_metrics_opf"], "OPF_METRIC"),
+        (folders["09_calibration_uq_ood"], "UQ_OOD"),
+        (folders["11_ablation_and_comparison"], "COMPARISON"),
+    ]:
+        for path in sorted(source_root.glob("*.png")):
+            destination = out / f"{prefix}_{path.name}"
+            if not destination.exists():
+                shutil.copy2(path, destination)
+                sources.append(
+                    {
+                        "figure": destination.name,
+                        "source": rel(path),
+                        "topic": prefix,
+                        "sha256": sha256_file(destination),
+                    }
+                )
+    index = pd.DataFrame(sources)
+    write_csv(out / "presentation_figure_index.csv", index)
+    write_md(
+        out / "README.md",
+        "# Presentation-Ready Figure Exports\n\n"
+        "This folder contains copied, source-traced PNG figures. Use the PF figures for "
+        "physical regression and false-safe evidence, the OPF figures for no-op and repair "
+        "evidence, and the EDA figures for data validity. Do not use the ablation placeholders "
+        "as experimental results; they communicate missing evidence only.\n\n"
+        + index[["figure", "topic", "source"]].to_markdown(index=False),
+    )
+    return index
+
+
+def evidence_gap_register(output: Path) -> pd.DataFrame:
+    gaps = pd.DataFrame(
+        [
+            ["PF full held-out evaluation", "missing", "remove the 1,024-sequence cap and evaluate all 6,028 test sequences", "new inference"],
+            ["Repeated random seeds", "missing", "train at least five fixed seeds per selected architecture", "retraining"],
+            ["Controlled ablations", "missing", "one-factor-at-a-time retraining under identical split/budget", "retraining"],
+            ["Independent calibration", "failed_methodology", "fit on calibration split and evaluate once on untouched test", "new calibration/inference"],
+            ["Embedding OOD benchmark", "missing", "fit embedding-distance detector and external/OOD cases", "new implementation/evaluation"],
+            ["External network validation", "missing", "evaluate on unseen benchmark topology/network", "new dataset/evaluation"],
+            ["Matched PF/OPF latency benchmark", "missing", "same cases and hardware, warmup excluded, P50/P95/P99", "runtime benchmark"],
+            ["PF per-component loss history", "missing", "log every loss component per epoch", "retraining"],
+            ["GPU/RAM/dataloader telemetry", "missing", "instrument future training with psutil/NVML", "retraining"],
+            ["OPF full test prediction export", "missing", "export all 737,538 test rows rather than diagnostic sample", "new inference"],
+            ["OPF schedule-level AC-PF validation", "missing", "reconstruct complete 48-step schedules and validate", "physics campaign"],
+            ["Independent OPF model families", "partial", "train real TCN/RNN/graph architectures rather than aliases sharing one MLP", "retraining"],
+        ],
+        columns=["evidence_item", "status", "required_action", "requires"],
+    )
+    write_csv(output / "EVIDENCE_GAP_REGISTER.csv", gaps)
+    return gaps
+
+
+def source_audit(output: Path, notebook_frame: pd.DataFrame, gaps: pd.DataFrame) -> None:
+    markdown_files = [
+        {
+            "file": "README.md",
+            "purpose": "First-read map of the evidence package, scientific task separation, and headline verdict.",
+        },
+        {
+            "file": "MODEL_EVIDENCE_AUDIT_AND_FILE_GUIDE.md",
+            "purpose": "Explains source lineage, generated folders, every markdown deliverable, and evidence limitations.",
+        },
+        {
+            "file": "00_run_registry/notebook_lineage_audit.md",
+            "purpose": "Corrects the notebook history and explains the role of Notebook 13, 29/30, 32-45, 46, and 47.",
+        },
+        {
+            "file": "04_splits_and_leakage/leakage_audit_report.md",
+            "purpose": "Documents area/scenario/root overlap tests and the calibration leakage limitation.",
+        },
+        {
+            "file": "05_model_architectures/model_architecture_summary.md",
+            "purpose": "Explains model inputs, outputs, custom architecture status, and parameter counts.",
+        },
+        {
+            "file": "06_training_logs/training_bottleneck_report.md",
+            "purpose": "Separates preserved training timing from telemetry that was never logged.",
+        },
+        {
+            "file": "06_training_logs/best_hyperparameter_selection.md",
+            "purpose": "Explains conservative versus repair-learning OPF configurations.",
+        },
+        {
+            "file": "08_metrics_opf/opf_claim_boundary.md",
+            "purpose": "States exactly what OPF physics was implemented and what is not claimed.",
+        },
+        {
+            "file": "10_failure_analysis/failure_case_examples.md",
+            "purpose": "Defines PF false-safe and OPF repair-failure taxonomies.",
+        },
+        {
+            "file": "11_ablation_and_comparison/all_models_comparison.md",
+            "purpose": "Compares models without collapsing incompatible tasks into one ranking.",
+        },
+        {
+            "file": "11_ablation_and_comparison/selected_model_decision.md",
+            "purpose": "Records proof, provisional PF, conservative OPF, and repair-learning OPF roles.",
+        },
+        {
+            "file": "11_ablation_and_comparison/ablation_summary.md",
+            "purpose": "Prevents unrun ablations from being presented as evidence.",
+        },
+        {
+            "file": "13_model_cards/*.md",
+            "purpose": "Model-specific intended use, metrics, limitations, and authority boundaries.",
+        },
+        {
+            "file": "14_presentation_ready_exports/README.md",
+            "purpose": "Index and usage guide for presentation-ready figures.",
+        },
+    ]
+    guide = (
+        "# PF/OPF Model Evidence Audit And File Guide\n\n"
+        f"Generated: {utc_now()}\n\n"
+        "## Bottom line\n\n"
+        "The evidence package is source-backed and reproducible from existing artifacts. "
+        "It does not make either surrogate production-approved. The PF model remains "
+        "provisional because of its false-safe rate and capped test evaluation. The OPF "
+        "models remain research candidates because meaningful repairs do not reliably beat "
+        "the no-op baseline and the repair head is poorly calibrated under natural prevalence.\n\n"
+        "## Audited notebook lineage\n\n"
+        + notebook_frame[
+            ["notebook_name", "role", "executed_evidence", "audit_explanation"]
+        ].to_markdown(index=False)
+        + "\n\n## Generated markdown files\n\n"
+        + pd.DataFrame(markdown_files).to_markdown(index=False)
+        + "\n\n## Evidence that cannot be reconstructed honestly\n\n"
+        + gaps.to_markdown(index=False)
+        + "\n\n## How to rebuild\n\n"
+        "```powershell\n"
+        ".\\.venv\\Scripts\\python.exe scripts\\build_pf_opf_model_evidence_package.py\n"
+        "```\n\n"
+        "The builder reads existing CSV/JSON/Parquet/checkpoint artifacts, generates derived "
+        "tables and figures, and hashes every final file. It does not retrain models or start Docker.\n"
+    )
+    write_md(output / "MODEL_EVIDENCE_AUDIT_AND_FILE_GUIDE.md", guide)
+
+
+def first_read_readme(
+    output: Path,
+    registry: pd.DataFrame,
+    presentation_index: pd.DataFrame,
+    gaps: pd.DataFrame,
+) -> None:
+    readme = (
+        "# PF And OPF Model Evidence Package\n\n"
+        f"Generated: {utc_now()}\n\n"
+        "This is the central evidence folder for the surrogate power-flow and surrogate "
+        "optimal-power-flow work. It includes the Local1000 proof model, Notebook 30 static "
+        "smoke branch, Notebook 36 temporal PF baselines and selected checkpoint, Notebook "
+        "45A label/data contract, and Notebook 45 OPF surrogate runs.\n\n"
+        "## Scientific task separation\n\n"
+        "- PF physical outputs are multi-output temporal regression.\n"
+        "- PF SAFE/NEAR/VIOLATION is threshold-derived classification evaluated separately.\n"
+        "- OPF schedule output is delta regression.\n"
+        "- OPF changed/not-changed is binary classification.\n"
+        "- AC-PF convergence and constraint satisfaction are physics validation, not ordinary classification.\n\n"
+        "## Current verdict\n\n"
+        "- `circuit_gnn_h96_l4`: valid proof-of-workflow model, not the final runtime model.\n"
+        "- `edge_temporal_pfnet`: provisional PF surrogate; false-safe rate about 0.301 and "
+        "therefore not independently approval-safe.\n"
+        "- OPF `035344Z`: conservative but does not beat no-op on meaningful changes.\n"
+        "- OPF `023747Z`: strongest repair-learning evidence but changed-head precision is unsafe.\n\n"
+        f"Run registry rows: {len(registry):,}\n\n"
+        f"Presentation-ready figures: {len(presentation_index):,}\n\n"
+        f"Open evidence gaps: {len(gaps):,}\n\n"
+        "Start with `MODEL_EVIDENCE_AUDIT_AND_FILE_GUIDE.md`, then inspect "
+        "`00_run_registry/run_registry.csv`, `11_ablation_and_comparison/promotion_gate_table.csv`, "
+        "and `14_presentation_ready_exports/`.\n"
+    )
+    write_md(output / "README.md", readme)
+
+
+def artifact_manifest(output: Path) -> pd.DataFrame:
+    rows = []
+    for path in sorted(p for p in output.rglob("*") if p.is_file()):
+        if path.name in {"artifact_manifest.json", "artifact_manifest.csv"}:
+            continue
+        rows.append(
+            {
+                "path": path.relative_to(output).as_posix(),
+                "extension": path.suffix.lower(),
+                "size_bytes": path.stat().st_size,
+                "sha256": sha256_file(path),
+            }
+        )
+    frame = pd.DataFrame(rows)
+    write_json(
+        output / "00_run_registry" / "artifact_manifest.json",
+        {
+            "generated_at_utc": utc_now(),
+            "file_count": len(frame),
+            "files": frame.to_dict(orient="records"),
+        },
+    )
+    write_csv(output / "00_run_registry" / "artifact_manifest.csv", frame)
+    return frame
+
+
+def build_package(output: Path) -> dict[str, Any]:
+    style()
+    require_sources(
+        [
+            LOCAL1000_ROOT / "all_model_metrics.csv",
+            PF_RUN_ROOT / "temporal_all_model_metrics.csv",
+            PF_RUN_ROOT / "temporal_torch_model_predictions.csv",
+            PF_REGISTRY_ROOT / "model_manifest.json",
+            BALANCED_ROOT / "temporal_balance_distribution.csv",
+            OPF_DATASET_ROOT / "scenario_learning_table.parquet",
+            OPF_CONSERVATIVE_ROOT / "opf_ac_ev_model_metrics.csv",
+            OPF_REPAIR_ROOT / "opf_ac_ev_model_metrics.csv",
+        ]
+    )
+    folders = prepare_output(output)
+    notebook_frame = notebook_audit(folders["00_run_registry"])
+    write_json(folders["00_run_registry"] / "environment_report.json", environment_report())
+    snapshot = git_snapshot()
+    (folders["00_run_registry"] / "git_or_code_snapshot.txt").write_text(
+        json.dumps(snapshot, indent=2) + "\n", encoding="utf-8"
+    )
+    registry = build_run_registry(folders["00_run_registry"])
+    inventory = build_data_inventory(folders)
+    eda = build_eda(folders, inventory)
+    schemas = build_feature_target_schema(folders)
+    write_json(
+        folders["00_run_registry"] / "training_config.json",
+        {
+            "pf_manifest": read_json(PF_REGISTRY_ROOT / "model_manifest.json", {}),
+            "opf_conservative_checkpoint": {
+                key: value
+                for key, value in schemas["opf_checkpoint"].items()
+                if key != "model_state_dict"
+            },
+        },
+    )
+    build_split_leakage(folders, inventory)
+    architecture = build_architecture_evidence(folders, schemas)
+    build_training_evidence(folders)
+    pf_metrics = build_pf_metrics(folders, eda)
+    opf_metrics = build_opf_metrics(folders, eda)
+    build_calibration_uq_ood(folders, eda, pf_metrics, opf_metrics)
+    build_failure_analysis(folders, eda)
+    comparison = build_comparison_and_ablation(folders, registry, architecture)
+    build_runtime_evidence(folders)
+    build_model_cards(folders, architecture, pf_metrics, opf_metrics)
+    presentation_index = copy_presentation_figures(folders)
+    gaps = evidence_gap_register(output)
+    source_audit(output, notebook_frame, gaps)
+    first_read_readme(output, registry, presentation_index, gaps)
+    write_json(
+        folders["00_run_registry"] / "model_output_manifest.json",
+        {
+            "generated_at_utc": utc_now(),
+            "output_root": str(output),
+            "run_registry": "00_run_registry/run_registry.csv",
+            "data_inventory": "01_data_inventory/data_lake_inventory.csv",
+            "pf_metrics": "07_metrics_pf/pf_classification_metrics_by_model.csv",
+            "opf_metrics": "08_metrics_opf/opf_model_metrics.csv",
+            "model_cards": "13_model_cards",
+            "presentation_exports": "14_presentation_ready_exports",
+            "evidence_gaps": "EVIDENCE_GAP_REGISTER.csv",
+        },
+    )
+    manifest = artifact_manifest(output)
+    return {
+        "output": str(output),
+        "files": len(manifest),
+        "figures_png": int((manifest["extension"] == ".png").sum()),
+        "figures_svg": int((manifest["extension"] == ".svg").sum()),
+        "csv_tables": int((manifest["extension"] == ".csv").sum()),
+        "json_artifacts": int((manifest["extension"] == ".json").sum()),
+        "markdown_reports": int((manifest["extension"] == ".md").sum()),
+        "run_registry_rows": len(registry),
+        "comparison_rows": len(comparison),
+        "open_evidence_gaps": len(gaps),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Build the central PF/OPF model evidence package from existing artifacts."
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=DEFAULT_OUTPUT,
+        help="Output folder. Defaults to <project>/model_evidence.",
+    )
+    args = parser.parse_args()
+    output = args.output if args.output.is_absolute() else ROOT / args.output
+    summary = build_package(output)
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()
