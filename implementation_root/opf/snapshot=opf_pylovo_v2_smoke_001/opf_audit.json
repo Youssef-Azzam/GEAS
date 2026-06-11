@@ -1,0 +1,84 @@
+{
+  "artifact": "opf_pylovo_v2_smoke_audit",
+  "case_count": 3,
+  "caveats": [
+    "OPF smoke uses public-EV curtailment only; placeholder time-window/energy constraints are not operational OPF."
+  ],
+  "checks": [
+    {
+      "description": "OPF smoke may consume only the 3 OPF-ready valid violations.",
+      "name": "only_3_opf_ready_cases_consumed",
+      "observed": [
+        "LPN-S000000008099",
+        "LPN-S000000030013",
+        "LPN-S000000030257"
+      ],
+      "status": "pass"
+    },
+    {
+      "description": "All generated controls should be consumed.",
+      "name": "control_variables_used",
+      "observed": 12,
+      "status": "pass"
+    },
+    {
+      "description": "OPF smoke must not alter topology.",
+      "name": "topology_not_altered",
+      "observed": false,
+      "status": "pass"
+    },
+    {
+      "description": "OPF results must report before/after voltage and loading.",
+      "name": "before_after_reported",
+      "observed": [
+        "opf_snapshot_id",
+        "topology_candidate_id",
+        "secondary_area_id",
+        "area_functional_location",
+        "primary_class",
+        "control_variable_count",
+        "controllable_base_kw",
+        "curtailed_kw",
+        "before_converged",
+        "after_converged",
+        "before_v_min_pu",
+        "after_v_min_pu",
+        "before_line_loading_max_percent",
+        "after_line_loading_max_percent",
+        "before_trafo_loading_max_percent",
+        "after_trafo_loading_max_percent",
+        "before_threshold_pass",
+        "after_threshold_pass",
+        "v_min_improvement_pu",
+        "line_loading_reduction_percent",
+        "trafo_loading_reduction_percent",
+        "opf_status",
+        "opf_infeasible",
+        "smoke_only",
+        "topology_altered",
+        "caveat"
+      ],
+      "status": "pass"
+    },
+    {
+      "description": "No normal/artifact/no-load cases may be consumed.",
+      "name": "no_non_opf_cases_consumed",
+      "observed": [],
+      "status": "pass"
+    }
+  ],
+  "consumed_area_ids": [
+    "LPN-S000000008099",
+    "LPN-S000000030013",
+    "LPN-S000000030257"
+  ],
+  "control_variable_count": 12,
+  "generated_at_utc": "2026-05-02T17:37:44.163162+00:00",
+  "infeasible_count": 0,
+  "snapshot_id": "opf_pylovo_v2_smoke_001",
+  "status_counts": {
+    "partially_mitigated_smoke_only": 3
+  },
+  "topology_altered": false,
+  "verdict": "OPF_SMOKE_PASS_WITH_CAVEATS"
+}
