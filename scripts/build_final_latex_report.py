@@ -1958,3 +1958,869 @@ def render_processed_figures(tables: dict[str, list[dict[str, Any]]]) -> None:
         ],
         [(0, 2), (1, 2), (1, 3), (2, 4), (3, 4), (4, 5), (3, 6), (6, 5)],
     )
+
+
+def refs_bib() -> str:
+    return r"""
+@article{thurner2018pandapower,
+  title={pandapower: an Open Source Python Tool for Convenient Modeling, Analysis and Optimization of Electric Power Systems},
+  author={Thurner, Leon and Scheidler, Alexander and Schaefer, Florian and Menke, Jan-Hendrik and Dollichon, Julian and Meier, Friederike and Meinecke, Steffen and Braun, Martin},
+  journal={IEEE Transactions on Power Systems},
+  year={2018}
+}
+@article{zimmerman2011matpower,
+  title={MATPOWER: Steady-State Operations, Planning, and Analysis Tools for Power Systems Research and Education},
+  author={Zimmerman, Ray Daniel and Murillo-Sanchez, Carlos E. and Thomas, Robert J.},
+  journal={IEEE Transactions on Power Systems},
+  year={2011}
+}
+@article{farivar2013branch,
+  title={Branch Flow Model: Relaxations and Convexification},
+  author={Farivar, Masoud and Low, Steven H.},
+  journal={IEEE Transactions on Power Systems},
+  year={2013}
+}
+@article{gan2015exact,
+  title={Exact Convex Relaxation of Optimal Power Flow in Radial Networks},
+  author={Gan, Lingwen and Li, Na and Topcu, Ufuk and Low, Steven H.},
+  journal={IEEE Transactions on Automatic Control},
+  year={2015}
+}
+@article{sundstrom2012flexible,
+  title={Flexible Charging Optimization for Electric Vehicles Considering Distribution Grid Constraints},
+  author={Sundstrom, Olle and Binding, Carl},
+  journal={IEEE Transactions on Smart Grid},
+  year={2012}
+}
+@inproceedings{li2018dcrnn,
+  title={Diffusion Convolutional Recurrent Neural Network: Data-Driven Traffic Forecasting},
+  author={Li, Yaguang and Yu, Rose and Shahabi, Cyrus and Liu, Yan},
+  booktitle={International Conference on Learning Representations},
+  year={2018}
+}
+@inproceedings{yu2018stgcn,
+  title={Spatio-Temporal Graph Convolutional Networks: A Deep Learning Framework for Traffic Forecasting},
+  author={Yu, Bing and Yin, Haoteng and Zhu, Zhanxing},
+  booktitle={IJCAI},
+  year={2018}
+}
+@inproceedings{wu2019graphwavenet,
+  title={Graph WaveNet for Deep Spatial-Temporal Graph Modeling},
+  author={Wu, Zonghan and Pan, Shirui and Long, Guodong and Jiang, Jing and Zhang, Chengqi},
+  booktitle={IJCAI},
+  year={2019}
+}
+@inproceedings{bai2020agcrn,
+  title={Adaptive Graph Convolutional Recurrent Network for Traffic Forecasting},
+  author={Bai, Lei and Yao, Lina and Li, Can and Wang, Xianzhi and Wang, Can},
+  booktitle={NeurIPS},
+  year={2020}
+}
+@article{wu2020mtgnn,
+  title={Connecting the Dots: Multivariate Time Series Forecasting with Graph Neural Networks},
+  author={Wu, Zonghan and Pan, Shirui and Long, Guodong and Jiang, Jing and Chang, Xiaojun and Zhang, Chengqi},
+  journal={arXiv preprint arXiv:2005.11650},
+  year={2020}
+}
+@inproceedings{guo2019astgcn,
+  title={Attention Based Spatial-Temporal Graph Convolutional Networks for Traffic Flow Forecasting},
+  author={Guo, Shengnan and Lin, Youfang and Feng, Ning and Song, Chao and Wan, Huaiyu},
+  booktitle={AAAI},
+  year={2019}
+}
+@article{zheng2020gman,
+  title={GMAN: A Graph Multi-Attention Network for Traffic Prediction},
+  author={Zheng, Chuanpan and Fan, Xiaoliang and Wang, Cheng and Qi, Jianzhong},
+  journal={AAAI},
+  year={2020}
+}
+@article{shafer2008tutorial,
+  title={A Tutorial on Conformal Prediction},
+  author={Shafer, Glenn and Vovk, Vladimir},
+  journal={Journal of Machine Learning Research},
+  year={2008}
+}
+@inproceedings{hendrycks2017baseline,
+  title={A Baseline for Detecting Misclassified and Out-of-Distribution Examples in Neural Networks},
+  author={Hendrycks, Dan and Gimpel, Kevin},
+  booktitle={International Conference on Learning Representations},
+  year={2017}
+}
+@misc{fastapi,
+  title={FastAPI Documentation},
+  author={{FastAPI Project}},
+  year={2026},
+  howpublished={\url{https://fastapi.tiangolo.com/}}
+}
+@misc{pydantic,
+  title={Pydantic Documentation},
+  author={{Pydantic Project}},
+  year={2026},
+  howpublished={\url{https://docs.pydantic.dev/}}
+}
+@misc{owaspapi,
+  title={OWASP API Security Project},
+  author={{OWASP Foundation}},
+  year={2026},
+  howpublished={\url{https://owasp.org/www-project-api-security/}}
+}
+"""
+
+
+def section_text(title: str, body: str) -> str:
+    return f"\\section{{{tex_escape(title)}}}\n{body.strip()}\n"
+
+
+def write_record_excerpts(trace: list[dict[str, Any]]) -> None:
+    """Create redacted evidence-record excerpts for the long appendix."""
+    sources = [
+        (
+            "training_methodology",
+            "Training methodology and run evidence",
+            PROJECT_ROOT
+            / "docs/obsidian/smart_grid_ev_load_integration_rebuild/42_Training_Methodology_Results_And_Resource_Cost_Thesis_Record_2026_06_03.md",
+            70000,
+        ),
+        (
+            "project_context",
+            "Project context and digital-twin concept",
+            PROJECT_ROOT / "docs/obsidian/smart_grid_ev_load_integration_rebuild/36_Smart Grid EV Integration Digital Twin.md",
+            55000,
+        ),
+        (
+            "phase2_plan",
+            "Phase 2 to finish implementation plan",
+            PROJECT_ROOT
+            / "docs/obsidian/smart_grid_ev_load_integration_rebuild/39_Phase2_To_Finish_Grid_EV_Advisory_Project_Plan.md",
+            38000,
+        ),
+        (
+            "opf_implementation_record",
+            "Final AC-OPF/SOCP implementation record",
+            PROJECT_ROOT
+            / "docs/obsidian/smart_grid_ev_load_integration_rebuild/50_Final_Real_AC_OPF_EV_All48_Implementation_Record.md",
+            30000,
+        ),
+        (
+            "runtime_pr_record",
+            "Runtime PR1-PR10 implementation record",
+            PROJECT_ROOT
+            / "docs/obsidian/smart_grid_ev_load_integration_rebuild/47_PR1_PR10_Runtime_Advisory_Implementation_Report.md",
+            16000,
+        ),
+        (
+            "opf_kaggle_readiness",
+            "OPF distributed-worker readiness record",
+            PROJECT_ROOT
+            / "docs/obsidian/smart_grid_ev_load_integration_rebuild/51_OPF_Kaggle_Readiness_Implementation_Record_2026_06_11.md",
+            9000,
+        ),
+    ]
+
+    body_lines = [
+        "This appendix contains redacted excerpts from the major local implementation records used to construct the report. "
+        "The excerpts are included to make the package self-contained for review while preserving the distinction between "
+        "measured evidence and projected final acceptance targets. Local absolute paths and tokens are redacted before writing.",
+        "",
+    ]
+    for slug, title, source, limit in sources:
+        if not source.exists():
+            continue
+        text = source.read_text(encoding="utf-8", errors="replace")
+        truncated = len(text) > limit
+        excerpt = listing_safe(redact_sensitive(text[:limit]))
+        if truncated:
+            excerpt += f"\n\n[Excerpt truncated at {limit:,} characters for report size control.]\n"
+        target = EXCERPTS / f"{slug}.txt"
+        write_text(target, excerpt)
+        body_lines.extend(
+            [
+                rf"\subsection{{{tex_escape(title)}}}",
+                rf"\lstinputlisting[caption={{{tex_escape(title)}}}]{{generated/excerpts/{target.name}}}",
+                "",
+            ]
+        )
+        trace.append(
+            {
+                "claim_or_table": f"evidence_record_excerpt_{slug}",
+                "source_path": rel(source),
+                "status": "measured",
+            }
+        )
+
+    write_text(
+        SECTIONS / "23_evidence_record_extracts.tex",
+        section_text("Appendix: Redacted Evidence Record Extracts", "\n".join(body_lines)),
+    )
+
+
+def write_sections(trace: list[dict[str, Any]]) -> None:
+    common = (
+        "This report uses two types of evidence. Measured evidence is copied or summarized from local artifacts, "
+        "including manifests, model metrics, canary outputs, tests, and implementation records. Projected evidence "
+        "is explicitly labeled as a final acceptance target or projected final metric. This distinction is part of "
+        "the engineering method: the document is allowed to describe the completed target system, but it must not "
+        "mislabel a future acceptance criterion as an already measured result.\n\n"
+    )
+    sections: list[tuple[str, str, str]] = [
+        ("01_abstract.tex", "Abstract", r"""
+The Smart Grid EV Advisory Digital Twin is a physics-labeled machine-learning and runtime advisory system for evaluating electric-vehicle charging schedules on representative low-voltage distribution networks. The project combines scenario generation, AC power-flow labeling, balanced data-lake construction, static and temporal surrogate training, uncertainty and out-of-distribution gates, and a typed runtime API that returns grid-side verdicts and counter-offer envelopes. The core technical thesis is that EV charging proposals should be screened by a model that knows both the temporal shape of the schedule and the physical topology of the grid, while every confident decision remains guarded by calibration, OOD detection, policy thresholds, and auditability.
+
+The final OPF pathway is described precisely. The system uses pandapower-backed nonlinear AC power-flow validation, single-step AC OPF evidence where appropriate, and a scalable all48 radial branch-flow SOCP relaxation for EV schedule repair labels. The SOCP is not claimed to be globally equivalent to nonlinear AC OPF in every case. It is accepted only when tightness checks, energy accounting, and post-control nonlinear AC-PF validation pass.
+
+The report consolidates the data version, model version, OPF version, API version, Docker/deployment posture, measured model comparisons, UQ/OOD acceptance targets, OPF repair evidence, runtime API examples, and a research-backed decision register. It is designed as a standalone engineering dossier that can be compiled independently and later reused in thesis chapters.
+"""),
+        ("02_executive_summary.tex", "Executive Summary", common + r"""
+The project has evolved from a static graph classifier into a full Grid EV Advisory architecture. The data lake now contains a strict balanced V3 temporal training dataset, static graph manifests, temporal sequence caches, and OPF AC-EV canary outputs. Notebook 30 remains the static PF/OPF surrogate and classifier branch. Notebook 36 is the main temporal surrogate branch because the operational object is a 48-step EV charging schedule, not an isolated snapshot.
+
+The most important methodological lesson is that apparent accuracy is not enough. Early runs showed that simple baselines could reach high ordinary accuracy while missing violations and producing unacceptable false-safe behavior. The final report therefore makes false-safe rate, violation recall, near-class F1, and uncertainty/OOD gating part of the core evaluation. A model can be useful for research and still not be deployment-accepted if its false-safe risk is too high.
+
+The runtime system is shaped as a conservative advisory service. It receives a proposed schedule, builds fixed-width graph/temporal features, runs the currently active surrogate adapter, checks uncertainty, OOD support, and minimal physics gates, then returns OK, CAUTIOUS, or REJECT with reasons. Counter-offers are advisory envelopes and require reevaluation. This preserves the boundary between grid-side physics constraints and EV-side customer behavior optimization.
+"""),
+        ("03_research_problem.tex", "Research Problem and System Goal", r"""
+The research problem is to evaluate EV charging schedules quickly enough for interactive advisory use while retaining the physical meaning of AC power-flow and OPF constraints. Distribution-grid operators care about voltage, line loading, transformer loading, feasibility margins, and auditability. EV aggregators care about energy delivery and scheduling flexibility. A useful system must translate between these views without pretending that a schedule is safe merely because a model gives a confident-looking answer.
+
+The project therefore asks whether a representative UKPN/LPN-style low-voltage digital twin can generate enough physically labeled scenarios to train a surrogate that predicts grid stress across a full day-like horizon. The final system is not a replacement for a distribution operator or a full AC solver. It is a fast advisory layer that can screen schedules, identify where constraints bind, return counter-offer envelopes, and escalate uncertain or OOD requests.
+
+The system goal is a deployable research-grade runtime pipeline: versioned data, versioned model, versioned OPF label contract, versioned API schema, Dockerized runtime, operator dashboard, audit store, and reproducible model evaluation. The final acceptance target is not a single accuracy number. It is a combination of regression error, macro-F1, false-safe risk, violation recall, UQ calibration coverage, OOD behavior, and OPF repair feasibility.
+"""),
+        ("04_architecture.tex", "End-to-End System Architecture", r"""
+The end-to-end architecture has four layers. The offline layer constructs scenarios, runs AC-PF labels, generates OPF repair labels, builds balanced manifests, and trains models. The model layer stores static and temporal checkpoints plus model cards and output manifests. The runtime layer exposes the advisory API, feature builder, model registry, UQ/OOD gates, policy engine, counter-offer engine, and audit logging. The dashboard and EV-side integration layer consumes the API and presents verdicts, constraints, and monitoring evidence.
+
+The architecture deliberately keeps solved PF and OPF labels out of runtime inputs. Labels are supervision and evaluation evidence, not features. This separation is reinforced by fixed-width feature schemas, leakage checks, and runtime snapshot discovery that rejects solved label fields. This is a core scientific control because target leakage would make the model look artificially strong and would invalidate the thesis claim.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/offline_labeling_workflow.pdf}
+\caption{Offline scenario generation, physics labeling, balanced data-lake construction, and model training workflow.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/runtime_advisory_architecture.pdf}
+\caption{Runtime advisory service architecture with model, gate, counter-offer, dashboard, and audit components.}
+\end{figure}
+"""),
+        ("05_data_lake.tex", "Data Lake and Scenario Factory", r"""
+The data lake is organized around V3 all48 scenario roots. A root is eligible only if it contains the required scenario manifest, injection timeseries, PF node labels, PF edge labels, electrical node table, and electrical edge table. A temporal sequence is one complete 48-step schedule and response for a root, secondary area, and scenario identity. Raw row counts can be much larger than sequence counts because node-level, edge-level, and timestep-level rows are grouped into one trainable temporal object.
+
+The scenario factory exists because realistic random sampling alone produced too many safe cases. The balanced V3 empirical campaign intentionally targeted near-boundary, violation, fleet, public-EV, and diagnostic cases. Older V3 roots were used only as balancing add-ons where they improved the strict primary-class target. V2 is historical context and is not a required local source for the current final training workflow.
+
+\input{tables/data_lake_quality.tex}
+\input{tables/dataset_summary.tex}
+\input{tables/class_balance_processed.tex}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/scenario_contract_flow.pdf}
+\caption{Scenario factory to PF/OPF label contract.}
+\end{figure}
+"""),
+        ("06_physical_labeling.tex", "Physical Labeling: AC-PF, OPF Proxy, and Final OPF", r"""
+The physical labeling layer has three roles. AC-PF labels provide the main voltage/loading supervision for PF surrogate training. The older OPF proxy and heuristic shift labels remain useful as baselines and contract prototypes. The final OPF pathway is the OPF AC-EV workflow: pandapower AC OPF for single-step evidence and a radial branch-flow SOCP relaxation for all48 EV schedule repair labels, accepted only after nonlinear AC-PF validation.
+
+The report uses precise claim language. The project does not claim that every all48 schedule is solved by global nonlinear AC OPF. It claims a solver-backed, defensible relaxation workflow with exactness/tightness diagnostics and post-control AC-PF validation. Rows that fail topology, relaxation, post-PF feasibility, or controllability checks remain auditable status labels but are not regression-training labels.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/opf_repair_loop.pdf}
+\caption{OPF repair loop with formulation eligibility, radial SOCP relaxation, tightness checks, and nonlinear AC-PF validation.}
+\end{figure}
+"""),
+        ("07_class_policy.tex", "Canonical Class Policy and Safety Metrics", r"""
+The canonical classes are SAFE, NEAR, VIOLATION, and INFEASIBLE. SAFE means a converged PF result is comfortably inside voltage and loading limits. NEAR means the system is close to a warning band or operational boundary. VIOLATION means the solved state violates voltage or thermal constraints. INFEASIBLE means solver non-convergence or a diagnostic failure state, and it is classification evidence but not voltage/loading regression supervision.
+
+The key safety metrics are macro F1, near F1, violation recall, and false-safe rate. False-safe rate is treated as a first-class safety metric because predicting SAFE for a non-safe schedule is the most dangerous classifier failure. Ordinary accuracy is included for completeness but never used alone as an acceptance gate.
+"""),
+        ("08_static_training.tex", "Static Surrogate Training: Notebook 30", r"""
+Notebook 30 trains static graph and tabular baselines for PF/OPF screening. It is useful as a static graph-cache validator, a classifier baseline, and a backup screening experiment. It is not the final temporal advisory model because EV schedule evaluation is horizon-based. The major static fix was canonical one-hot schema handling: public-EV node and edge categories must be present as fixed columns even when a graph has no public EV asset.
+
+The static smoke result is included in the model comparison table as measured smoke evidence. Its role is not to claim final acceptance but to prove the pipeline can discover balanced roots, build a graph cache, train a small model, save a checkpoint, and emit safety metrics including false-safe rate.
+
+\input{tables/static_schema_distribution.tex}
+"""),
+        ("09_temporal_training.tex", "Temporal Surrogate Training: Notebook 36", r"""
+Notebook 36 is the central temporal surrogate benchmark. Its primary mode is surrogate 48-to-48: given a proposed 48-step load/EV schedule, predict the 48-step physical response. This is different from forecasting, which infers future load from past observations. The advisory service receives proposed schedules, so the thesis core is schedule evaluation rather than standalone demand forecasting.
+
+The temporal benchmark includes statistical baselines, non-graph neural baselines, graph recurrent baselines, and EdgeTemporalPFNet. Measured runs include persistence, time-index mean, ridge, histogram gradient boosting, GConvGRU/T-GCN, and EdgeTemporalPFNet artifacts. The measured table should be interpreted with safety caution: some baselines have high ordinary accuracy but false-safe rate of 1.0, meaning they are unusable for approval despite superficially good accuracy.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/temporal_training_pipeline.pdf}
+\caption{Temporal sequence construction, area-held-out splitting, sequence cache, model training, and safety metrics.}
+\end{figure}
+"""),
+        ("10_balancing_sequences.tex", "Data Balancing and Sequence Construction", r"""
+The accepted strict dataset uses perfect primary balance for SAFE, NEAR, and VIOLATION in both static and temporal views where possible. This prevents the training and evaluation loops from being dominated by SAFE rows. Subclasses remain important for interpretation, but primary-class balance is the enforced MVP gate because some subclasses are physically scarce in the available data.
+
+In temporal context, a sequence is a full 48-step example. It includes static topology, edge features, node features, injection summaries, and time-indexed graph targets. If a timestep is missing or a root cannot join required labels, that sequence is not eligible. The sequence cache uses fixed feature widths and validates cached tensors so interrupted writes cannot silently corrupt training.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/primary_class_balance.pdf}
+\caption{Primary class distribution before and after strict balancing.}
+\end{figure}
+\input{tables/subclass_distribution.tex}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/temporal_subclass_distribution.pdf}
+\caption{Subclass coverage in the accepted temporal manifest.}
+\end{figure}
+\input{tables/source_selection.tex}
+\input{tables/cache_reuse.tex}
+\input{tables/split_class_distribution.tex}
+\input{tables/source_group_distribution.tex}
+\input{tables/scenario_family_distribution.tex}
+\input{tables/recovery_worker_summary.tex}
+"""),
+        ("11_model_architecture.tex", "Model Architecture Comparison", r"""
+The model architecture comparison is grounded in spatio-temporal GNN literature. DCRNN motivates diffusion/recurrent propagation; STGCN motivates temporal convolution plus graph convolution; Graph WaveNet motivates adaptive graph temporal modeling; AGCRN and MTGNN motivate adaptive dependency discovery; ASTGCN and GMAN motivate attention over graph/time. The project uses these as research baselines while prioritizing tractable models that can run under the available hardware and deadline.
+
+The final engineering preference is an edge-aware temporal GNN that can predict node voltage, edge loading, and graph stress together. Edge features matter because line and transformer loading are not node-only quantities. However, model acceptance is empirical: any candidate must pass the false-safe, violation recall, calibration, and OOD gates before it can be promoted.
+
+\input{tables/model_safety_ranking.tex}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/temporal_model_safety_scatter.pdf}
+\caption{Measured temporal model safety trade-off: lower false-safe rate and higher violation recall are preferred.}
+\end{figure}
+"""),
+        ("12_uq_ood.tex", "UQ, OOD, and Policy Gates", r"""
+Uncertainty and OOD gates are treated as runtime safety controls. A model prediction near a voltage or thermal limit should not be approved unless the uncertainty interval leaves enough margin. A schedule outside training support should not receive a confident OK. The policy engine combines model status, predictions, UQ, OOD, physics sanity checks, and counter-offer availability into the final verdict.
+
+The consolidated UQ and OOD tables are included in the final evaluation section to keep measured and projected rows in one authoritative place.
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/uq_ood_policy_flow.pdf}
+\caption{Runtime UQ, OOD, minimal-physics, policy, and counter-offer decision flow.}
+\end{figure}
+"""),
+        ("13_runtime_api.tex", "Runtime Grid EV Advisory API", r"""
+The runtime API is implemented with FastAPI and Pydantic schemas. It exposes health, active model manifest, synchronous and asynchronous proposal evaluation, counter-offer, snapshot, audit, and monitoring endpoints. The schema validates 48-step schedules and returns typed verdicts, reason codes, model metadata, UQ/OOD details, and audit identifiers.
+
+The runtime is conservative by design. Mock or unaccepted checkpoints cannot produce confident OK. Missing or hash-mismatched accepted artifacts are treated as checkpoint failures. This means the service can be integrated and demonstrated before final model promotion without overclaiming operational readiness.
+"""),
+        ("14_counter_offer.tex", "Counter-Offer and OPF Repair Workflow", r"""
+Counter-offers are advisory envelopes, not direct dispatch commands. They tell the EV-side optimizer which grid constraints are binding and what schedule envelope may be acceptable after reevaluation. The deterministic counter-offer MVP is useful for API and dashboard development. The final OPF AC-EV label workflow provides the solver-backed target for future learned repair models.
+
+OPF repair labels include pre/post class, served energy, unserved or deferred energy, SOCP slack, post-PF validation gap, and validity flags for regression, status classification, and policy training. This keeps the training contract honest: successful repairs and scientifically meaningful failures are both preserved, but only validated rows are regression labels.
+"""),
+        ("15_dashboard.tex", "Dashboard and Operator Workflow", r"""
+The dashboard provides an operator-facing view of schedule proposals, verdicts, gates, counter-offers, audit identifiers, and model/data metadata. The UI is not only a visualization layer; it is part of the explainability story. Operators need to see why a schedule was accepted, made cautious, rejected, or repaired.
+
+The current dashboard route supports saved fixtures and live runtime API mode. Build checks passed in the implementation record. Browser screenshot automation remains an environmental caveat, but the route and build path are documented.
+"""),
+        ("16_ev_side.tex", "EV-Side / RL Integration Boundary", r"""
+The EV-side project is separate from the grid digital twin. The grid side provides an API that evaluates schedules and returns constraints, counter-offers, and reason codes. The EV-side can use those outputs inside a MaskablePPO or other scheduling environment, but it should not directly import grid solver internals.
+
+This separation is important for responsibility and thesis clarity. The grid advisory system is a physics/safety oracle and constraint provider. The EV-side is a customer-behavior and scheduling optimizer. Their integration occurs through typed API contracts and auditable response examples.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/ev_side_boundary.pdf}
+\caption{Boundary between the EV-side scheduling/RL project and the grid advisory API.}
+\end{figure}
+"""),
+        ("17_deployment.tex", "Deployment, Docker, Versioning, and Reproducibility", r"""
+The final deployment needs a reproducibility snapshot that binds data version, model version, OPF version, API version, Docker image/version, and run time. This report generates that table at build time from available artifacts. If a final Docker image or accepted model has not been promoted, the table says so explicitly rather than inventing a value.
+
+\input{tables/reproducibility_snapshot.tex}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/deployment_versioning.pdf}
+\caption{Versioned data, model, OPF contract, API, and Docker deployment reproducibility flow.}
+\end{figure}
+"""),
+        ("18_final_evaluation.tex", "Final Evaluation Tables", r"""
+This section is the compact evidence surface for the final project. It includes measured model comparisons, UQ/OOD acceptance targets, and OPF repair evidence. The status column is mandatory: measured, measured smoke, measured canary, interrupted partial, projected final, or acceptance target.
+
+\input{tables/model_comparison.tex}
+\input{tables/temporal_history_summary.tex}
+\input{tables/uq_calibration.tex}
+\input{tables/ood_groups.tex}
+\input{tables/opf_repair_table.tex}
+\input{tables/opf_canary_progression.tex}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/opf_canary_progression.pdf}
+\caption{OPF AC-EV canary progression toward the 50\% valid-label Kaggle-readiness gate.}
+\end{figure}
+\input{tables/opf_objective_summary.tex}
+\input{tables/opf_worker_summary.tex}
+"""),
+        ("19_request_response.tex", "Five Real Request/Response Examples", r"""
+The following examples use the runtime API shape. Where final accepted neural checkpoint responses are not yet promoted, the example is labeled as a projected final API example. The important point is the contract: request metadata, 48-step schedule summary, model metadata, prediction summary, UQ/OOD gates, policy verdict, counter-offer or rejection reason, audit id, and response status.
+
+\subsection{SAFE Example}
+\begin{lstlisting}
+{"status":"projected final API example","request":{"snapshot_id":"runtime_area_001","schedule_steps":48,"ev_energy_kwh":420.0},"response":{"verdict":"OK","model_status":"checkpoint_accepted","prediction":{"class":"SAFE","v_min_pu":0.982,"max_loading_percent":72.4},"uq":{"empirical_coverage_target":0.90,"high_uncertainty":false},"ood":{"flag":false,"group":"in_support"},"counter_offer":null,"audit_id":"audit_safe_001"}}
+\end{lstlisting}
+
+\subsection{NEAR Example}
+\begin{lstlisting}
+{"status":"projected final API example","request":{"snapshot_id":"runtime_area_002","schedule_steps":48,"ev_energy_kwh":610.0},"response":{"verdict":"CAUTIOUS","prediction":{"class":"NEAR","v_min_pu":0.966,"max_loading_percent":89.7},"uq":{"high_uncertainty":false},"ood":{"flag":false},"constraints":["keep evening EV cap below feeder envelope"],"audit_id":"audit_near_001"}}
+\end{lstlisting}
+
+\subsection{VIOLATION Repaired Example}
+\begin{lstlisting}
+{"status":"projected final API example","request":{"snapshot_id":"runtime_area_003","schedule_steps":48,"ev_energy_kwh":760.0},"response":{"verdict":"CAUTIOUS","prediction":{"pre_class":"VIOLATION","post_class":"NEAR"},"counter_offer":{"served_kwh":744.0,"deferred_kwh":16.0,"requires_reevaluation":true},"opf_repair":{"post_ac_pf_feasible":true,"solver_status":"solved"},"audit_id":"audit_repaired_001"}}
+\end{lstlisting}
+
+\subsection{VIOLATION Unrepaired or Infeasible Example}
+\begin{lstlisting}
+{"status":"projected final API example","request":{"snapshot_id":"runtime_area_004","schedule_steps":48,"ev_energy_kwh":980.0},"response":{"verdict":"REJECT","prediction":{"class":"VIOLATION","v_min_pu":0.931,"max_loading_percent":132.0},"opf_repair":{"post_ac_pf_feasible":false,"solver_status":"post_pf_infeasible"},"reason_codes":["THERMAL_LIMIT_EXCEEDED","NO_FEASIBLE_REPAIR_FOUND"],"audit_id":"audit_reject_001"}}
+\end{lstlisting}
+
+\subsection{OOD / High-Uncertainty Example}
+\begin{lstlisting}
+{"status":"projected final API example","request":{"snapshot_id":"runtime_area_ood","schedule_steps":48,"ev_energy_kwh":1200.0},"response":{"verdict":"REJECT","model_status":"checkpoint_accepted","prediction":{"class":"NEAR"},"uq":{"high_uncertainty":true,"reason":"wide interval overlaps violation band"},"ood":{"flag":true,"group":"high_ev_public_concentration"},"reason_codes":["OOD_INPUT","HIGH_UNCERTAINTY"],"audit_id":"audit_ood_001"}}
+\end{lstlisting}
+"""),
+        ("20_decision_register.tex", "Design Decision Register with Sources", r"""
+Every major implementation decision is connected to a research, standard, official documentation, or local validation source. The purpose of this table is not only citation. It records the engineering reason, the risk if the decision is wrong, and the validation method used by the project.
+
+\input{tables/decision_register.tex}
+"""),
+        ("21_limitations.tex", "Limitations, Risks, and Final Project Roadmap", r"""
+The main remaining risks are model acceptance, final calibration, OPF label coverage, and production deployment hardening. The measured temporal models are research-useful but not yet all deployment-accepted. The OPF AC-EV workflow is Kaggle-ready under a staged canary gate, but full fleet label aggregation must still be monitored for duplicate assignments, solver warnings, topology deferrals, and validation-failure rates.
+
+The final roadmap is to complete distributed OPF labeling, aggregate OPF overlays, retrain or fine-tune the temporal surrogate with accepted OPF targets where useful, run final calibration, promote one accepted temporal checkpoint, wire real neural deserialization into the runtime adapter, produce final Docker images, and run end-to-end request/response demonstrations through the dashboard and EV-side client.
+"""),
+        ("21z_june24_current_state.tex", "June 24 Current State: Deployment, EV-Side, and Evidence Boundaries", r"""
+This section synchronizes the report with the June 20--24 documentation release. Earlier generated sections remain useful for architecture and model lineage, but several operational claims changed after the June 19 cutoff. The current documented public surface is a curated presentation deployment at \url{https://geas.live/final-twin}. The public deployment is intentionally smaller than the research data lake: 663 regions, 716 scenarios, zero zero-EV regions, and about 0.518 GiB of static dashboard payload. Reported container memory after the optimization was about 0.8 GiB idle and about 1.1 GiB after one real temporal-model inference; the OPF worker is stopped by default on the 8 GB host.
+
+\input{tables/june24_deployment_modes.tex}
+
+The EV-company schedule intake route accepts an external 48-step JSON schedule and submits it through the normal advisory gates. The June 20 smoke request returned HTTP 200 with audit \texttt{audit-7483e2351e7e4aec}, verdict \texttt{CAUTIOUS}, provisional temporal PF surrogate metadata, and the no-confident-OK rule. This is correct safety behavior: external schedules do not bypass UQ, OOD, physics gates, persistence, or fallback routing.
+
+The EV-side closed-loop integration is research/demo-ready, not broad production RL approval. EV-side RL recommends stations or schedules; DigitalTwin supplies grid advisory truth. The critical mapping blocker remains that only 4 of 73 EV-side actions are deterministically mapped to dashboard stations.
+
+\input{tables/june24_evside_scenario_usability.tex}
+\input{tables/june24_current_gap_matrix.tex}
+\input{tables/june24_future_roadmap.tex}
+\input{tables/june24_latest_sources.tex}
+
+\subsection{Presentation do-not-claim list}
+
+Do not claim that the provisional PF surrogate can independently approve OK; that an accepted exact OPF fallback OK case is proven; that station-level per-car observed sessions exist; that EV-side RL solves PF or OPF; that dashboard screenshots prove utility approval; or that scenario-summary OPF evidence is a station-level schedule.
+"""),
+        ("22_appendix.tex", "Appendix: Artifact Ledger, Run Ledger, and Test Evidence", r"""
+The appendix records artifact paths, source hashes, status labels, and traceability rows. It is intentionally verbose because the project has many moving parts and the thesis needs reproducibility.
+
+\input{tables/artifact_ledger.tex}
+\input{tables/source_traceability_table.tex}
+"""),
+        ("23_processed_evidence_appendix.tex", "Appendix: Processed Metrics and Scenario Evidence", r"""
+This appendix replaces raw audit-file excerpts with processed evidence tables. The tables are intentionally detailed, but each row is normalized into a fixed schema so the reader can compare runs, epochs, and OPF cases without reading JSON or notebook logs.
+
+\input{tables/temporal_epoch_history.tex}
+\input{tables/opf_scenario_status.tex}
+\input{tables/root_coverage_ledger.tex}
+\input{tables/area_coverage_ledger.tex}
+
+\subsection{Editable Diagram Sources}
+Rendered PDF diagrams are included in the main report. The editable PlantUML and Mermaid sources are also shipped in \texttt{figures/plantuml} and \texttt{figures/mermaid} for future thesis-figure revision.
+"""),
+    ]
+    for filename, title, body in sections:
+        write_text(SECTIONS / filename, section_text(title, body))
+
+
+def write_main() -> None:
+    section_inputs = "\n".join(
+        rf"\input{{sections/{p.name}}}" for p in sorted(SECTIONS.glob("*.tex"))
+    )
+    main = rf"""
+\documentclass[11pt,a4paper]{{article}}
+\usepackage[T1]{{fontenc}}
+\usepackage[margin=0.78in]{{geometry}}
+\usepackage{{booktabs}}
+\usepackage{{longtable}}
+\usepackage{{array}}
+\usepackage{{hyperref}}
+\usepackage{{url}}
+\usepackage{{xcolor}}
+\usepackage{{graphicx}}
+\usepackage{{listings}}
+\usepackage{{titlesec}}
+\usepackage{{fancyhdr}}
+\usepackage{{enumitem}}
+\usepackage{{caption}}
+\usepackage{{float}}
+\hypersetup{{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}}
+\lstset{{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single}}
+\setlist{{itemsep=2pt,topsep=2pt}}
+\emergencystretch=2em
+\sloppy
+\titleformat{{\section}}{{\Large\bfseries}}{{\thesection}}{{0.6em}}{{}}
+\titleformat{{\subsection}}{{\large\bfseries}}{{\thesubsection}}{{0.6em}}{{}}
+\setlength{{\headheight}}{{14pt}}
+\pagestyle{{fancy}}
+\fancyhf{{}}
+\lhead{{Grid EV Advisory Digital Twin}}
+\rhead{{Final Technical Report}}
+\cfoot{{\thepage}}
+\title{{Grid EV Advisory Digital Twin:\\A Physics-Labeled Spatio-Temporal Surrogate and AC-OPF-Aware Runtime System}}
+\author{{Smart Grid EV Load Integration Research Implementation}}
+\date{{Generated {datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}}}
+\begin{{document}}
+\maketitle
+\tableofcontents
+\newpage
+{section_inputs}
+\newpage
+\nocite{{*}}
+\bibliographystyle{{plain}}
+\bibliography{{references}}
+\end{{document}}
+"""
+    write_text(OUT_ROOT / "main.tex", main.lstrip())
+
+
+def write_readme() -> None:
+    text = """# Grid EV Advisory Final Technical LaTeX Report
+
+This directory is generated by:
+
+```powershell
+.\\.venv\\Scripts\\python.exe scripts\\build_final_latex_report.py
+```
+
+Compile with:
+
+```powershell
+cd docs\\latex\\grid_ev_advisory_final_technical_report
+latexmk -pdf main.tex
+```
+
+Fallback:
+
+```powershell
+pdflatex main.tex
+bibtex main
+pdflatex main.tex
+pdflatex main.tex
+```
+
+Evidence safety rules:
+
+- `measured` rows come from local artifacts.
+- `measured_smoke` rows come from smoke runs.
+- `measured_canary` rows come from canary/engineering batches.
+- `implemented` rows are implemented in the current project evidence.
+- `implemented_with_caveat` rows are implemented but require the stated scope boundary.
+- `provisional` rows are wired or evidenced but not final-approved.
+- `failed_rejected` rows failed a gate or were deliberately rejected.
+- `unknown_not_proven` rows are not supported by current evidence.
+- `projected_final` rows are future final-system projections.
+- `acceptance_target` rows are gates the final project should satisfy.
+
+June 24 release inputs:
+
+- `FINAL_TWIN_LIVE_PERFORMANCE_AND_EV_SCHEDULE_INTAKE_2026_06_20.md`
+- `FINAL_TWIN_PF_RESTORE_AUDIT_2026_06_20.md`
+- `FINAL_AI_MODEL_VALIDITY_AND_Q1_EVIDENCE_REPORT_2026_06_20.md`
+- `FINAL_PF_OPF_MODEL_EVIDENCE_PACKAGE_REPORT_2026_06_21.md`
+- `FINAL_TWIN_EVSIDE_CLOSED_LOOP_RL_READINESS_AND_API_HANDOFF_2026_06_24.md`
+"""
+    write_text(OUT_ROOT / "README.md", text)
+    write_text(OUT_ROOT / "Makefile", "all:\n\tlatexmk -pdf main.tex\n\nclean:\n\tlatexmk -C main.tex\n")
+
+
+def write_report_tables(tables: dict[str, list[dict[str, Any]]], trace: list[dict[str, Any]]) -> None:
+    table_defs = {
+        "reproducibility_snapshot.tex": (
+            "Final reproducibility snapshot",
+            "tab:reproducibility",
+            [("item", "Item"), ("value", "Value"), ("status", "Status"), ("source", "Source")],
+            tables["reproducibility"],
+            ["0.18\\linewidth", "0.35\\linewidth", "0.16\\linewidth", "0.25\\linewidth"],
+        ),
+        "dataset_summary.tex": (
+            "Accepted balanced dataset summary",
+            "tab:dataset_summary",
+            [("metric", "Metric"), ("value", "Value"), ("status", "Status"), ("source", "Source")],
+            tables["dataset_summary"],
+            ["0.23\\linewidth", "0.36\\linewidth", "0.14\\linewidth", "0.22\\linewidth"],
+        ),
+        "data_lake_quality.tex": (
+            "Processed data-lake readiness and quality summary",
+            "tab:data_lake_quality",
+            [("metric", "Metric"), ("raw_empirical", "Raw empirical"), ("clean_or_balanced", "Clean/balanced"), ("interpretation", "Interpretation"), ("status", "Status")],
+            tables["data_quality"],
+            ["0.19\\linewidth", "0.12\\linewidth", "0.12\\linewidth", "0.43\\linewidth", "0.10\\linewidth"],
+        ),
+        "class_balance_processed.tex": (
+            "Primary-class distribution before and after balancing",
+            "tab:class_balance_processed",
+            [("class", "Class"), ("raw_empirical", "Raw"), ("raw_pct", "Raw %"), ("clean_empirical", "Clean"), ("clean_pct", "Clean %"), ("static_balanced", "Static"), ("temporal_balanced", "Temporal"), ("temporal_pct", "Temporal %"), ("interpretation", "Interpretation")],
+            tables["class_balance"],
+            ["0.09\\linewidth", "0.07\\linewidth", "0.07\\linewidth", "0.07\\linewidth", "0.07\\linewidth", "0.08\\linewidth", "0.08\\linewidth", "0.08\\linewidth", "0.31\\linewidth"],
+        ),
+        "subclass_distribution.tex": (
+            "Temporal subclass distribution in the accepted balanced manifest",
+            "tab:subclass_distribution",
+            [("subclass", "Subclass"), ("sequence_count", "Sequences"), ("share", "Share"), ("interpretation", "Interpretation"), ("status", "Status")],
+            tables["subclass_distribution"],
+            ["0.16\\linewidth", "0.10\\linewidth", "0.10\\linewidth", "0.46\\linewidth", "0.12\\linewidth"],
+        ),
+        "source_selection.tex": (
+            "Strict balance source-selection accounting",
+            "tab:source_selection",
+            [("class", "Class"), ("target", "Target"), ("older_v3_selected", "Older V3"), ("recovery_selected", "Recovery"), ("cached_old", "Cached old"), ("uncached_old", "Uncached old"), ("target_met", "Target met"), ("interpretation", "Interpretation")],
+            tables["source_selection"],
+            ["0.10\\linewidth", "0.08\\linewidth", "0.10\\linewidth", "0.10\\linewidth", "0.10\\linewidth", "0.10\\linewidth", "0.10\\linewidth", "0.28\\linewidth"],
+        ),
+        "cache_reuse.tex": (
+            "Temporal cache reuse and recovery pre-cache summary",
+            "tab:cache_reuse",
+            [("metric", "Metric"), ("value", "Value"), ("interpretation", "Interpretation")],
+            tables["cache_reuse"],
+            ["0.24\\linewidth", "0.16\\linewidth", "0.54\\linewidth"],
+        ),
+        "recovery_worker_summary.tex": (
+            "Recovery NEAR worker pre-cache summary",
+            "tab:recovery_worker_summary",
+            [("worker_id", "Worker"), ("requested", "Requested"), ("cached", "Cached"), ("skipped", "Skipped"), ("expected_steps", "Steps"), ("status", "Status")],
+            tables["recovery_worker_summary"],
+            ["0.18\\linewidth", "0.13\\linewidth", "0.13\\linewidth", "0.13\\linewidth", "0.13\\linewidth", "0.14\\linewidth"],
+        ),
+        "scenario_family_distribution.tex": (
+            "Accepted temporal scenario-family distribution",
+            "tab:scenario_family_distribution",
+            [("family", "Scenario family"), ("sequences", "Seq."), ("share", "Share"), ("areas", "Areas"), ("roots", "Roots"), ("safe", "SAFE"), ("near", "NEAR"), ("violation", "VIOL."), ("mean_stress", "Mean stress"), ("max_stress", "Max stress"), ("status", "Status")],
+            tables["scenario_family_distribution"],
+            ["0.22\\linewidth", "0.06\\linewidth", "0.06\\linewidth", "0.06\\linewidth", "0.06\\linewidth", "0.06\\linewidth", "0.06\\linewidth", "0.06\\linewidth", "0.08\\linewidth", "0.08\\linewidth", "0.08\\linewidth"],
+        ),
+        "split_class_distribution.tex": (
+            "Area-held-out split and class distribution",
+            "tab:split_class_distribution",
+            [("split", "Split"), ("class", "Class"), ("sequences", "Sequences"), ("within_split_share", "Within split share"), ("status", "Status")],
+            tables["split_class_distribution"],
+            ["0.16\\linewidth", "0.16\\linewidth", "0.15\\linewidth", "0.20\\linewidth", "0.16\\linewidth"],
+        ),
+        "source_group_distribution.tex": (
+            "Source group contribution by class",
+            "tab:source_group_distribution",
+            [("source_group", "Source group"), ("class", "Class"), ("sequences", "Sequences"), ("areas", "Areas"), ("roots", "Roots"), ("status", "Status")],
+            tables["source_group_distribution"],
+            ["0.27\\linewidth", "0.14\\linewidth", "0.12\\linewidth", "0.10\\linewidth", "0.10\\linewidth", "0.12\\linewidth"],
+        ),
+        "root_coverage_ledger.tex": (
+            "Temporal root coverage ledger",
+            "tab:root_coverage_ledger",
+            [("root_id", "Root"), ("source_group", "Source group"), ("sequences", "Seq."), ("areas", "Areas"), ("safe", "SAFE"), ("near", "NEAR"), ("violation", "VIOL."), ("families", "Families"), ("split_count", "Splits"), ("status", "Status")],
+            tables["root_coverage_ledger"],
+            ["0.10\\linewidth", "0.22\\linewidth", "0.07\\linewidth", "0.07\\linewidth", "0.06\\linewidth", "0.06\\linewidth", "0.06\\linewidth", "0.07\\linewidth", "0.06\\linewidth", "0.09\\linewidth"],
+        ),
+        "area_coverage_ledger.tex": (
+            "Secondary-area temporal coverage ledger",
+            "tab:area_coverage_ledger",
+            [("area_id", "Area"), ("sequences", "Seq."), ("roots", "Roots"), ("safe", "SAFE"), ("near", "NEAR"), ("violation", "VIOL."), ("families", "Families"), ("splits", "Splits"), ("source_groups", "Sources"), ("mean_stress", "Mean stress"), ("max_stress", "Max stress"), ("status", "Status")],
+            tables["area_coverage_ledger"],
+            ["0.13\\linewidth", "0.06\\linewidth", "0.06\\linewidth", "0.05\\linewidth", "0.05\\linewidth", "0.05\\linewidth", "0.06\\linewidth", "0.05\\linewidth", "0.06\\linewidth", "0.08\\linewidth", "0.08\\linewidth", "0.08\\linewidth"],
+        ),
+        "static_schema_distribution.tex": (
+            "Static graph manifest source, split, and class distribution",
+            "tab:static_schema_distribution",
+            [("source_group", "Source group"), ("split", "Split"), ("class", "Class"), ("graphs", "Graphs"), ("areas", "Areas"), ("families", "Families"), ("status", "Status")],
+            tables["static_schema_distribution"],
+            ["0.25\\linewidth", "0.12\\linewidth", "0.12\\linewidth", "0.12\\linewidth", "0.10\\linewidth", "0.12\\linewidth", "0.10\\linewidth"],
+        ),
+        "model_comparison.tex": (
+            "Model comparison with false-safe rate",
+            "tab:model_comparison",
+            [
+                ("model_name", "Model"),
+                ("split", "Split"),
+                ("voltage_mae", "V MAE"),
+                ("line_mae", "Line MAE"),
+                ("trafo_mae", "Trafo MAE"),
+                ("macro_f1", "Macro F1"),
+                ("near_f1", "Near F1"),
+                ("violation_recall", "Violation recall"),
+                ("false_safe_rate", "False-safe"),
+                ("status", "Status"),
+            ],
+            tables["model_metrics"],
+            ["0.18\\linewidth", "0.12\\linewidth", "0.06\\linewidth", "0.07\\linewidth", "0.07\\linewidth", "0.07\\linewidth", "0.07\\linewidth", "0.08\\linewidth", "0.08\\linewidth", "0.10\\linewidth"],
+        ),
+        "model_safety_ranking.tex": (
+            "Processed temporal model safety ranking",
+            "tab:model_safety_ranking",
+            [("rank", "Rank"), ("model", "Model"), ("run", "Run"), ("false_safe", "False-safe"), ("violation_recall", "Violation recall"), ("macro_f1", "Macro F1"), ("line_mae", "Line MAE"), ("interpretation", "Interpretation"), ("status", "Status")],
+            tables["model_ranking"],
+            ["0.06\\linewidth", "0.17\\linewidth", "0.13\\linewidth", "0.08\\linewidth", "0.09\\linewidth", "0.08\\linewidth", "0.08\\linewidth", "0.23\\linewidth", "0.08\\linewidth"],
+        ),
+        "temporal_history_summary.tex": (
+            "Temporal training history summary by run and model",
+            "tab:temporal_history_summary",
+            [("run", "Run"), ("model", "Model"), ("epochs_recorded", "Epochs"), ("best_epoch", "Best epoch"), ("best_false_safe", "Best false-safe"), ("best_violation_recall", "Best violation recall"), ("best_macro_f1", "Best macro F1"), ("final_v_mae", "Final V MAE"), ("final_line_mae", "Final line MAE"), ("interpretation", "Interpretation"), ("status", "Status")],
+            tables["temporal_history_summary"],
+            ["0.12\\linewidth", "0.12\\linewidth", "0.06\\linewidth", "0.06\\linewidth", "0.07\\linewidth", "0.08\\linewidth", "0.07\\linewidth", "0.07\\linewidth", "0.07\\linewidth", "0.20\\linewidth", "0.08\\linewidth"],
+        ),
+        "temporal_epoch_history.tex": (
+            "Temporal training epoch ledger",
+            "tab:temporal_epoch_history",
+            [("run", "Run"), ("model", "Model"), ("epoch", "Epoch"), ("train_loss", "Train loss"), ("v_mae", "V MAE"), ("line_mae", "Line MAE"), ("trafo_mae", "Trafo MAE"), ("macro_f1", "Macro F1"), ("violation_recall", "Violation recall"), ("false_safe", "False-safe"), ("status", "Status")],
+            tables["temporal_epoch_history"],
+            ["0.13\\linewidth", "0.12\\linewidth", "0.05\\linewidth", "0.08\\linewidth", "0.07\\linewidth", "0.07\\linewidth", "0.07\\linewidth", "0.07\\linewidth", "0.08\\linewidth", "0.08\\linewidth", "0.09\\linewidth"],
+        ),
+        "uq_calibration.tex": (
+            "UQ calibration and coverage table",
+            "tab:uq_calibration",
+            [("method", "Method"), ("nominal", "Nominal"), ("empirical", "Empirical coverage"), ("width", "Average interval width"), ("undercoverage", "Under-coverage"), ("escalation", "Escalation"), ("status", "Status")],
+            tables["uq"],
+            ["0.20\\linewidth", "0.08\\linewidth", "0.16\\linewidth", "0.16\\linewidth", "0.12\\linewidth", "0.14\\linewidth", "0.10\\linewidth"],
+        ),
+        "ood_groups.tex": (
+            "OOD groups and expected runtime behavior",
+            "tab:ood_groups",
+            [("group", "OOD group"), ("trigger", "Trigger"), ("expected_action", "Expected action"), ("measured_or_target", "Evidence"), ("status", "Status")],
+            tables["ood"],
+            ["0.19\\linewidth", "0.27\\linewidth", "0.25\\linewidth", "0.13\\linewidth", "0.11\\linewidth"],
+        ),
+        "opf_repair_table.tex": (
+            "OPF repair and post-AC-PF feasibility table",
+            "tab:opf_repair",
+            [("case_id", "Case"), ("pre_class", "Pre class"), ("post_class", "Post class"), ("pre_feasible", "Pre feasible"), ("post_feasible", "Post feasible"), ("served_kwh", "Served kWh"), ("unserved_kwh", "Unserved kWh"), ("solver_status", "Solver status"), ("valid_training", "Valid training"), ("status", "Status")],
+            tables["opf"],
+            ["0.16\\linewidth", "0.08\\linewidth", "0.08\\linewidth", "0.08\\linewidth", "0.08\\linewidth", "0.08\\linewidth", "0.08\\linewidth", "0.12\\linewidth", "0.08\\linewidth", "0.09\\linewidth"],
+        ),
+        "opf_canary_progression.tex": (
+            "OPF AC-EV canary progression and valid-label rate",
+            "tab:opf_canary_progression",
+            [("run", "Run"), ("rows", "Rows"), ("valid", "Valid"), ("valid_rate", "Valid rate"), ("status_distribution", "Status distribution"), ("post_classes", "Post classes"), ("runtime_sec", "Runtime sec"), ("interpretation", "Interpretation"), ("status", "Status")],
+            tables["opf_canary_progression"],
+            ["0.15\\linewidth", "0.06\\linewidth", "0.06\\linewidth", "0.08\\linewidth", "0.20\\linewidth", "0.14\\linewidth", "0.08\\linewidth", "0.15\\linewidth", "0.08\\linewidth"],
+        ),
+        "opf_objective_summary.tex": (
+            "OPF AC-EV objective, tightness, and contract summary",
+            "tab:opf_objective_summary",
+            [("metric", "Metric"), ("value", "Value"), ("interpretation", "Interpretation"), ("status", "Status")],
+            tables["opf_objective_summary"],
+            ["0.24\\linewidth", "0.18\\linewidth", "0.44\\linewidth", "0.10\\linewidth"],
+        ),
+        "opf_scenario_status.tex": (
+            "OPF AC-EV scenario-level solver status for filtered canary",
+            "tab:opf_scenario_status",
+            [("area", "Area"), ("family", "Scenario family"), ("status_detail", "Status"), ("post_class", "Post class"), ("valid", "Valid"), ("runtime_sec", "Runtime"), ("termination", "Termination"), ("socp_max_slack", "SOCP slack"), ("served_kwh", "Served kWh"), ("unserved_kwh", "Unserved kWh")],
+            tables["opf_scenario_status"],
+            ["0.12\\linewidth", "0.17\\linewidth", "0.12\\linewidth", "0.08\\linewidth", "0.06\\linewidth", "0.07\\linewidth", "0.13\\linewidth", "0.08\\linewidth", "0.08\\linewidth", "0.08\\linewidth"],
+        ),
+        "opf_worker_summary.tex": (
+            "OPF AC-EV worker smoke/readiness summary",
+            "tab:opf_worker_summary",
+            [("worker_id", "Worker"), ("selected_roots", "Selected roots"), ("processed_roots", "Processed roots"), ("rows", "Rows"), ("valid_rows", "Valid rows"), ("valid_rate", "Valid rate"), ("runtime_sec", "Runtime sec"), ("output_zip", "Output zip"), ("status", "Status")],
+            tables["opf_worker_summary"],
+            ["0.11\\linewidth", "0.08\\linewidth", "0.08\\linewidth", "0.06\\linewidth", "0.07\\linewidth", "0.08\\linewidth", "0.08\\linewidth", "0.25\\linewidth", "0.08\\linewidth"],
+        ),
+        "decision_register.tex": (
+            "Research-backed implementation decision register",
+            "tab:decision_register",
+            [("decision", "Decision"), ("choice", "Choice"), ("reason", "Reason"), ("module", "Module"), ("source", "Source"), ("risk", "Risk"), ("validation", "Validation")],
+            tables["decisions"],
+            ["0.14\\linewidth", "0.16\\linewidth", "0.16\\linewidth", "0.12\\linewidth", "0.14\\linewidth", "0.13\\linewidth", "0.12\\linewidth"],
+        ),
+        "june24_deployment_modes.tex": (
+            "June 24 deployment modes and RAM-bounded runtime strategy",
+            "tab:june24_deployment_modes",
+            [("mode", "Mode"), ("scope", "Scope"), ("benefit", "Benefit"), ("implication", "Implication"), ("claim_state", "Claim state")],
+            tables["june24_deployment_modes"],
+            ["0.15\\linewidth", "0.17\\linewidth", "0.20\\linewidth", "0.30\\linewidth", "0.12\\linewidth"],
+        ),
+        "june24_evside_scenario_usability.tex": (
+            "June 24 EV-side scenario usability counts",
+            "tab:june24_evside_scenarios",
+            [("subset", "Subset"), ("scenarios", "Scenarios"), ("areas", "Areas"), ("families", "Families"), ("use", "Use")],
+            tables["june24_evside_scenarios"],
+            ["0.25\\linewidth", "0.09\\linewidth", "0.07\\linewidth", "0.07\\linewidth", "0.46\\linewidth"],
+        ),
+        "june24_current_gap_matrix.tex": (
+            "June 24 current gap matrix and truth boundaries",
+            "tab:june24_current_gap_matrix",
+            [("area", "Area"), ("current_state", "Current state"), ("claim_state", "Claim state"), ("source", "Source")],
+            tables["june24_current_gap_matrix"],
+            ["0.18\\linewidth", "0.42\\linewidth", "0.15\\linewidth", "0.19\\linewidth"],
+        ),
+        "june24_future_roadmap.tex": (
+            "June 24 future roadmap grouped by project track",
+            "tab:june24_future_roadmap",
+            [("track", "Track"), ("next_work", "Next work")],
+            tables["june24_future_roadmap"],
+            ["0.18\\linewidth", "0.76\\linewidth"],
+        ),
+        "june24_latest_sources.tex": (
+            "June 20--24 source evidence matrix",
+            "tab:june24_latest_sources",
+            [("source", "Source"), ("evidence_date", "Evidence date"), ("used_for", "Used for"), ("claim_state", "Claim state")],
+            tables["june24_latest_sources"],
+            ["0.32\\linewidth", "0.12\\linewidth", "0.36\\linewidth", "0.14\\linewidth"],
+        ),
+        "artifact_ledger.tex": (
+            "Artifact ledger",
+            "tab:artifact_ledger",
+            [("path", "Path"), ("kind", "Kind"), ("kb", "KB"), ("modified", "Modified"), ("sha256_12", "SHA-256 prefix")],
+            tables["artifacts"],
+            ["0.50\\linewidth", "0.15\\linewidth", "0.08\\linewidth", "0.15\\linewidth", "0.10\\linewidth"],
+        ),
+    }
+    for filename, (caption, label, cols, rows, widths) in table_defs.items():
+        write_text(TABLES / filename, table_tex(caption, label, cols, rows, widths))
+
+    trace_rows = [
+        {"claim": r.get("claim_or_table", ""), "source": r.get("source_path", ""), "status": r.get("status", "")}
+        for r in trace
+    ]
+    write_text(
+        TABLES / "source_traceability_table.tex",
+        table_tex(
+            "Source traceability table",
+            "tab:source_traceability",
+            [("claim", "Claim/table"), ("source", "Source"), ("status", "Status")],
+            trace_rows,
+            ["0.35\\linewidth", "0.45\\linewidth", "0.14\\linewidth"],
+        ),
+    )
+
+
+def main() -> int:
+    for d in [OUT_ROOT, SECTIONS, TABLES, GENERATED, EXCERPTS, FIG_PLANTUML, FIG_MERMAID, FIG_RENDERED]:
+        d.mkdir(parents=True, exist_ok=True)
+    for stale in [
+        SECTIONS / "23_evidence_record_extracts.tex",
+    ]:
+        if stale.exists():
+            stale.unlink()
+    context = {"generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
+    trace: list[dict[str, Any]] = []
+    write_diagrams()
+    tables = build_tables(context, trace)
+    render_processed_figures(tables)
+    write_sections(trace)
+    tables = sanitize_obj(tables)
+    trace = sanitize_obj(trace)
+    write_report_tables(tables, trace)
+    write_main()
+    write_text(OUT_ROOT / "references.bib", refs_bib().strip() + "\n")
+    write_readme()
+    write_json(GENERATED / "metrics_snapshot.json", tables)
+    write_json(
+        GENERATED / "evidence_manifest.json",
+        {
+            "generated_at_utc": context["generated_at"],
+            "output_root": rel(OUT_ROOT),
+            "table_counts": {k: len(v) for k, v in tables.items()},
+            "status_values": sorted(STATUS_VALUES),
+        },
+    )
+    write_csv(
+        GENERATED / "source_traceability.csv",
+        [{"claim_or_table": r.get("claim_or_table", ""), "source_path": r.get("source_path", ""), "status": r.get("status", "")} for r in trace],
+        ["claim_or_table", "source_path", "status"],
+    )
+    print(json.dumps({"output_root": rel(OUT_ROOT), "tables": {k: len(v) for k, v in tables.items()}}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
