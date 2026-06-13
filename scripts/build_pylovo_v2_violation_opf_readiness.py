@@ -1103,3 +1103,595 @@ def build_readiness_decision(
             "OPF time-window and energy fields are smoke-test placeholders pending station/session-specific control data.",
         ],
     }
+
+
+def build_final_report(
+    classification_report: dict[str, Any],
+    demand_validation_report: dict[str, Any],
+    connector_report: dict[str, Any],
+    service_report: dict[str, Any],
+    opf_report: dict[str, Any],
+    readiness_report: dict[str, Any],
+) -> str:
+    summary = classification_report["summary"]
+    lines = [
+        "# PyLoVo v2 Violation vs Artifact Final Report",
+        "",
+        f"- Snapshot: `{V2_SNAPSHOT_ID}`",
+        f"- Generated at UTC: `{now_utc()}`",
+        f"- Readiness verdict: `{readiness_report['verdict']}`",
+        "",
+        "## Counts",
+        "",
+        f"1. Normal valid candidates: {summary['valid_normal_base_case_count']}",
+        f"2. Valid violation candidates: {summary['valid_violation_case_count']}",
+        f"3. OPF-mitigation-ready candidates: {summary['valid_for_OPF_mitigation_count']}",
+        f"4. Modelling artifact candidates: {summary['modelling_artifact_needs_repair_count']}",
+        f"5. No-load review-only candidates: {summary['no_represented_load_review_only_count']}",
+        "",
+        "## Demand Evidence",
+        "",
+        (
+            f"- Direct UKPN observed peak matches: "
+            f"{demand_validation_report['summary']['direct_observed_peak_match_count']}/20."
+        ),
+        (
+            f"- Transformer/rating metadata matches: "
+            f"{demand_validation_report['summary']['transformer_rating_match_count']}/20."
+        ),
+        (
+            f"- Utilisation band matches: "
+            f"{demand_validation_report['summary']['utilisation_band_match_count']}/20."
+        ),
+        "- Demand validation verdict: usable with caveats, not exact UKPN hidden truth.",
+        "",
+        "## Connector Findings",
+        "",
+        (
+            f"- Critical fallback transformer-to-feeder artifacts: "
+            f"{connector_report['summary']['critical_fallback_connector_artifact_count']}."
+        ),
+        (
+            f"- Critical service/PCC artifacts: "
+            f"{service_report['summary']['critical_service_artifact_count']}."
+        ),
+        "- The repeated transformer-to-feeder fallback bottleneck remains a modelling artifact blocker for those areas.",
+        "",
+        "## Phase 4 And OPF",
+        "",
+        (
+            f"- Phase 4 can proceed on "
+            f"{summary['useful_phase4_candidate_count_under_corrected_violation_rule']} selected valid cases "
+            "when violation labels are preserved."
+        ),
+        (
+            f"- OPF smoke can proceed on "
+            f"{summary['valid_for_OPF_mitigation_count']} valid violation candidates "
+            f"with {opf_report['summary']['control_variable_count']} generated control variables."
+        ),
+        "- Scaling remains blocked until connector artifacts, no-load review-only areas, and demand-validation caveats are resolved.",
+        "- GNN remains blocked.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def render_classification_md(report: dict[str, Any]) -> str:
+    summary = report["summary"]
+    lines = [
+        "# PyLoVo v2 Violation Classification",
+        "",
+        f"- Snapshot: `{report['snapshot_id']}`",
+        f"- Candidate count: {summary['candidate_count']}",
+        f"- Topology QA pass: {summary['topology_qa_pass_count']}/{summary['candidate_count']}",
+        f"- PF converged: {summary['pf_converged_count']}/{summary['candidate_count']}",
+        f"- Normal valid: {summary['valid_normal_base_case_count']}",
+        f"- Valid violation: {summary['valid_violation_case_count']}",
+        f"- OPF mitigation ready: {summary['valid_for_OPF_mitigation_count']}",
+        f"- Modelling artifacts: {summary['modelling_artifact_needs_repair_count']}",
+        f"- No-load review-only: {summary['no_represented_load_review_only_count']}",
+        f"- Useful Phase 4 candidates under violation rule: {summary['useful_phase4_candidate_count_under_corrected_violation_rule']}",
+        "",
+        "## Candidate Classes",
+        "",
+        "| Area | Primary class | OPF-ready | v_min | line max % | Critical source | Rationale |",
+        "|---|---:|---:|---:|---:|---|---|",
+    ]
+    for row in report["records"]:
+        lines.append(
+            "| {area} | `{klass}` | {opf} | {vmin} | {line} | `{source}` | {reason} |".format(
+                area=row.get("area_functional_location"),
+                klass=row.get("primary_class"),
+                opf=bool(row.get("valid_for_OPF_mitigation")),
+                vmin=fmt(row.get("v_min_pu"), 4),
+                line=fmt(row.get("line_loading_max_percent"), 1),
+                source=row.get("critical_element_source_class") or "",
+                reason=(row.get("classification_rationale") or "").replace("|", "/"),
+            )
+        )
+    lines.extend(["", "## Rule Note", "", report["conceptual_correction"], ""])
+    return "\n".join(lines)
+
+
+def render_demand_validation_md(report: dict[str, Any]) -> str:
+    summary = report["summary"]
+    lines = [
+        "# PyLoVo v2 Base Demand Validation",
+        "",
+        f"- Snapshot: `{report['snapshot_id']}`",
+        f"- DQS: {summary['data_quality_score']}/100 - {summary['data_quality_score_note']}",
+        f"- Direct observed peak matches: {summary['direct_observed_peak_match_count']}/20",
+        f"- Secondary-site metadata matches: {summary['secondary_site_metadata_match_count']}/20",
+        f"- Transformer rating matches: {summary['transformer_rating_match_count']}/20",
+        f"- Utilisation band matches: {summary['utilisation_band_match_count']}/20",
+        "",
+        "## Area Validation",
+        "",
+        "| Area | Verdict | Represented kW | Rating kVA | Utilisation | Ratio | Caveat |",
+        "|---|---|---:|---:|---|---:|---|",
+    ]
+    for row in report["records"]:
+        lines.append(
+            "| {area} | `{verdict}` | {kw} | {rating} | {util} | {ratio} | {caveat} |".format(
+                area=row.get("area_functional_location"),
+                verdict=row.get("demand_validation_verdict"),
+                kw=fmt(row.get("represented_production_load_kw"), 1),
+                rating=fmt(row.get("transformer_rating_kva"), 0),
+                util=row.get("utilisation_band") or "",
+                ratio=fmt(row.get("represented_to_transformer_rating_ratio"), 2),
+                caveat=(row.get("demand_validation_caveat") or "").replace("|", "/"),
+            )
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_connector_audit_md(report: dict[str, Any]) -> str:
+    summary = report["summary"]
+    lines = [
+        "# PyLoVo v2 Connector Artifact Audit",
+        "",
+        f"- Snapshot: `{report['snapshot_id']}`",
+        f"- Violating candidates inspected: {summary['violating_candidate_count']}",
+        f"- Critical transformer-to-feeder fallback count: {summary['critical_transformer_to_feeder_fallback_count']}",
+        f"- Fallback connector artifact count: {summary['fallback_connector_artifact_count']}",
+        "",
+        "| Area | Critical | Length m | Required kA | Max kA | Margin | Connector model | Classification |",
+        "|---|---:|---:|---:|---:|---:|---|---|",
+    ]
+    for row in report["records"]:
+        lines.append(
+            "| {area} | {crit} | {length} | {req} | {max_i} | {margin} | `{model}` | `{klass}` |".format(
+                area=row.get("area_functional_location"),
+                crit=bool(row.get("is_critical_element")),
+                length=fmt(row.get("length_m"), 1),
+                req=fmt(row.get("required_current_ka"), 3),
+                max_i=fmt(row.get("max_i_ka"), 3),
+                margin=fmt(row.get("ampacity_margin"), 2),
+                model=row.get("connector_model") or "",
+                klass=row.get("artifact_classification") or "",
+            )
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_service_audit_md(report: dict[str, Any]) -> str:
+    summary = report["summary"]
+    lines = [
+        "# PyLoVo v2 Service Artifact Audit",
+        "",
+        f"- Snapshot: `{report['snapshot_id']}`",
+        f"- Service connector rows in violating candidates: {summary['service_connector_rows_in_violating_candidates']}",
+        f"- Critical service connector count: {summary['critical_service_connector_count']}",
+        f"- Long service connector count: {summary['long_service_connector_count']}",
+        f"- Critical service artifacts: {summary['critical_service_artifact_count']}",
+        "",
+        "| Area | Critical | Demand type | Load kW | Length m | Required kA | Max kA | Class |",
+        "|---|---:|---|---:|---:|---:|---:|---|",
+    ]
+    for row in report["records"]:
+        if not row.get("is_critical_element") and row.get("service_connector_class") == "standard_synthetic_service_pcc":
+            continue
+        lines.append(
+            "| {area} | {crit} | {dtype} | {kw} | {length} | {req} | {max_i} | `{klass}` |".format(
+                area=row.get("area_functional_location"),
+                crit=bool(row.get("is_critical_element")),
+                dtype=row.get("connected_demand_type") or "",
+                kw=fmt(row.get("connected_load_kw"), 1),
+                length=fmt(row.get("service_connector_length_m"), 1),
+                req=fmt(row.get("required_current_ka"), 3),
+                max_i=fmt(row.get("max_i_ka"), 3),
+                klass=row.get("service_connector_class") or "",
+            )
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_opf_readiness_md(report: dict[str, Any]) -> str:
+    summary = report["summary"]
+    lines = [
+        "# Phase39 PyLoVo v2 OPF Input Readiness",
+        "",
+        f"- Snapshot: `{report['snapshot_id']}`",
+        f"- Valid OPF-mitigation candidates: {summary['valid_for_OPF_mitigation_candidate_count']}",
+        f"- Control variables: {summary['control_variable_count']}",
+        f"- Total controllable base kW: {fmt(summary['total_controllable_base_kw'], 1)}",
+        f"- OPF was run: `{report['acceptance']['opf_was_run']}`",
+        "",
+        "## Caveats",
+        "",
+    ]
+    lines.extend([f"- {item}" for item in report["caveats"]])
+    lines.extend(
+        [
+            "",
+            "## Control Variables",
+            "",
+            "| Area | Demand point | Bus | Base kW | Min kW | Max kW | Type |",
+            "|---|---|---|---:|---:|---:|---|",
+        ]
+    )
+    for row in report["records"]:
+        lines.append(
+            "| {area} | `{demand}` | `{bus}` | {base} | {pmin} | {pmax} | `{flex}` |".format(
+                area=row.get("area_functional_location"),
+                demand=row.get("demand_point_id"),
+                bus=row.get("bus_id"),
+                base=fmt(row.get("p_base_kw"), 2),
+                pmin=fmt(row.get("p_min_kw"), 2),
+                pmax=fmt(row.get("p_max_kw"), 2),
+                flex=row.get("flexibility_type"),
+            )
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_phase4_opf_readiness_md(report: dict[str, Any]) -> str:
+    basis = report["decision_basis"]
+    lines = [
+        "# PyLoVo v2 Phase 4 / OPF Readiness Decision",
+        "",
+        f"- Snapshot: `{report['snapshot_id']}`",
+        f"- Verdict: `{report['verdict']}`",
+        "",
+        "## Basis",
+        "",
+    ]
+    for key, value in basis.items():
+        lines.append(f"- {key}: {value}")
+    lines.extend(["", "## Allowed Next Steps", ""])
+    lines.extend([f"- {item}" for item in report["allowed_next_steps"]])
+    lines.extend(["", "## Blocked Next Steps", ""])
+    lines.extend([f"- {item}" for item in report["blocked_next_steps"]])
+    lines.extend(["", "## Caveats", ""])
+    lines.extend([f"- {item}" for item in report["caveats"]])
+    lines.append("")
+    return "\n".join(lines)
+
+
+def classify_transformer_connector(
+    edge: dict[str, Any], required_current: float | None, max_i: float | None
+) -> tuple[str, str, str]:
+    source = str(edge.get("source_class") or "")
+    edge_id = str(edge.get("electrical_edge_id") or "")
+    review = str(edge.get("review_reason") or "")
+    length_m = to_float(edge.get("geometry_length_m"))
+    if length_m is None:
+        length_m = (to_float(edge.get("length_km")) or 0.0) * 1000.0
+    margin = ampacity_margin(max_i, required_current)
+    is_fallback = "transformer_to_feeder:fallback" in edge_id or "fallback_missing" in review
+    if source != "pylovo_backed_transformer_to_feeder_lv_connector":
+        return "not_transformer_to_feeder_connector", "not_applicable", "none"
+    if is_fallback:
+        if length_m <= 5.0:
+            return (
+                "busbar_equivalent_review_required",
+                "fallback_connector_artifact_internal_link_modelled_as_cable",
+                "repair_as_busbar_equivalent_if_internal_substation_link",
+            )
+        if margin is not None and margin < 0:
+            return (
+                "review_required",
+                "fallback_connector_artifact_critical_weak_or_undersized_connector",
+                "repair_or_evidence_as_real_lv_main_sized_for_downstream_load",
+            )
+        return (
+            "review_required",
+            "fallback_connector_artifact_uncertain_real_lv_main",
+            "evidence_connector_or_replace_with_busbar/lv_main_model",
+        )
+    return "lv_main_cable", "no_artifact_identified", "preserve_if_cable_metadata_is_observed"
+
+
+def classify_service_connector(
+    length_m: float | None,
+    connected_load_kw: float,
+    required_current: float | None,
+    max_i: float | None,
+    loading_percent: float | None,
+    original_review_reason: Any,
+) -> tuple[str, bool, str]:
+    reasons = [str(original_review_reason or "straight_service_pcc_approximation")]
+    if length_m is not None and length_m > 100.0:
+        reasons.append("long_service_connector_review")
+        return "long_service_pcc_review_required", True, ";".join(sorted(set(reasons)))
+    margin = ampacity_margin(max_i, required_current)
+    if loading_percent is not None and loading_percent > 100.0:
+        return "short_service_loading_violation", False, ";".join(sorted(set(reasons)))
+    if margin is not None and margin < -0.05:
+        reasons.append("service_connector_ampacity_shortfall")
+        return "service_connector_sizing_review_required", True, ";".join(sorted(set(reasons)))
+    if connected_load_kw <= 0:
+        reasons.append("missing_connected_load")
+        return "service_connector_load_mapping_review_required", True, ";".join(sorted(set(reasons)))
+    return "standard_synthetic_service_pcc", False, ";".join(sorted(set(reasons)))
+
+
+def is_violation(df: pd.DataFrame) -> pd.Series:
+    represented = number_series(df, "represented_load_count").fillna(0) > 0
+    converged = df["pf_converged"].fillna(df.get("converged", False)).astype(bool)
+    threshold_failed = ~df["pf_threshold_pass"].fillna(False).astype(bool)
+    return represented & converged & threshold_failed
+
+
+def required_current_ka(p_kw: float | None, q_kvar: float | None, vn_kv: float = 0.4) -> float | None:
+    p = to_float(p_kw)
+    q = to_float(q_kvar)
+    if p is None and q is None:
+        return None
+    p = p or 0.0
+    q = q or 0.0
+    kva = math.sqrt(p * p + q * q)
+    if kva <= 0 or vn_kv <= 0:
+        return 0.0
+    return kva / (1000.0 * math.sqrt(3.0) * vn_kv)
+
+
+def ampacity_margin(max_i_ka: float | None, required_i_ka: float | None) -> float | None:
+    max_i = to_float(max_i_ka)
+    required = to_float(required_i_ka)
+    if max_i is None or required is None or required <= 0:
+        return None
+    return (max_i - required) / required
+
+
+def voltage_drop_estimate(edge: dict[str, Any], p_kw: float | None, q_kvar: float | None) -> float | None:
+    p = to_float(p_kw) or 0.0
+    q = to_float(q_kvar) or 0.0
+    s = math.sqrt(p * p + q * q)
+    if s <= 0:
+        return 0.0
+    i_ka = required_current_ka(p, q)
+    if i_ka is None:
+        return None
+    length_km = to_float(edge.get("length_km")) or 0.0
+    r = to_float(edge.get("r_ohm_per_km")) or 0.0
+    x = to_float(edge.get("x_ohm_per_km")) or 0.0
+    cos_phi = p / s if s else 1.0
+    sin_phi = q / s if s else 0.0
+    drop_kv = math.sqrt(3.0) * i_ka * length_km * ((r * cos_phi) + (x * sin_phi))
+    return drop_kv / 0.4
+
+
+def smart_meter_match_summary(substation: pd.DataFrame, feeder: pd.DataFrame, area_ids: list[str]) -> dict[str, Any]:
+    ids = set(area_ids)
+    out = {
+        "smart_meter_substation_dataset_rows": int(len(substation)),
+        "smart_meter_lv_feeder_dataset_rows": int(len(feeder)),
+        "substation_direct_match_count": 0,
+        "lv_feeder_direct_match_count": 0,
+        "matched_area_ids": [],
+    }
+    if not substation.empty and "secondary_substation_id" in substation.columns:
+        matches = substation[substation["secondary_substation_id"].astype(str).str.strip().isin(ids)]
+        out["substation_direct_match_count"] = int(matches["secondary_substation_id"].nunique())
+    if not feeder.empty and "secondary_substation_id" in feeder.columns:
+        matches = feeder[feeder["secondary_substation_id"].astype(str).str.strip().isin(ids)]
+        out["lv_feeder_direct_match_count"] = int(matches["secondary_substation_id"].nunique())
+        out["matched_area_ids"] = sorted(matches["secondary_substation_id"].dropna().unique().tolist())
+    return out
+
+
+def parse_utilisation_band(value: Any) -> tuple[float | None, float | None]:
+    text = str(value or "")
+    nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", text)]
+    if len(nums) >= 2:
+        return nums[0] / 100.0, nums[1] / 100.0
+    return None, None
+
+
+def parse_rating(value: Any) -> float | None:
+    if value is None or is_missing(value):
+        return None
+    text = str(value)
+    match = RATING_RE.search(text)
+    if not match:
+        return None
+    return float(match.group(1))
+
+
+def first_record(df: pd.DataFrame) -> dict[str, Any]:
+    if df.empty:
+        return {}
+    return df.iloc[0].to_dict()
+
+
+def first_value(df: pd.DataFrame, columns: list[str]) -> Any:
+    for col in columns:
+        if col not in df.columns:
+            continue
+        for value in df[col].tolist():
+            if not is_missing(value):
+                return value
+    return None
+
+
+def first_number(df: pd.DataFrame, columns: list[str]) -> float | None:
+    value = first_value(df, columns)
+    if value is None:
+        return None
+    parsed = parse_rating(value)
+    if parsed is not None:
+        return parsed
+    return to_float(value)
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def read_parquet_dir(path: Path) -> pd.DataFrame:
+    files = sorted(path.glob("*.parquet")) if path.exists() else []
+    if not files:
+        return pd.DataFrame()
+    return pd.concat([pd.read_parquet(file) for file in files], ignore_index=True)
+
+
+def write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.write_text(json.dumps(clean(payload), indent=2, sort_keys=True, allow_nan=False), encoding="utf-8")
+
+
+def write_text(path: Path, value: str) -> None:
+    path.write_text(value, encoding="utf-8")
+
+
+def write_dataframe(df: pd.DataFrame, path: Path) -> None:
+    serialisable = df.copy()
+    for col in serialisable.columns:
+        if serialisable[col].map(lambda value: isinstance(value, (list, dict))).any():
+            serialisable[col] = serialisable[col].map(lambda value: json.dumps(clean(value)))
+    serialisable.to_parquet(path, index=False)
+
+
+def records(df: pd.DataFrame) -> list[dict[str, Any]]:
+    return [clean(row) for row in df.to_dict("records")]
+
+
+def clean(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(k): clean(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [clean(v) for v in value]
+    if isinstance(value, tuple):
+        return [clean(v) for v in value]
+    if isinstance(value, pd.Timestamp):
+        return value.isoformat()
+    if is_missing(value):
+        return None
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return None
+        return value
+    if hasattr(value, "item"):
+        try:
+            return clean(value.item())
+        except (ValueError, TypeError):
+            return str(value)
+    return value
+
+
+def is_missing(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, (list, tuple, dict)):
+        return False
+    try:
+        return bool(pd.isna(value))
+    except (TypeError, ValueError):
+        return False
+
+
+def number_series(df: pd.DataFrame, column: str) -> pd.Series:
+    if column not in df.columns:
+        return pd.Series([pd.NA] * len(df), index=df.index, dtype="Float64")
+    return pd.to_numeric(df[column], errors="coerce")
+
+
+def ratio_series(numerator: pd.Series, denominator: pd.Series) -> pd.Series:
+    numerator = pd.to_numeric(numerator, errors="coerce")
+    denominator = pd.to_numeric(denominator, errors="coerce")
+    return numerator.where(denominator > 0) / denominator.where(denominator > 0)
+
+
+def to_float(value: Any) -> float | None:
+    if is_missing(value):
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if math.isfinite(out) else None
+
+
+def extract_area_id(value: Any) -> str | None:
+    if is_missing(value):
+        return None
+    match = AREA_RE.search(str(value))
+    return match.group(1) if match else None
+
+
+def parse_json_list(value: Any) -> list[str]:
+    if is_missing(value):
+        return []
+    if isinstance(value, list):
+        return [str(item) for item in value]
+    try:
+        decoded = json.loads(str(value))
+    except json.JSONDecodeError:
+        return [str(value)]
+    if isinstance(decoded, list):
+        return [str(item) for item in decoded]
+    return [str(decoded)]
+
+
+def fmt(value: Any, digits: int = 2) -> str:
+    numeric = to_float(value)
+    if numeric is None:
+        return ""
+    return f"{numeric:.{digits}f}"
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def demand_validation_sources() -> dict[str, str]:
+    return {
+        "v2_powerflow_results": str(V2_RESULTS.relative_to(REPO_ROOT)),
+        "v2_demand_evidence": str((V2_ROOT / "pylovo_backed_demand_evidence.parquet").relative_to(REPO_ROOT)),
+        "ukpn_secondary_sites": str(UKPN_SECONDARY_SITES.relative_to(REPO_ROOT)),
+        "ukpn_secondary_transformers": str(UKPN_SECONDARY_TRANSFORMERS.relative_to(REPO_ROOT)),
+        "ukpn_secondary_utilisation": str(UKPN_SECONDARY_UTILISATION.relative_to(REPO_ROOT)),
+        "ukpn_smart_substation": str(UKPN_SMART_SUBSTATION.relative_to(REPO_ROOT)),
+        "ukpn_smart_lv_feeder": str(UKPN_SMART_LV_FEEDER.relative_to(REPO_ROOT)),
+    }
+
+
+def classification_sources() -> dict[str, str]:
+    return {
+        "base_powerflow_report": str(V2_BASE_REPORT.relative_to(REPO_ROOT)),
+        "topology_qa_report": str(V2_TOPOLOGY_QA.relative_to(REPO_ROOT)),
+        "generator_readiness": str(V2_GENERATOR_READINESS.relative_to(REPO_ROOT)),
+        "invariant_audit": str(V2_INVARIANT_AUDIT.relative_to(REPO_ROOT)),
+        "net_content_audit": str(V2_NET_CONTENT_AUDIT.relative_to(REPO_ROOT)),
+        "graph_connectivity_audit": str(V2_GRAPH_CONNECTIVITY_AUDIT.relative_to(REPO_ROOT)),
+        "v1_vs_v2_comparison": str(V2_V1_COMPARISON.relative_to(REPO_ROOT)),
+        "targeted_pf_diagnosis": str(V2_TARGETED_DIAGNOSIS.relative_to(REPO_ROOT)),
+    }
+
+
+def classification_rules() -> list[str]:
+    return [
+        "valid_normal_base_case: topology QA pass, PF converged, represented production load, no voltage/loading violation.",
+        "valid_violation_case: topology QA pass, PF converged, represented production load, threshold violation on credible physical element.",
+        "valid_for_OPF_mitigation: valid violation plus represented controllable public-EV/DR load.",
+        "modelling_artifact_needs_repair: critical artificial fallback connector, critical implausible service connector, missing metadata, or conversion artifact.",
+        "no_represented_load_review_only: no represented production load; excluded from PF/OPF labels.",
+    ]
+
+
+if __name__ == "__main__":
+    main()
