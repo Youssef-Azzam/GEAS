@@ -6,7 +6,53 @@
  * Optimized for handling large datasets with lazy loading.
  */
 
-const DATA_BASE_PATH = '/data/phase1/dashboard_bundle';
+const BUNDLE_PATHS = {
+    v2: '/data/phase1/dashboard_bundle0',
+    v3: '/data/phase1/dashboard_bundle',
+    smoke100: '/data/phase1/dashboard_bundle_v3_smoke100',
+    simbench: '/data/phase1/SimBench_dashboard_bundle',
+};
+
+const BUNDLE_ALIASES = {
+    v3: 'v3',
+    presentation: 'v3',
+    hybrid: 'v3',
+    current: 'v3',
+    default: 'v3',
+    smoke100: 'smoke100',
+    smoke_100: 'smoke100',
+    v3smoke100: 'smoke100',
+    physical100: 'smoke100',
+    v2: 'v2',
+    legacy: 'v2',
+    old: 'v2',
+    simbenchalone: 'v2',
+    simbench_alone: 'v2',
+    'simbench-only': 'v2',
+};
+
+function resolveBundleKey() {
+    const pathname = window.location.pathname.toLowerCase();
+    if (pathname === '/simbench' || pathname.startsWith('/simbench/')) {
+        return 'simbench';
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const queryBundle = params.get('bundle');
+    const storedBundle = window.localStorage.getItem('phase1_bundle');
+    const key = (queryBundle || storedBundle || 'v3').toLowerCase();
+    return BUNDLE_ALIASES[key] || 'v3';
+}
+
+const ACTIVE_BUNDLE_KEY = resolveBundleKey();
+const DATA_BASE_PATH = BUNDLE_PATHS[ACTIVE_BUNDLE_KEY];
+
+export function getActiveBundleInfo() {
+    return {
+        key: ACTIVE_BUNDLE_KEY,
+        path: DATA_BASE_PATH,
+    };
+}
 
 // Cache scenarios to avoid re-fetching
 let scenariosCache = null;
@@ -14,6 +60,15 @@ let scenariosCache = null;
 // LRU cache for scenario payloads (keep last 20 scenarios in memory)
 const payloadCache = new Map();
 const MAX_CACHED_PAYLOADS = 20;
+
+function scenarioPayloadFilename(scenarioId) {
+    const utf8 = new TextEncoder().encode(String(scenarioId));
+    let binary = '';
+    for (const byte of utf8) {
+        binary += String.fromCharCode(byte);
+    }
+    return `${btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')}.json`;
+}
 
 /**
  * Load the manifest with thresholds and metadata.
@@ -113,7 +168,15 @@ export async function loadScenarioPayload(scenarioId) {
         return payloadCache.get(scenarioId);
     }
 
-    const response = await fetch(`${DATA_BASE_PATH}/scenario_payloads/${scenarioId}.json`);
+    const safeScenarioFile = scenarioPayloadFilename(scenarioId);
+    const encodedScenarioId = encodeURIComponent(scenarioId);
+    let response = await fetch(`${DATA_BASE_PATH}/scenario_payloads/${safeScenarioFile}`);
+    if (!response.ok) {
+        response = await fetch(`${DATA_BASE_PATH}/scenario_payloads/${encodedScenarioId}.json`);
+    }
+    if (!response.ok && encodedScenarioId !== scenarioId) {
+        response = await fetch(`${DATA_BASE_PATH}/scenario_payloads/${scenarioId}.json`);
+    }
     if (!response.ok) throw new Error(`Failed to load scenario payload: ${scenarioId}`);
     const payload = await response.json();
 
@@ -202,14 +265,16 @@ export function getTierColor(tier) {
  * @returns {Promise<Object>} {manifest, nodes, edges, scenarios, demoScenarios, kpis}
  */
 export async function loadAllInitialData() {
-    const [manifest, nodes, edges, scenarios, demoScenarios, kpis] = await Promise.all([
+    const [manifest, scenarios, demoScenarios, kpis] = await Promise.all([
         loadManifest(),
-        loadNodes(),
-        loadEdges(),
         loadScenarios(),
         loadDemoScenarios(),
         loadKpisDataset(),
     ]);
+    // The smoke100 topology JSON is large enough that concurrent local fetches
+    // can trip Windows socket resets. Load heavy topology tables in sequence.
+    const nodes = await loadNodes();
+    const edges = await loadEdges();
 
     return { manifest, nodes, edges, scenarios, demoScenarios, kpis };
 }
