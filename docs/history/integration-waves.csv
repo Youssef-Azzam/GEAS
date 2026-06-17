@@ -1,0 +1,14 @@
+wave,branches,base,depends_on,integration_goal
+1,preserved legacy refs,original Git graph,none,Freeze all 16 genuine commits and four branches unchanged.
+2,reconstruct/data-foundation,legacy/master,legacy preservation,"Reconstruct acquisition, validation, and canonical adapters."
+3,reconstruct/identity-bridge,reconstruct/data-foundation,data foundation,Reconstruct identity scoring and crosswalk.
+4,reconstruct/hybrid-twin-mvp,reconstruct/identity-bridge,identity bridge,"Reconstruct 48-step scenarios, AC-PF, and presentation handoff."
+5,feat/topology-phases,reconstruct/hybrid-twin-mvp,hybrid twin,Reconstruct governed topology phases in dependency order.
+6,feat/phase39-grid-model,feat/topology-phases,topology,"Reconstruct phase-3.9 grid model, solver, exports, and QA."
+7,scenario/model/data parallel branches,feat/phase39-grid-model,phase-3.9,"Review scenario, GNN, PF/OPF, and data-lake branches independently."
+8,integration/research-platform,integration/geas-history,all wave-7 reviews,Converge the reviewed research platform.
+9,advisory/application parallel branches,integration/research-platform,research integration,"Review advisory, exact OPF, support, dashboard, EV, intake, evidence, and deployment branches."
+10,feat/full-cycle-demo; feat/guest-access,integration/advisory-product,application branch reviews,Review the public end-to-end workflow and guest boundary.
+11,integration/advisory-product,integration/research-platform,all wave-9/10 reviews,Converge the reviewed advisory product.
+12,ops/artifact-archive; refactor/modular-monolith; release/v0.1.0-alpha.1,integration/advisory-product,application integration,"Review archive, source layout, and release engineering."
+13,integration/public-release,integration/advisory-product,all release reviews,Converge the public alpha candidate.
