@@ -1296,3 +1296,666 @@ def build_injection_row(scenario: dict[str, Any], time_row: pd.Series, public_ev
         "baseline_energy_kwh": baseline_kw * STEP_HOURS,
         "total_incremental_energy_kwh": total_kw * STEP_HOURS,
     }
+
+
+def build_convergence_row(metrics: dict[str, Any]) -> dict[str, Any]:
+    keys = [
+        "scenario_batch_id",
+        "scenario_id",
+        "topology_candidate_id",
+        "candidate_type",
+        "secondary_area_id",
+        "primary_class",
+        "scenario_family",
+        "step",
+        "time_utc",
+        "native_time_resolution_minutes",
+        "solver_time_resolution_minutes",
+        "resampling_method",
+        "step_hours",
+        "repair_attempt_id",
+        "converged",
+        "solver_method",
+        "solver_status",
+        "warning",
+        "label_status",
+        "label_valid",
+        "feasibility_class",
+        "exclude_from_regression_targets",
+    ]
+    return {key: metrics.get(key) for key in keys}
+
+
+def build_scenario_summary(manifest: pd.DataFrame, steps: pd.DataFrame) -> pd.DataFrame:
+    rows: list[dict[str, Any]] = []
+    for scenario_id, group in steps.groupby("scenario_id", dropna=False):
+        scenario = manifest[manifest["scenario_id"].eq(scenario_id)].iloc[0].to_dict()
+        converged = group["converged"].fillna(False).astype(bool)
+        conv_group = group[converged]
+        worst = conv_group.sort_values("stress_score", ascending=False).head(1)
+        worst_row = worst.iloc[0].to_dict() if len(worst) else {}
+        rows.append(
+            {
+                **{key: scenario.get(key) for key in [
+                    "scenario_batch_id",
+                    "scenario_id",
+                    "topology_candidate_id",
+                    "candidate_type",
+                    "secondary_area_id",
+                    "area_functional_location",
+                    "primary_class",
+                    "phase4_label_class",
+                    "scenario_family",
+                    "scenario_class",
+                ]},
+                "overall_tier": worst_row.get("overall_tier", "nonconverged"),
+                "voltage_tier": worst_row.get("voltage_tier", "nonconverged"),
+                "thermal_tier": worst_row.get("thermal_tier", "nonconverged"),
+                "convergence_rate": float(converged.mean()) if len(group) else 0.0,
+                "nonconvergence_rate": float((~converged).mean()) if len(group) else 1.0,
+                "converged_steps": int(converged.sum()),
+                "diverged_steps": int((~converged).sum()),
+                "label_valid": bool(converged.all()),
+                "feasibility_class": "screening_feasible" if converged.all() else "nonconverged",
+                "exclude_from_regression_targets": not bool(converged.all()),
+                "stress_max": to_float(conv_group["stress_score"].max()) if len(conv_group) else None,
+                "stress_mean": to_float(conv_group["stress_score"].mean()) if len(conv_group) else None,
+                "v_min_pu": to_float(conv_group["v_min_pu"].min()) if len(conv_group) else None,
+                "v_max_pu": to_float(conv_group["v_max_pu"].max()) if len(conv_group) else None,
+                "line_loading_max_percent": to_float(conv_group["line_loading_max_percent"].max()) if len(conv_group) else None,
+                "trafo_loading_max_percent": to_float(conv_group["trafo_loading_max_percent"].max()) if len(conv_group) else None,
+                "max_loading_percent": to_float(conv_group["max_loading_percent"].max()) if len(conv_group) else None,
+                "worst_step": int(worst_row.get("step", -1)) if worst_row else None,
+                "critical_element_type": worst_row.get("critical_element_type", ""),
+                "critical_element_id": worst_row.get("critical_element_id", ""),
+                "critical_element_source_class": worst_row.get("critical_element_source_class", ""),
+                "critical_step": bool(worst_row.get("critical_step", False)),
+                "repair_status": "not_requested",
+                "repair_action": "none",
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def build_repair_actions(summary: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for row in summary.to_dict("records"):
+        rows.append(
+            {
+                "scenario_batch_id": row["scenario_batch_id"],
+                "scenario_id": row["scenario_id"],
+                "topology_candidate_id": row["topology_candidate_id"],
+                "candidate_type": row["candidate_type"],
+                "secondary_area_id": row["secondary_area_id"],
+                "primary_class": row["primary_class"],
+                "repair_status": "not_requested",
+                "repair_action": "none",
+                "ev_scale": 1.0,
+                "curtailment_fraction": 0.0,
+                "post_repair_tier": row["overall_tier"],
+                "post_repair_stress_max": row["stress_max"],
+                "notes": "No repair in limited valid-case Phase 4; real violations are preserved as labels.",
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def build_stress_metrics(summary: pd.DataFrame) -> pd.DataFrame:
+    out = summary[
+        [
+            "scenario_batch_id",
+            "scenario_id",
+            "topology_candidate_id",
+            "candidate_type",
+            "secondary_area_id",
+            "primary_class",
+            "scenario_family",
+            "overall_tier",
+            "stress_max",
+            "stress_mean",
+            "v_min_pu",
+            "max_loading_percent",
+            "convergence_rate",
+            "repair_status",
+        ]
+    ].copy()
+    out["stress_rank"] = out["stress_max"].rank(method="dense", ascending=False)
+    out["stress_driver"] = np.where(out["v_min_pu"].lt(V_MIN_THRESHOLD), "voltage", "thermal_or_nominal")
+    return out
+
+
+def audit_limited_phase4(tables: dict[str, pd.DataFrame], selection: pd.DataFrame) -> dict[str, Any]:
+    manifest = tables["scenario_manifest"]
+    steps = tables["solver_step_results"]
+    line = tables["solver_line_step_results"]
+    summary = tables["solver_scenario_summary"]
+    injections = tables["injection_timeseries"]
+    selected_ids = set(selection.loc[selection["phase4_usable"], "topology_candidate_id"].astype(str))
+    consumed_ids = set(manifest["topology_candidate_id"].astype(str))
+    artifact_ids = set(selection.loc[selection["modelling_artifact_needs_repair"], "topology_candidate_id"].astype(str))
+    no_load_ids = set(selection.loc[selection["no_represented_load_review_only"], "topology_candidate_id"].astype(str))
+    leaked_artifact_ids = sorted(consumed_ids & artifact_ids)
+    leaked_no_load_ids = sorted(consumed_ids & no_load_ids)
+    class_leakage = candidate_class_leakage(manifest, selection)
+    checks = [
+        check("scenario_count", len(manifest) == 32, len(manifest), "Expected 8 valid candidates x 4 scenario families."),
+        check("timestep_count", len(steps) == 1536, len(steps), "Expected 32 scenarios x 48 steps."),
+        check("only_8_selected_valid_candidates_consumed", consumed_ids == selected_ids, sorted(consumed_ids), "Only frozen Phase-4-usable cases may be consumed."),
+        check("no_artifact_cases_consumed", not leaked_artifact_ids, leaked_artifact_ids, "Modelling artifacts must not enter Phase 4."),
+        check("no_no_load_cases_consumed", not leaked_no_load_ids, leaked_no_load_ids, "No-load review-only cases must not enter Phase 4."),
+        check("required_families_present", set(manifest["scenario_family"]) == set(SCENARIO_FAMILIES), sorted(manifest["scenario_family"].unique()), "Only requested scenario families are allowed."),
+        check("base_no_ev_purity", base_no_ev_purity(injections), base_no_ev_ev_sums(injections), "base_no_ev must have zero public/depot EV injection."),
+        check("public_ev_low_medium_ordering", public_ev_ordering(injections), public_ev_family_sums(injections), "Medium public-EV pressure must be >= low for every candidate."),
+        check("line_loading_formula", bool(line["loading_formula_match"].all()) if len(line) else False, int((~line["loading_formula_match"]).sum()) if len(line) else "no_lines", "Line loading formula must match exported loading percent."),
+        check("normal_vs_violation_class_preserved", class_preservation(manifest), class_counts(manifest), "Scenario outputs must preserve candidate primary class."),
+        check("valid_violation_labels_not_discarded", valid_violation_labels_preserved(steps), label_counts(steps), "Valid violation candidate labels remain label_valid when converged."),
+        check("nonconverged_label_invalid", nonconverged_invalid(steps), label_counts(steps), "Any nonconverged step must have label_valid=false."),
+        check("critical_element_attribution", critical_element_attribution(summary), critical_counts(summary), "Violating scenario summaries should attribute critical elements."),
+        check("candidate_class_leakage", not class_leakage, {"artifact": leaked_artifact_ids, "no_load": leaked_no_load_ids}, "No artifact/no-load leakage allowed."),
+    ]
+    hard_fails = [item for item in checks if item["status"] == "fail"]
+    caveats = []
+    if steps["converged"].mean() < 1.0:
+        caveats.append("One or more limited Phase 4 steps did not converge; nonconverged labels are invalid.")
+    verdict = "LIMITED_PHASE4_FAIL" if hard_fails else ("LIMITED_PHASE4_PASS_WITH_CAVEATS" if caveats else "LIMITED_PHASE4_PASS")
+    audit = {
+        "artifact": "phase4_limited_valid_case_audit",
+        "snapshot_id": PHASE4_SNAPSHOT_ID,
+        "generated_at_utc": now_utc(),
+        "verdict": verdict,
+        "scenario_count": int(len(manifest)),
+        "timestep_count": int(len(steps)),
+        "convergence_rate": float(steps["converged"].mean()) if len(steps) else 0.0,
+        "candidate_count": int(manifest["topology_candidate_id"].nunique()),
+        "scenario_families": sorted(manifest["scenario_family"].unique().tolist()),
+        "label_counts": label_counts(steps),
+        "candidate_class_leakage": bool(class_leakage),
+        "leaked_artifact_candidate_ids": leaked_artifact_ids,
+        "leaked_no_load_candidate_ids": leaked_no_load_ids,
+        "no_artifact_no_load_cases_consumed": not class_leakage,
+        "checks": checks,
+        "caveats": caveats,
+    }
+    return audit
+
+
+def audit_opf_smoke(manifest: pd.DataFrame, results: pd.DataFrame, controls: pd.DataFrame, selection: pd.DataFrame) -> dict[str, Any]:
+    opf_selected = set(selection.loc[selection["opf_smoke_ready"], "area_functional_location"].astype(str))
+    consumed = set(manifest["area_functional_location"].astype(str)) if len(manifest) else set()
+    checks = [
+        check("only_3_opf_ready_cases_consumed", consumed == opf_selected, sorted(consumed), "OPF smoke may consume only the 3 OPF-ready valid violations."),
+        check("control_variables_used", len(controls) > 0 and int(manifest["control_variable_count"].sum()) == len(controls), int(manifest["control_variable_count"].sum()) if len(manifest) else 0, "All generated controls should be consumed."),
+        check("topology_not_altered", bool(manifest["topology_altered"].eq(False).all()) if len(manifest) else False, False, "OPF smoke must not alter topology."),
+        check("before_after_reported", before_after_reported(results), list(results.columns), "OPF results must report before/after voltage and loading."),
+        check("no_non_opf_cases_consumed", consumed.issubset(opf_selected), sorted(consumed - opf_selected), "No normal/artifact/no-load cases may be consumed."),
+    ]
+    hard_fails = [item for item in checks if item["status"] == "fail"]
+    infeasible_count = int(results["opf_infeasible"].sum()) if len(results) else 0
+    caveats = [
+        "OPF smoke uses public-EV curtailment only; placeholder time-window/energy constraints are not operational OPF."
+    ]
+    if infeasible_count:
+        caveats.append(f"{infeasible_count} OPF cases classified infeasible rather than failed code.")
+    verdict = "OPF_SMOKE_FAIL" if hard_fails else "OPF_SMOKE_PASS_WITH_CAVEATS"
+    return {
+        "artifact": "opf_pylovo_v2_smoke_audit",
+        "snapshot_id": OPF_SNAPSHOT_ID,
+        "generated_at_utc": now_utc(),
+        "verdict": verdict,
+        "case_count": int(len(manifest)),
+        "control_variable_count": int(len(controls)),
+        "infeasible_count": infeasible_count,
+        "status_counts": dict(Counter(results["opf_status"].astype(str))) if len(results) else {},
+        "topology_altered": bool(manifest["topology_altered"].any()) if len(manifest) else None,
+        "consumed_area_ids": sorted(consumed),
+        "checks": checks,
+        "caveats": caveats,
+    }
+
+
+def apply_opf_curtailment(net: Any, controls: pd.DataFrame) -> float:
+    control_by_id = controls.set_index("demand_point_id", drop=False)
+    curtailed_kw = 0.0
+    for idx, load in net.load.iterrows():
+        demand_id = load.get("demand_point_id")
+        if demand_id not in control_by_id.index:
+            continue
+        control = control_by_id.loc[demand_id]
+        p_min_mw = float(control.get("p_min_kw", 0.0)) / 1000.0
+        old_p = float(net.load.at[idx, "p_mw"])
+        old_q = float(net.load.at[idx, "q_mvar"])
+        ratio = (p_min_mw / old_p) if old_p > 0 else 0.0
+        net.load.at[idx, "p_mw"] = p_min_mw
+        net.load.at[idx, "q_mvar"] = old_q * ratio
+        curtailed_kw += max(0.0, old_p - p_min_mw) * 1000.0
+    return curtailed_kw
+
+
+def find_net_json(area_id: str) -> Path:
+    matches = sorted(NET_ROOT.glob(f"*{area_id}*corrected_assignment_v2.json"))
+    if not matches:
+        raise FileNotFoundError(f"No v2 pandapower net JSON found for {area_id}")
+    return matches[0]
+
+
+def build_phase4_qa_report(summary: dict[str, Any]) -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {"check_name": "limited_valid_case_count", "status": "pass" if summary["candidate_count"] == 8 else "fail", "observed_value": summary["candidate_count"], "blocking_severity": "hard", "description": "Only 8 valid cases consumed."},
+            {"check_name": "scenario_count", "status": "pass" if summary["scenario_count"] == 32 else "fail", "observed_value": summary["scenario_count"], "blocking_severity": "hard", "description": "8 candidates x 4 families."},
+            {"check_name": "convergence_rate", "status": "pass" if summary["convergence_rate"] >= 0.99 else "caveat", "observed_value": summary["convergence_rate"], "blocking_severity": "soft", "description": "Convergence rate for limited smoke."},
+        ]
+    )
+
+
+def render_selection_md(report: dict[str, Any]) -> str:
+    lines = [
+        "# PyLoVo v2 Valid Case Selection",
+        "",
+        f"- Snapshot: `{report['snapshot_id']}`",
+        f"- Phase-4-usable: {report['summary']['phase4_usable_count']}",
+        f"- OPF-smoke-ready: {report['summary']['opf_smoke_ready_count']}",
+        f"- Dashboard-only review: {report['summary']['dashboard_only_review_count']}",
+        "- Caveat: Representative PyLoVo-backed topology, not hidden UKPN LV cable truth.",
+        "",
+        "## Groups",
+        "",
+    ]
+    for group, ids in report["selection_groups"].items():
+        lines.append(f"- `{group}`: {len(ids)}")
+        lines.extend([f"  - `{area}`" for area in ids])
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_dashboard_readiness_md(report: dict[str, Any]) -> str:
+    summary = report["summary"]
+    lines = [
+        "# Phase39 PyLoVo v2 Comparison Dashboard Readiness",
+        "",
+        f"- Candidate count: {summary['candidate_count']}",
+        f"- Phase-4-usable: {summary['phase4_usable_count']}",
+        f"- OPF-smoke-ready: {summary['opf_smoke_ready_count']}",
+        f"- Dashboard-only review: {summary['dashboard_only_review_count']}",
+        f"- Caveat: {summary['caveat']}",
+        "",
+        "## Acceptance",
+        "",
+    ]
+    lines.extend([f"- {key}: `{value}`" for key, value in report["acceptance"].items()])
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_phase4_audit_md(audit: dict[str, Any]) -> str:
+    lines = [
+        "# Phase 4 Limited Valid Case Audit",
+        "",
+        f"- Snapshot: `{audit['snapshot_id']}`",
+        f"- Verdict: `{audit['verdict']}`",
+        f"- Scenario count: {audit['scenario_count']}",
+        f"- Timestep count: {audit['timestep_count']}",
+        f"- Convergence rate: {audit['convergence_rate']:.4f}",
+        "",
+        "## Checks",
+        "",
+        "| Check | Status | Observed | Description |",
+        "|---|---|---|---|",
+    ]
+    for item in audit["checks"]:
+        lines.append(f"| `{item['name']}` | `{item['status']}` | `{json.dumps(clean(item['observed']))}` | {item['description']} |")
+    if audit["caveats"]:
+        lines.extend(["", "## Caveats", ""])
+        lines.extend([f"- {item}" for item in audit["caveats"]])
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_opf_audit_md(audit: dict[str, Any]) -> str:
+    lines = [
+        "# OPF PyLoVo v2 Smoke Audit",
+        "",
+        f"- Snapshot: `{audit['snapshot_id']}`",
+        f"- Verdict: `{audit['verdict']}`",
+        f"- Case count: {audit['case_count']}",
+        f"- Control variables: {audit['control_variable_count']}",
+        f"- Infeasible count: {audit['infeasible_count']}",
+        "",
+        "## Status Counts",
+        "",
+    ]
+    lines.extend([f"- `{key}`: {value}" for key, value in audit["status_counts"].items()])
+    lines.extend(["", "## Checks", ""])
+    lines.extend([f"- `{item['name']}`: `{item['status']}`" for item in audit["checks"]])
+    lines.extend(["", "## Caveats", ""])
+    lines.extend([f"- {item}" for item in audit["caveats"]])
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_final_status_md(status: dict[str, Any]) -> str:
+    lines = [
+        "# PyLoVo v2 Limited Phase 4 / OPF Final Status",
+        "",
+        f"- Overall status: `{status['overall_status']}`",
+        f"- Dashboard comparison: `{status['dashboard_comparison_status']}`",
+        f"- Limited Phase 4: `{status['limited_phase4_status']}`",
+        f"- OPF smoke: `{status['opf_smoke_status']}`",
+        f"- Normal valid cases: {status['normal_valid_cases_count']}",
+        f"- Valid violation cases: {status['valid_violation_cases_count']}",
+        f"- OPF-ready cases: {status['opf_ready_cases_count']}",
+        f"- Artefact/no-load cases: {status['artifact_or_no_load_cases_count']}",
+        f"- 100-area scaling allowed: `{status['hundred_area_scaling_allowed']}`",
+        f"- Broad Phase 4 allowed: `{status['broad_phase4_allowed']}`",
+        f"- GNN remains blocked: `{status['gnn_remains_blocked']}`",
+        "",
+        "## Caveats",
+        "",
+    ]
+    lines.extend([f"- {item}" for item in status["caveats"]])
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_qa_report_md(df: pd.DataFrame, title: str) -> str:
+    lines = [f"# {title}", "", "| Check | Status | Observed |", "|---|---|---|"]
+    for row in df.to_dict("records"):
+        lines.append(f"| `{row['check_name']}` | `{row['status']}` | `{row['observed_value']}` |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_phase4_status_statement(summary: dict[str, Any]) -> str:
+    return "\n".join(
+        [
+            "# Limited Phase 4 Status",
+            "",
+            f"- Snapshot: `{summary['scenario_batch_id']}`",
+            f"- Scenarios: {summary['scenario_count']}",
+            f"- Timesteps: {summary['timestep_count']}",
+            f"- Convergence rate: {summary['convergence_rate']:.4f}",
+            "- Scope: 8 frozen PyLoVo v2 valid cases only.",
+            "",
+        ]
+    )
+
+
+def render_phase4_data_dictionary() -> str:
+    return "\n".join(
+        [
+            "# Limited Phase 4 Data Dictionary",
+            "",
+            "- `scenario_manifest`: constrained scenario metadata for the 8 valid cases.",
+            "- `injection_timeseries`: aggregate baseline/public-EV load by scenario step.",
+            "- `nodal_injections`: load-point level injections by scenario step.",
+            "- `solver_step_results`: per-step pandapower convergence and stress metrics.",
+            "- `solver_*_step_results`: bus, line, and transformer per-step exports.",
+            "- `primary_class`: frozen v2 violation-vs-artifact class.",
+            "- `label_valid`: false only for nonconverged solver steps in this limited run.",
+            "",
+        ]
+    )
+
+
+def dashboard_toggles() -> list[dict[str, Any]]:
+    return [
+        {"id": "service_pcc_approximations", "label": "show/hide service/PCC approximations", "default_visible": True},
+        {"id": "excluded_review_loads", "label": "show/hide excluded/review loads", "default_visible": True},
+        {"id": "no_load_review_only_areas", "label": "show/hide no-load review-only areas", "default_visible": True},
+        {"id": "modelling_artifact_candidates", "label": "show/hide modelling artefact candidates", "default_visible": True},
+        {"id": "phase4_usable_only", "label": "show only Phase-4-usable cases", "default_visible": False},
+        {"id": "opf_ready_only", "label": "show only OPF-ready cases", "default_visible": False},
+    ]
+
+
+def dashboard_palette() -> dict[str, str]:
+    return {
+        "valid_normal": "#2f7d32",
+        "valid_violation": "#c45500",
+        "opf_smoke_ready": "#1565c0",
+        "modelling_artifact": "#7b1fa2",
+        "no_load_review_only": "#616161",
+    }
+
+
+def check(name: str, passed: bool, observed: Any, description: str) -> dict[str, Any]:
+    return {
+        "name": name,
+        "status": "pass" if bool(passed) else "fail",
+        "observed": clean(observed),
+        "description": description,
+    }
+
+
+def base_no_ev_purity(injections: pd.DataFrame) -> bool:
+    base = injections[injections["scenario_family"].eq("base_no_ev")]
+    return bool(
+        pd.to_numeric(base["public_ev_kw"], errors="coerce").fillna(0.0).abs().le(1e-9).all()
+        and pd.to_numeric(base["depot_ev_kw"], errors="coerce").fillna(0.0).abs().le(1e-9).all()
+    )
+
+
+def base_no_ev_ev_sums(injections: pd.DataFrame) -> dict[str, float]:
+    base = injections[injections["scenario_family"].eq("base_no_ev")]
+    return {
+        "public_ev_kw_sum": float(pd.to_numeric(base["public_ev_kw"], errors="coerce").fillna(0.0).sum()),
+        "depot_ev_kw_sum": float(pd.to_numeric(base["depot_ev_kw"], errors="coerce").fillna(0.0).sum()),
+    }
+
+
+def public_ev_ordering(injections: pd.DataFrame) -> bool:
+    sums = public_ev_family_sums(injections)
+    for candidate, values in sums.items():
+        if values.get("public_ev_pressure_medium", 0.0) + 1e-9 < values.get("public_ev_pressure_low", 0.0):
+            return False
+    return True
+
+
+def public_ev_family_sums(injections: pd.DataFrame) -> dict[str, dict[str, float]]:
+    grouped = injections.groupby(["topology_candidate_id", "scenario_family"])["public_ev_kw"].sum()
+    out: dict[str, dict[str, float]] = {}
+    for (candidate_id, family), value in grouped.items():
+        out.setdefault(str(candidate_id), {})[str(family)] = float(value)
+    return out
+
+
+def class_preservation(manifest: pd.DataFrame) -> bool:
+    return bool(
+        manifest["primary_class"].isin(["valid_normal_base_case", "valid_violation_case"]).all()
+        and manifest.loc[manifest["primary_class"].eq("valid_violation_case"), "phase4_label_class"].eq("violation").all()
+        and manifest.loc[manifest["primary_class"].eq("valid_normal_base_case"), "phase4_label_class"].eq("normal").all()
+    )
+
+
+def class_counts(df: pd.DataFrame) -> dict[str, int]:
+    return dict(Counter(df["primary_class"].astype(str)))
+
+
+def label_counts(df: pd.DataFrame) -> dict[str, int]:
+    return dict(Counter(df["label_status"].astype(str)))
+
+
+def valid_violation_labels_preserved(steps: pd.DataFrame) -> bool:
+    rows = steps[steps["primary_class"].eq("valid_violation_case") & steps["converged"].astype(bool)]
+    return bool(rows["label_valid"].astype(bool).all()) if len(rows) else True
+
+
+def nonconverged_invalid(steps: pd.DataFrame) -> bool:
+    rows = steps[~steps["converged"].astype(bool)]
+    return bool((~rows["label_valid"].astype(bool)).all()) if len(rows) else True
+
+
+def critical_element_attribution(summary: pd.DataFrame) -> bool:
+    rows = summary[summary["overall_tier"].eq("violation")]
+    return bool(rows["critical_element_id"].astype(str).str.len().gt(0).all()) if len(rows) else True
+
+
+def critical_counts(summary: pd.DataFrame) -> dict[str, int]:
+    rows = summary[summary["critical_element_id"].astype(str).str.len().gt(0)]
+    return dict(Counter(rows["critical_element_type"].astype(str)))
+
+
+def candidate_class_leakage(manifest: pd.DataFrame, selection: pd.DataFrame) -> bool:
+    bad_ids = set(
+        selection.loc[
+            selection["modelling_artifact_needs_repair"] | selection["no_represented_load_review_only"],
+            "topology_candidate_id",
+        ].astype(str)
+    )
+    return bool(set(manifest["topology_candidate_id"].astype(str)) & bad_ids)
+
+
+def before_after_reported(results: pd.DataFrame) -> bool:
+    required = {
+        "before_v_min_pu",
+        "after_v_min_pu",
+        "before_line_loading_max_percent",
+        "after_line_loading_max_percent",
+        "before_trafo_loading_max_percent",
+        "after_trafo_loading_max_percent",
+    }
+    return required.issubset(results.columns) and len(results) == 3
+
+
+def is_threshold_pass(metrics: dict[str, Any]) -> bool:
+    return bool(
+        metrics.get("v_min_pu") is not None
+        and metrics.get("v_max_pu") is not None
+        and float(metrics["v_min_pu"]) >= V_MIN_THRESHOLD
+        and float(metrics["v_max_pu"]) <= V_MAX_THRESHOLD
+        and float(metrics.get("line_loading_max_percent") or 0.0) <= LINE_LOADING_THRESHOLD
+        and float(metrics.get("trafo_loading_max_percent") or 0.0) <= TRAFO_LOADING_THRESHOLD
+    )
+
+
+def improvement_score(before: dict[str, Any], after: dict[str, Any]) -> float:
+    score = 0.0
+    if before.get("v_min_pu") is not None and after.get("v_min_pu") is not None:
+        score += max(0.0, float(after["v_min_pu"]) - float(before["v_min_pu"]))
+    for key in ["line_loading_max_percent", "trafo_loading_max_percent"]:
+        if before.get(key) is not None and after.get(key) is not None:
+            score += max(0.0, (float(before[key]) - float(after[key])) / 100.0)
+    return score
+
+
+def safe_sub(a: Any, b: Any) -> float | None:
+    if a is None or b is None:
+        return None
+    return float(a) - float(b)
+
+
+def voltage_tier(metrics: dict[str, Any]) -> str:
+    if metrics.get("v_min_pu") is None:
+        return "nonconverged"
+    return "violation" if metrics["v_min_pu"] < V_MIN_THRESHOLD or metrics["v_max_pu"] > V_MAX_THRESHOLD else "normal"
+
+
+def thermal_tier(metrics: dict[str, Any]) -> str:
+    if metrics.get("line_loading_max_percent") is None:
+        return "nonconverged"
+    return "violation" if metrics["line_loading_max_percent"] > LINE_LOADING_THRESHOLD or metrics["trafo_loading_max_percent"] > TRAFO_LOADING_THRESHOLD else "normal"
+
+
+def overall_tier(metrics: dict[str, Any], converged: bool) -> str:
+    if not converged:
+        return "nonconverged"
+    return "violation" if voltage_tier(metrics) == "violation" or thermal_tier(metrics) == "violation" else "normal"
+
+
+def make_scenario_id(family: str, index: int, area_id: str) -> str:
+    clean_area = area_id.replace("-", "_").replace(":", "_")
+    return f"{family}__{index:03d}__phase3_9_secondary_area_{clean_area}"
+
+
+def extract_area_id(value: Any) -> str | None:
+    if value is None or pd.isna(value):
+        return None
+    match = AREA_RE.search(str(value))
+    return match.group(1) if match else None
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.write_text(json.dumps(clean(payload), indent=2, sort_keys=True, allow_nan=False), encoding="utf-8")
+
+
+def write_text(path: Path, value: str) -> None:
+    path.write_text(value, encoding="utf-8")
+
+
+def write_dataframe(df: pd.DataFrame, path: Path) -> None:
+    frame = df.copy()
+    for col in frame.columns:
+        if frame[col].map(lambda value: isinstance(value, (list, dict))).any():
+            frame[col] = frame[col].map(lambda value: json.dumps(clean(value)))
+    frame.to_parquet(path, index=False)
+
+
+def write_csv(df: pd.DataFrame, path: Path) -> None:
+    frame = df.copy()
+    for col in frame.columns:
+        if frame[col].map(lambda value: isinstance(value, (bytes, bytearray, list, dict))).any():
+            frame[col] = frame[col].map(lambda value: json.dumps(clean(value)) if not isinstance(value, (bytes, bytearray)) else "")
+    frame.to_csv(path, index=False)
+
+
+def records(df: pd.DataFrame) -> list[dict[str, Any]]:
+    return [clean(row) for row in df.to_dict("records")]
+
+
+def clean(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(k): clean(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [clean(item) for item in value]
+    if isinstance(value, tuple):
+        return [clean(item) for item in value]
+    if isinstance(value, (bytes, bytearray)):
+        return f"<{len(value)} bytes>"
+    if isinstance(value, pd.Timestamp):
+        return value.isoformat()
+    if value is None:
+        return None
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        pass
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, np.generic):
+        return clean(value.item())
+    return value
+
+
+def to_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        pass
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if math.isfinite(out) else None
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def rel(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+if __name__ == "__main__":
+    main()
