@@ -1,8 +1,10 @@
 #root {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 2rem;
-  text-align: center;
+  min-height: 100vh;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  text-align: left;
 }
 
 .logo {
@@ -39,4 +41,25 @@
 
 .read-the-docs {
   color: #888;
+}
+
+@keyframes final-twin-ev-pulse {
+  0% {
+    stroke-opacity: 0.55;
+    stroke-width: 1;
+  }
+  50% {
+    stroke-opacity: 1;
+    stroke-width: 3;
+  }
+  100% {
+    stroke-opacity: 0.55;
+    stroke-width: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .final-twin-ev-pulse {
+    animation: final-twin-ev-pulse 2.4s ease-in-out infinite;
+  }
 }

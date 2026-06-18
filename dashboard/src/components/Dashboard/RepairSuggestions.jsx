@@ -8,18 +8,6 @@ const RepairSuggestions = ({
   manifest,
   onScenarioChange,
 }) => {
-  // Guard: If no scenario selected or no payload loaded, show placeholder
-  if (!selectedScenarioId || !selectedScenarioPayload) {
-    return (
-      <div className="p-8">
-        <div className="bg-surface-container rounded-lg p-8 text-center">
-          <p className="text-on-surface-variant text-sm mb-2">🔧 Repair Suggestions</p>
-          <p className="text-on-surface-variant text-xs">Select a scenario from the overview map to view repair suggestions</p>
-        </div>
-      </div>
-    );
-  }
-
   const [repairState, setRepairState] = useState('pending'); // pending | accepted | rejected | simulated
   const payload = selectedScenarioPayload;
   const tier = payload?.overall_tier || 'safe';
@@ -29,13 +17,9 @@ const RepairSuggestions = ({
 
   const vMin = payload?.v_min || 1.0;
   const maxLoading = Math.max(payload?.max_line_loading || 0, payload?.max_trafo_loading || 0);
-  const stressMax = payload?.stress_max || 0;
   const nBusViolations = payload?.n_buses_violation || 0;
   const nTrafoViolations = payload?.n_trafos_violation || 0;
   const voltageThreshold = getVoltageThreshold(manifest);
-
-  // Find safe scenario for comparison
-  const safeScenario = scenarios.find(s => s.overall_tier === 'safe');
 
   // MOCK FALLBACK PATTERN: Metrics improvement from payload or calculated
   const operationalMargin = payload?.repair_metrics?.operational_margin 
@@ -84,7 +68,7 @@ const RepairSuggestions = ({
       });
     }
     return issues;
-  }, [payload, tier, nBusViolations, nTrafoViolations, vMin, voltageThreshold]);
+  }, [payload, isSafe, nBusViolations, nTrafoViolations, vMin, voltageThreshold]);
 
   // Repaired schedule actions (MOCK FALLBACK PATTERN)
   const repairActions = useMemo(() => {
@@ -117,7 +101,7 @@ const RepairSuggestions = ({
       desc: 'Maintained within 1% of nominal across all nodes.' 
     });
     return actions;
-  }, [payload, tier, nTrafoViolations, maxLoading]);
+  }, [payload, isSafe, nTrafoViolations, maxLoading]);
 
   // Advisory log entries
   const logEntries = useMemo(() => {
@@ -129,9 +113,14 @@ const RepairSuggestions = ({
       base.push({ time: '14:02:13', text: 'Operator accepted repair suggestion.', tag: 'OPERATOR', tagColor: 'text-secondary' });
     }
     base.push({ time: '14:02:11', text: 'Suggested repair logic generated via Heuristic-Engine-v4.', tag: 'SYSTEM', tagColor: 'text-on-surface-variant' });
-    base.push({ time: '14:02:08', text: `Grid ${isViolation ? 'violation' : isNear ? 'margin warning' : 'check'} detected: Feeder Segment ALPHA-9/${selectedScenarioId?.slice(0,4) || '4A'}.`, tag: 'SENSOR', tagColor: 'text-tertiary' });
+    base.push({
+      time: '14:02:08',
+      text: `Grid ${isViolation ? 'violation' : isNear ? 'margin warning' : 'check'} detected on surrogate feeder ${payload?.simbench_network_id || 'N/A'} at ${payload?.primary_injection_node || 'selected injection node'}.`,
+      tag: 'SENSOR',
+      tagColor: 'text-tertiary',
+    });
     return base;
-  }, [repairState, tier, selectedScenarioId]);
+  }, [payload, repairState, isViolation, isNear]);
 
   // Bar chart data for original vs repaired (MOCK FALLBACK PATTERN)
   const origBars = payload?.original_schedule_bars ?? [65, 80, 55, 90, 70, 45];
@@ -159,8 +148,38 @@ const RepairSuggestions = ({
     }
   };
 
+  if (!selectedScenarioId || !selectedScenarioPayload) {
+    return (
+      <div className="p-8">
+        <div className="bg-surface-container rounded-lg p-8 text-center">
+          <p className="text-on-surface-variant text-sm mb-2">🔧 Repair Suggestions</p>
+          <p className="text-on-surface-variant text-xs">Select a scenario from the overview map to view repair suggestions</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
+      <div className="flex justify-between items-center mb-4 bg-surface-container rounded-lg px-4 py-3">
+        <div>
+          <div className="text-[10px] uppercase tracking-widest text-on-surface-variant">Scenario Context</div>
+          <div className="text-sm text-on-surface mt-1">
+            {payload?.depot_name || 'Depot'} | {payload?.simbench_network_id || 'network'} | {selectedScenarioId}
+          </div>
+        </div>
+        <select
+          value={selectedScenarioId}
+          onChange={(e) => onScenarioChange && onScenarioChange(e.target.value)}
+          className="bg-surface-container-highest text-on-surface text-xs rounded px-3 py-2 border border-outline-variant/20 min-w-[260px]"
+        >
+          {(scenarios || []).map((scenario) => (
+            <option key={scenario.scenario_id} value={scenario.scenario_id}>
+              {scenario.depot_name || 'Depot'} | {scenario.scenario_family} | {scenario.overall_tier}
+            </option>
+          ))}
+        </select>
+      </div>
       {/* Header */}
       <div className="flex justify-between items-end mb-6">
         <div>
@@ -168,7 +187,7 @@ const RepairSuggestions = ({
           <p className="text-on-surface-variant mt-1">
             {isSafe
               ? 'No contingency detected. System operating within optimal parameters.'
-              : `Autonomous optimization logic for Alpha-9 feeder line contingency.`
+              : `Autonomous optimization logic for ${payload?.simbench_network_id || 'the selected surrogate feeder'} around ${payload?.primary_injection_node || 'the active injection node'}.`
             }
           </p>
         </div>
@@ -390,8 +409,8 @@ const RepairSuggestions = ({
             <div key={i} className="flex items-start gap-4">
               <span className="text-[10px] mono text-on-surface-variant whitespace-nowrap">{entry.time}</span>
               <span className="text-xs text-on-surface flex-1">
-                {entry.text.split(/(Heuristic-Engine-v4|ALPHA-9)/g).map((part, j) =>
-                  (part === 'Heuristic-Engine-v4' || part === 'ALPHA-9')
+                {entry.text.split(/(Heuristic-Engine-v4|MV\d+\.\d+|LV\d+\.\d+|EHV\d+|HV\d+)/g).map((part, j) =>
+                  (part === 'Heuristic-Engine-v4' || /^(MV\d+\.\d+|LV\d+\.\d+|EHV\d+|HV\d+)$/.test(part))
                     ? <strong key={j} className="text-secondary">{part}</strong>
                     : part
                 )}

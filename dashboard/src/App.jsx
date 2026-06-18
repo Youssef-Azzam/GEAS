@@ -1,10 +1,14 @@
-import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, Suspense, lazy, useMemo } from 'react';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import LoginPage from './components/Layout/LoginPage';
 import Layout from './components/Layout/Layout';
 import FeederOverview from './components/Dashboard/FeederOverview';
-import SlidingPanel from './components/Panel/SlidingPanel';
 import TimeSlider from './components/Controls/TimeSlider';
 import { ToastContainer } from './components/Layout/Toast';
-import { loadAllInitialData, loadScenarioPayload } from './data/loadPhase1';
+import { getActiveBundleInfo, loadAllInitialData, loadScenarioPayload } from './data/loadPhase1';
+import FinalTwinExplorer from './components/FinalTwin/FinalTwinExplorer';
+import Phase39RehearsalExplorer from './components/FinalTwin/Phase39RehearsalExplorer';
+import AdvisoryRuntimeDashboard from './components/Dashboard/AdvisoryRuntimeDashboard';
 
 // Lazy-loaded tabs — only fetched when the user navigates to them
 const VerdictAnalysis = lazy(() => import('./components/Dashboard/VerdictAnalysis'));
@@ -51,7 +55,10 @@ class TabErrorBoundary extends React.Component {
   }
 }
 
-function App() {
+// Inner dashboard — only rendered after authentication
+function Dashboard() {
+  const bundleInfo = useMemo(() => getActiveBundleInfo(), []);
+
   // Data state
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -67,7 +74,13 @@ function App() {
   const [selectedCluster, setSelectedCluster] = useState(null);
 
   // Tab navigation state
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('tab') || 'overview';
+    } catch {
+      return 'overview';
+    }
+  });
 
   // Time navigation state
   const [currentTimestep, setCurrentTimestep] = useState(0);
@@ -149,11 +162,45 @@ function App() {
   // Get time parameters from manifest
   const totalSteps = manifest?.horizon_steps || 96;
   const stepMinutes = manifest?.time_resolution_minutes || 15;
+  const healthState = useMemo(() => {
+    const tier = selectedScenarioPayload?.overall_tier;
+    if (tier === 'violation') {
+      return {
+        label: 'Critical',
+        accent: '#ef4444',
+        depotName: selectedScenarioPayload?.depot_name,
+        scenarioId: selectedScenarioId,
+        networkId: selectedScenarioPayload?.simbench_network_id,
+        bundleLabel: manifest?.version,
+        bundleMode: bundleInfo.key,
+      };
+    }
+    if (tier === 'near') {
+      return {
+        label: 'Stressed',
+        accent: '#eab308',
+        depotName: selectedScenarioPayload?.depot_name,
+        scenarioId: selectedScenarioId,
+        networkId: selectedScenarioPayload?.simbench_network_id,
+        bundleLabel: manifest?.version,
+        bundleMode: bundleInfo.key,
+      };
+    }
+    return {
+      label: selectedScenarioId ? 'Nominal' : 'Awaiting Scenario',
+      accent: selectedScenarioId ? '#22c55e' : '#60d4fb',
+      depotName: selectedScenarioPayload?.depot_name,
+      scenarioId: selectedScenarioId,
+      networkId: selectedScenarioPayload?.simbench_network_id,
+      bundleLabel: manifest?.version,
+      bundleMode: bundleInfo.key,
+    };
+  }, [selectedScenarioId, selectedScenarioPayload, manifest, bundleInfo.key]);
 
   // Loading state
   if (loading) {
     return (
-      <Layout>
+      <Layout healthState={healthState}>
         <div className="loading-container">
           <div className="loading-spinner"></div>
           <p>Loading grid data...</p>
@@ -165,7 +212,7 @@ function App() {
   // Error state
   if (error) {
     return (
-      <Layout>
+      <Layout healthState={healthState}>
         <div className="error-container">
           <h2>Failed to load dashboard data</h2>
           <p>{error}</p>
@@ -176,7 +223,7 @@ function App() {
   }
 
   return (
-    <Layout activeTab={activeTab} onTabSelect={setActiveTab}>
+    <Layout activeTab={activeTab} onTabSelect={setActiveTab} healthState={healthState}>
       {activeTab === 'overview' && (
         <FeederOverview
           nodes={nodes}
@@ -188,6 +235,8 @@ function App() {
           manifest={manifest}
           onScenarioChange={handleScenarioChange}
           onClusterSelect={handleClusterSelect}
+          selectedCluster={selectedCluster}
+          onCloseCluster={() => setSelectedCluster(null)}
           currentTimestep={currentTimestep}
         />
       )}
@@ -226,6 +275,7 @@ function App() {
               selectedScenarioId={selectedScenarioId}
               selectedScenarioPayload={selectedScenarioPayload}
               manifest={manifest}
+              onScenarioChange={handleScenarioChange}
             />
           </Suspense>
         </TabErrorBoundary>
@@ -251,22 +301,38 @@ function App() {
           />
         </div>
       )}
-
-      {activeTab === 'overview' && (
-        <SlidingPanel
-          isOpen={!!selectedCluster}
-          cluster={selectedCluster}
-          scenarioPayload={selectedScenarioPayload}
-          currentTimestep={currentTimestep}
-          stepMinutes={stepMinutes}
-          onClose={() => setSelectedCluster(null)}
-        />
-      )}
-      
       {/* Toast notification container */}
       <ToastContainer />
     </Layout>
   );
 }
 
-export default App;
+// Root app — gate behind auth
+function App() {
+  const { isAuthenticated } = useAuth();
+  const normalizedPath = window.location.pathname.replace(/\/+$/, '') || '/';
+  const defaultDashboard = import.meta.env.VITE_DEFAULT_DASHBOARD || '';
+  const advisoryRuntimeDefault = defaultDashboard === 'advisory-runtime';
+  const isLegacyDashboardRoute = normalizedPath === '/legacy-dashboard';
+  const isPhase39RehearsalRoute = normalizedPath === '/phase39-rehearsal';
+  const isAdvisoryRuntimeRoute = normalizedPath === '/advisory-runtime';
+  const isHomeRoute = normalizedPath === '/';
+  const isFinalTwinRoute = normalizedPath === '/final-twin';
+  const isRetiredPhaseRoute = ['/front-phase2', '/front-phase3', '/front-phase35', '/front-phase4'].includes(normalizedPath);
+  if (!isAuthenticated) return <LoginPage />;
+  if (advisoryRuntimeDefault && (isHomeRoute || isAdvisoryRuntimeRoute)) return <AdvisoryRuntimeDashboard />;
+  if (isAdvisoryRuntimeRoute) return <AdvisoryRuntimeDashboard />;
+  if (isLegacyDashboardRoute || isPhase39RehearsalRoute) return <AdvisoryRuntimeDashboard />;
+  if (isHomeRoute || isFinalTwinRoute || isRetiredPhaseRoute) return <FinalTwinExplorer />;
+  if (advisoryRuntimeDefault) return <AdvisoryRuntimeDashboard />;
+  return <FinalTwinExplorer />;
+}
+
+// Wrap everything in the AuthProvider
+export default function Root() {
+  return (
+    <AuthProvider>
+      <App />
+    </AuthProvider>
+  );
+}

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 
 /**
  * Virtual scrolling scenario selector for large scenario lists
@@ -137,7 +137,7 @@ const VirtualScenarioSelector = ({
             <div style={{ height: `${visibleStart * ITEM_HEIGHT}px` }} />
 
             {/* Visible items */}
-            {visibleItems.map((scenario, idx) => (
+            {visibleItems.map((scenario) => (
               <div
                 key={scenario.scenario_id}
                 onClick={() => {

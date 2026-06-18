@@ -1,24 +1,27 @@
 import React, { useMemo } from 'react';
 import { getVoltageThreshold } from '../../data/thresholds';
 
+function shortNodeId(value) {
+  const text = String(value || '');
+  return text.length > 20 ? `${text.slice(0, 20)}...` : text;
+}
+
+function topologyNodeLabel(node, payload) {
+  if (!node) return null;
+  if (node.node_type === 'depot') return payload?.depot_name || 'Depot';
+  if (node.node_type === 'ukpn_anchor') return 'UKPN anchor';
+  if (node.label === payload?.primary_injection_node) return 'Primary injection';
+  if (node.label === payload?.secondary_injection_node) return 'Secondary injection';
+  return null;
+}
+
 const AuditMonitoring = ({
   scenarios = [],
   selectedScenarioId,
   selectedScenarioPayload,
   manifest,
+  onScenarioChange,
 }) => {
-  // Guard: If no scenario selected or no payload loaded, show placeholder
-  if (!selectedScenarioId || !selectedScenarioPayload) {
-    return (
-      <div className="p-8">
-        <div className="bg-surface-container rounded-lg p-8 text-center">
-          <p className="text-on-surface-variant text-sm mb-2">📋 Audit Monitoring</p>
-          <p className="text-on-surface-variant text-xs">Select a scenario from the overview map to view audit monitoring</p>
-        </div>
-      </div>
-    );
-  }
-
   const payload = selectedScenarioPayload;
   const tier = payload?.overall_tier || 'safe';
   const isViolation = tier === 'violation';
@@ -85,7 +88,18 @@ const AuditMonitoring = ({
       timestamp: '2023-10-24 13:50:44.17', status: 'Verified', statusColor: 'text-secondary', statusBg: 'bg-secondary-container/10'
     });
     return entries;
-  }, [payload, tier, selectedScenarioId]);
+  }, [payload, isViolation, isNear, selectedScenarioId]);
+
+  if (!selectedScenarioId || !selectedScenarioPayload) {
+    return (
+      <div className="p-8">
+        <div className="bg-surface-container rounded-lg p-8 text-center">
+          <p className="text-on-surface-variant text-sm mb-2">📋 Audit Monitoring</p>
+          <p className="text-on-surface-variant text-xs">Select a scenario from the overview map to view audit monitoring</p>
+        </div>
+      </div>
+    );
+  }
 
   // Interactive button handler: Export Audit Trail
   const handleExportAudit = () => {
@@ -114,6 +128,25 @@ const AuditMonitoring = ({
 
   return (
     <>
+      <div className="flex justify-between items-center mb-4 bg-surface-container rounded-lg px-4 py-3">
+        <div>
+          <div className="text-[10px] uppercase tracking-widest text-on-surface-variant">Scenario Context</div>
+          <div className="text-sm text-on-surface mt-1">
+            {payload?.depot_name || 'Depot'} | {payload?.simbench_network_id || 'network'} | {selectedScenarioId}
+          </div>
+        </div>
+        <select
+          value={selectedScenarioId}
+          onChange={(e) => onScenarioChange && onScenarioChange(e.target.value)}
+          className="bg-surface-container-highest text-on-surface text-xs rounded px-3 py-2 border border-outline-variant/20 min-w-[260px]"
+        >
+          {(scenarios || []).map((scenario) => (
+            <option key={scenario.scenario_id} value={scenario.scenario_id}>
+              {scenario.depot_name || 'Depot'} | {scenario.scenario_family} | {scenario.overall_tier}
+            </option>
+          ))}
+        </select>
+      </div>
       <div className="flex items-end justify-between mb-8">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-on-surface uppercase mb-1">Audit &amp; Monitoring</h1>
@@ -169,7 +202,7 @@ const AuditMonitoring = ({
           <div className="p-4 border-b border-outline-variant/10 flex justify-between items-center">
             <span className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Active Topology</span>
             <span className="text-[10px] mono px-2 py-0.5 bg-secondary-container/10 text-secondary rounded">
-              NODE: {payload?.active_node_id ?? 'ALPHA-9'}
+              NET: {payload?.simbench_network_id ?? 'N/A'}
             </span>
           </div>
           <div className="flex-1 relative min-h-[160px] bg-[#0d1117] flex items-center justify-center p-4">
@@ -187,12 +220,20 @@ const AuditMonitoring = ({
                         cx={node.x ?? 50}
                         cy={node.y ?? 50}
                         r="3"
-                        fill={node.status === 'violation' ? '#ef4444' : node.status === 'warning' ? '#f59e0b' : '#22c55e'}
+                        fill={
+                          node.label === payload?.primary_injection_node || node.label === payload?.secondary_injection_node
+                            ? '#60a5fa'
+                            : node.status === 'violation'
+                              ? '#ef4444'
+                              : node.status === 'warning'
+                                ? '#f59e0b'
+                                : '#22c55e'
+                        }
                         className={node.status === 'violation' ? 'animate-pulse' : ''}
                       />
-                      {node.label && (
+                      {topologyNodeLabel(node, payload) && (
                         <text x={node.x ?? 50} y={(node.y ?? 50) + 8} fontSize="4" fill="#94a3b8" textAnchor="middle">
-                          {node.label}
+                          {topologyNodeLabel(node, payload)}
                         </text>
                       )}
                     </g>
@@ -225,13 +266,20 @@ const AuditMonitoring = ({
           </div>
           <div className="p-4 bg-surface-container-high grid grid-cols-2 gap-2">
             <div className="text-center p-2 bg-surface-container-lowest rounded">
+              <div className="text-[8px] uppercase text-outline">Selected Node</div>
+              <div className={`text-xs mono ${isViolation ? 'text-error' : 'text-secondary'}`}>{shortNodeId(payload?.primary_injection_node || payload?.active_node_id || 'N/A')}</div>
+            </div>
+            <div className="text-center p-2 bg-surface-container-lowest rounded">
               <div className="text-[8px] uppercase text-outline">Load Cap</div>
               <div className={`text-xs mono ${isViolation ? 'text-error' : 'text-secondary'}`}>{maxLoading.toFixed(1)}%</div>
             </div>
-            <div className="text-center p-2 bg-surface-container-lowest rounded">
+            <div className="text-center p-2 bg-surface-container-lowest rounded col-span-2">
               <div className="text-[8px] uppercase text-outline">V Min</div>
               <div className={`text-xs mono ${vMin < voltageThreshold ? 'text-error' : vMin < (voltageThreshold + 0.02) ? 'text-tertiary' : 'text-secondary'}`}>
                 {vMin.toFixed(3)} pu
+              </div>
+              <div className="text-[9px] text-on-surface-variant mt-2">
+                Simplified schematic of the selected surrogate feeder, not the geographic city map.
               </div>
             </div>
           </div>

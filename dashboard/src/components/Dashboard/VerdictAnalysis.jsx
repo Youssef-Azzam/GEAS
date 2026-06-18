@@ -1,6 +1,21 @@
 import React, { useMemo, useState } from 'react';
 import { getVoltageThreshold } from '../../data/thresholds';
 
+function shortNodeId(value) {
+  const text = String(value || '');
+  return text.length > 20 ? `${text.slice(0, 20)}...` : text;
+}
+
+function topologyNodeLabel(node, payload, worstBusName) {
+  if (!node) return null;
+  if (node.node_type === 'depot') return payload?.depot_name || 'Depot';
+  if (node.node_type === 'ukpn_anchor') return 'UKPN anchor';
+  if (node.label === payload?.primary_injection_node) return 'Primary injection';
+  if (node.label === payload?.secondary_injection_node) return 'Secondary injection';
+  if (node.label === worstBusName) return `Critical bus: ${shortNodeId(node.label)}`;
+  return null;
+}
+
 const VerdictAnalysis = ({
   scenarios = [],
   selectedScenarioId,
@@ -8,18 +23,6 @@ const VerdictAnalysis = ({
   manifest,
   onScenarioChange,
 }) => {
-  // Guard: If no scenario selected or no payload loaded, show placeholder
-  if (!selectedScenarioId || !selectedScenarioPayload) {
-    return (
-      <div className="p-8">
-        <div className="bg-surface-container rounded-lg p-8 text-center">
-          <p className="text-on-surface-variant text-sm mb-2">📊 Verdict Analysis</p>
-          <p className="text-on-surface-variant text-xs">Select a scenario from the overview map to view verdict analysis</p>
-        </div>
-      </div>
-    );
-  }
-
   const [manualOverride, setManualOverride] = useState(false);
   const payload = selectedScenarioPayload;
   const tier = payload?.overall_tier || 'safe';
@@ -59,8 +62,9 @@ const VerdictAnalysis = ({
     return { idx: minIdx, voltage: minVal };
   }, [payload]);
 
-  const worstBusName = worstBusIdx && manifest?.bus_order?.[worstBusIdx.idx]
-    ? String(manifest.bus_order[worstBusIdx.idx]) : 'N/A';
+  const activeBusOrder = payload?.bus_order || manifest?.bus_order || [];
+  const worstBusName = worstBusIdx && activeBusOrder?.[worstBusIdx.idx]
+    ? String(activeBusOrder[worstBusIdx.idx]) : 'N/A';
 
   // Build loading profile bars (sample 24 values from line loading)
   const loadingBars = useMemo(() => {
@@ -183,8 +187,8 @@ const VerdictAnalysis = ({
       },
       affected_zone: affectedZone,
       criticality: criticalityLevel,
-      confidence_score: confidenceScore,
-      time_window: timeWindow,
+      confidence_score: confidence,
+      time_window: violationTimeWindow,
     };
     
     // Download as JSON
@@ -214,8 +218,38 @@ const VerdictAnalysis = ({
     }
   };
 
+  if (!selectedScenarioId || !selectedScenarioPayload) {
+    return (
+      <div className="p-8">
+        <div className="bg-surface-container rounded-lg p-8 text-center">
+          <p className="text-on-surface-variant text-sm mb-2">📊 Verdict Analysis</p>
+          <p className="text-on-surface-variant text-xs">Select a scenario from the overview map to view verdict analysis</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
+      <div className="flex justify-between items-center mb-4 bg-surface-container rounded-lg px-4 py-3">
+        <div>
+          <div className="text-[10px] uppercase tracking-widest text-on-surface-variant">Scenario Context</div>
+          <div className="text-sm text-on-surface mt-1">
+            {payload?.depot_name || 'Depot'} | {payload?.simbench_network_id || 'network'} | {selectedScenarioId}
+          </div>
+        </div>
+        <select
+          value={selectedScenarioId}
+          onChange={(e) => onScenarioChange && onScenarioChange(e.target.value)}
+          className="bg-surface-container-highest text-on-surface text-xs rounded px-3 py-2 border border-outline-variant/20 min-w-[260px]"
+        >
+          {(scenarios || []).map((scenario) => (
+            <option key={scenario.scenario_id} value={scenario.scenario_id}>
+              {scenario.depot_name || 'Depot'} | {scenario.scenario_family} | {scenario.overall_tier}
+            </option>
+          ))}
+        </select>
+      </div>
       <div className="flex flex-col gap-6 h-full">
         {/* Top row: Decision Engine + Topology */}
         <div className="grid grid-cols-12 gap-6 items-start">
@@ -257,8 +291,13 @@ const VerdictAnalysis = ({
             <div className="absolute inset-0 p-6 flex flex-col justify-between">
               <div className="flex justify-between items-start">
                 <div className="bg-surface-container-high/80 backdrop-blur-md p-4 rounded border border-outline-variant/10">
-                  <h3 className="text-xs font-bold text-secondary mb-1">SUB-GRID TOPOLOGY</h3>
-                  <p className="font-label text-[10px] text-on-surface-variant">Live Topology Mapping | Feeder Alpha-9</p>
+                  <h3 className="text-xs font-bold text-secondary mb-1">ACTIVE TOPOLOGY SNAPSHOT</h3>
+                  <p className="font-label text-[10px] text-on-surface-variant">
+                    {payload?.depot_name || 'Depot'} | SimBench {payload?.simbench_network_id || 'surrogate'} | {payload?.scenario_family || 'scenario'}
+                  </p>
+                  <p className="font-label text-[10px] text-on-surface-variant mt-2 max-w-[320px] leading-relaxed">
+                    This is a simplified schematic of the currently selected surrogate feeder, not the geographic map. It highlights the chosen injection path and the critical bus when the scenario is stressed.
+                  </p>
                 </div>
                 {(isViolation || isNear) && (
                   <div className="flex flex-col gap-2">
@@ -301,13 +340,15 @@ const VerdictAnalysis = ({
                       {payload.topology_nodes.map((node, idx) => (
                         <div key={`node-${idx}`} className="absolute" style={{left: `${node.x ?? 50}%`, top: `${node.y ?? 50}%`, transform: 'translate(-50%, -50%)'}}>
                           <div className={`w-3 h-3 rounded-full ${
+                            node.label === worstBusName ? 'bg-error animate-pulse' :
+                            node.label === payload?.primary_injection_node || node.label === payload?.secondary_injection_node ? 'bg-secondary animate-pulse' :
                             node.status === 'violation' ? 'bg-error animate-pulse' : 
                             node.status === 'warning' ? 'bg-tertiary animate-pulse' : 
                             'bg-secondary/60'
                           }`}></div>
-                          {node.label && (
+                          {topologyNodeLabel(node, payload, worstBusName) && (
                             <div className="absolute bg-surface-container-high/90 backdrop-blur-sm px-2 py-0.5 rounded text-[8px] whitespace-nowrap" style={{top: '-20px', left: '50%', transform: 'translateX(-50%)'}}>
-                              {node.label}
+                              {topologyNodeLabel(node, payload, worstBusName)}
                             </div>
                           )}
                         </div>
@@ -347,7 +388,7 @@ const VerdictAnalysis = ({
               <div className="flex justify-end">
                 <div className={`${isViolation ? 'bg-error/10 border-error/20' : 'bg-secondary/10 border-secondary/20'} backdrop-blur-sm px-3 py-1.5 rounded border`}>
                   <span className={`font-label text-[10px] ${isViolation ? 'text-error' : 'text-secondary'}`}>
-                    TARGET BUS: {worstBusName.slice(0, 20)}
+                    {isViolation ? `Critical bus: ${shortNodeId(worstBusName)}` : `Primary injection: ${shortNodeId(payload?.primary_injection_node || worstBusName)}`}
                   </span>
                 </div>
               </div>

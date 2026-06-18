@@ -11,6 +11,27 @@ import {
     Legend,
 } from 'recharts';
 
+function CustomTooltip({ active, payload, label, stepMinutes, yLabel }) {
+    if (!active || !payload?.length) return null;
+    const totalMinutes = label * stepMinutes;
+    const hours = Math.floor(totalMinutes / 60) % 24;
+    const minutes = totalMinutes % 60;
+    const timeStr = `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
+    return (
+        <div style={{
+            background: 'rgba(15, 23, 42, 0.95)',
+            padding: '8px 12px',
+            borderRadius: '4px',
+            border: '1px solid #334155',
+            color: '#f1f5f9',
+            fontSize: '12px',
+        }}>
+            <div style={{ fontWeight: 'bold', marginBottom: '4px' }}>{timeStr}</div>
+            <div>{yLabel}: {Number(payload[0].value).toFixed(4)}</div>
+        </div>
+    );
+}
+
 /**
  * Time series chart for displaying scenario metrics over time.
  * Shows voltage, loading, or stress traces with threshold lines.
@@ -31,31 +52,6 @@ const TimeSeriesChart = ({
         const totalMinutes = step * stepMinutes;
         const hours = Math.floor(totalMinutes / 60) % 24;
         return `${hours}:00`;
-    };
-
-    // Custom tooltip
-    const CustomTooltip = ({ active, payload, label }) => {
-        if (active && payload && payload.length) {
-            const totalMinutes = label * stepMinutes;
-            const hours = Math.floor(totalMinutes / 60) % 24;
-            const minutes = totalMinutes % 60;
-            const timeStr = `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
-
-            return (
-                <div style={{
-                    background: 'rgba(15, 23, 42, 0.95)',
-                    padding: '8px 12px',
-                    borderRadius: '4px',
-                    border: '1px solid #334155',
-                    color: '#f1f5f9',
-                    fontSize: '12px',
-                }}>
-                    <div style={{ fontWeight: 'bold', marginBottom: '4px' }}>{timeStr}</div>
-                    <div>{yLabel}: {payload[0].value.toFixed(4)}</div>
-                </div>
-            );
-        }
-        return null;
     };
 
     return (
@@ -84,7 +80,7 @@ const TimeSeriesChart = ({
                         fontSize={10}
                         width={40}
                     />
-                    <Tooltip content={<CustomTooltip />} />
+                    <Tooltip content={<CustomTooltip stepMinutes={stepMinutes} yLabel={yLabel} />} />
 
                     {/* Threshold lines */}
                     {thresholds.map((th, i) => (
@@ -212,6 +208,74 @@ export const StressChart = ({ timeseries, currentStep, stepMinutes = 15 }) => {
                 { value: 5, color: '#ef4444', label: 'Critical' },
             ]}
         />
+    );
+};
+
+export const LoadCompositionChart = ({ timeseries, currentStep, stepMinutes = 15 }) => {
+    if (!timeseries?.background_kw && !timeseries?.ev_kw) return null;
+
+    const bg = timeseries.background_kw || [];
+    const ev = timeseries.ev_kw || [];
+    const maxLen = Math.max(bg.length, ev.length);
+    const data = Array.from({ length: maxLen }, (_, i) => ({
+        t: i,
+        background_mw: (bg[i] || 0) / 1000,
+        ev_mw: (ev[i] || 0) / 1000,
+        total_mw: ((bg[i] || 0) + (ev[i] || 0)) / 1000,
+    }));
+
+    const formatTime = (step) => {
+        const totalMinutes = step * stepMinutes;
+        const hours = Math.floor(totalMinutes / 60) % 24;
+        const minutes = totalMinutes % 60;
+        return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
+    };
+
+    return (
+        <div style={{ marginBottom: '16px' }}>
+            <div style={{
+                fontSize: '12px',
+                fontWeight: 'bold',
+                color: '#e2e8f0',
+                marginBottom: '8px',
+            }}>
+                Injected Load Composition (MW)
+            </div>
+            <ResponsiveContainer width="100%" height={220}>
+                <LineChart data={data} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                    <XAxis
+                        dataKey="t"
+                        tickFormatter={formatTime}
+                        stroke="#64748b"
+                        fontSize={10}
+                        tickCount={6}
+                    />
+                    <YAxis
+                        stroke="#64748b"
+                        fontSize={10}
+                        width={48}
+                    />
+                    <Tooltip />
+                    <Legend />
+                    {currentStep !== null && (
+                        <ReferenceLine
+                            x={currentStep}
+                            stroke="#f59e0b"
+                            strokeWidth={2}
+                            label={{
+                                value: '▼',
+                                fill: '#f59e0b',
+                                position: 'top',
+                            }}
+                        />
+                    )}
+                    <Line type="monotone" dataKey="background_mw" stroke="#60a5fa" strokeWidth={2} dot={false} name="Background MW" />
+                    <Line type="monotone" dataKey="ev_mw" stroke="#22c55e" strokeWidth={2} dot={false} name="EV MW" />
+                    <Line type="monotone" dataKey="total_mw" stroke="#f97316" strokeWidth={2.5} dot={false} name="Total MW" />
+                </LineChart>
+            </ResponsiveContainer>
+        </div>
     );
 };
 

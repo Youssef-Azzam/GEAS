@@ -63,3 +63,15 @@ button {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--border-subtle); 
 }
+
+/* Hide scrollbar chrome for panel chart/metrics content while preserving scrolling. */
+.panel-scroll-hidden {
+  scrollbar-width: none;      /* Firefox */
+  -ms-overflow-style: none;   /* IE/Edge legacy */
+}
+
+.panel-scroll-hidden::-webkit-scrollbar {
+  display: none;              /* Chrome/Safari/Edge */
+  width: 0;
+  height: 0;
+}
