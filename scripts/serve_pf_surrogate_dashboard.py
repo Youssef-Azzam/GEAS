@@ -1761,3 +1761,875 @@ def _series_from_subset(subset: dict) -> dict:
         "loading": sorted(loading, key=lambda row: row["step"]),
         "load": sorted(load, key=lambda row: row["step"]),
     }
+
+
+def _current_or_extreme_rows(subset: dict, step: int) -> dict:
+    bus_rows = [row for row in subset.get("bus_step_results", []) if _step_value(row) == step]
+    line_rows = [row for row in subset.get("line_step_results", []) if _step_value(row) == step]
+    trafo_rows = [row for row in subset.get("trafo_step_results", []) if _step_value(row) == step]
+    load_rows = [row for row in subset.get("asset_step_loads", []) + subset.get("injections", []) if _step_value(row) == step]
+    min_voltage = None
+    for row in subset.get("bus_step_results", []):
+        try:
+            value = float(row.get("vm_pu"))
+        except Exception:
+            continue
+        min_voltage = value if min_voltage is None else min(min_voltage, value)
+    max_loading = None
+    for row in subset.get("line_step_results", []) + subset.get("trafo_step_results", []):
+        try:
+            value = float(row.get("loading_percent"))
+        except Exception:
+            continue
+        max_loading = value if max_loading is None else max(max_loading, value)
+    current_p = 0.0
+    current_q = 0.0
+    has_load = False
+    for row in load_rows:
+        for key in ["active_power_kw", "p_kw"]:
+            if _is_present(row.get(key)):
+                current_p += float(row.get(key))
+                has_load = True
+                break
+        for key in ["reactive_power_kvar", "q_kvar"]:
+            if _is_present(row.get(key)):
+                current_q += float(row.get(key))
+                break
+    return {
+        "bus_rows": bus_rows,
+        "line_rows": line_rows,
+        "trafo_rows": trafo_rows,
+        "load_rows": load_rows,
+        "min_voltage": min_voltage,
+        "max_loading": max_loading,
+        "current_p_kw": current_p if has_load else None,
+        "current_q_kvar": current_q if has_load else None,
+    }
+
+
+def _json_list(value) -> list:
+    if not _is_present(value):
+        return []
+    if isinstance(value, list):
+        return value
+    try:
+        parsed = json.loads(str(value))
+    except Exception:
+        return []
+    return parsed if isinstance(parsed, list) else []
+
+
+def _json_count_map(value) -> dict:
+    if not _is_present(value):
+        return {}
+    if isinstance(value, dict):
+        raw = value
+    else:
+        try:
+            raw = json.loads(str(value))
+        except Exception:
+            return {}
+    result: dict[str, float] = {}
+    for key, count in raw.items():
+        parsed = _number_from_text(count)
+        if parsed is None:
+            continue
+        result[str(key)] = result.get(str(key), 0.0) + parsed
+    return result
+
+
+def _merge_count_maps(rows: list[dict], field: str) -> dict:
+    merged: dict[str, float] = {}
+    for row in rows:
+        for key, count in _json_count_map(row.get(field)).items():
+            merged[key] = merged.get(key, 0.0) + count
+    return {key: int(value) if float(value).is_integer() else value for key, value in sorted(merged.items())}
+
+
+def _trace_row_number(row: dict, keys: list[str]) -> float | None:
+    for key in keys:
+        value = row.get(key)
+        if not _is_present(value):
+            continue
+        parsed = _number_from_text(value)
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def _is_ev_trace_row(row: dict) -> bool:
+    joined = " ".join(str(row.get(key) or "").lower() for key in [
+        "injection_type",
+        "component",
+        "profile_source",
+        "ev_profile_source",
+        "source_dataset",
+        "load_class",
+        "asset_type",
+        "synthetic_ev_session",
+    ])
+    return "ev" in joined or "charger" in joined or "charge" in joined
+
+
+def _station_trace_time_series(rows: list[dict]) -> list[dict]:
+    by_step: dict[int, dict] = {}
+    for row in rows:
+        step = _step_value(row)
+        if step is None:
+            continue
+        current = by_step.setdefault(step, {
+            "step": step,
+            "active_power_kw": 0.0,
+            "reactive_power_kvar": 0.0,
+            "row_count": 0,
+        })
+        p_kw = _trace_row_number(row, ["active_power_kw", "p_kw", "ev_kw", "p_mw"])
+        q_kvar = _trace_row_number(row, ["reactive_power_kvar", "q_kvar", "q_mvar"])
+        if p_kw is not None and "p_mw" in row and not any(key in row for key in ["active_power_kw", "p_kw", "ev_kw"]):
+            p_kw *= 1000.0
+        if q_kvar is not None and "q_mvar" in row and not any(key in row for key in ["reactive_power_kvar", "q_kvar"]):
+            q_kvar *= 1000.0
+        if p_kw is not None:
+            current["active_power_kw"] += p_kw
+        if q_kvar is not None:
+            current["reactive_power_kvar"] += q_kvar
+        current["row_count"] += 1
+    return [
+        {
+            "step": step,
+            "active_power_kw": round(row["active_power_kw"], 6),
+            "reactive_power_kvar": round(row["reactive_power_kvar"], 6),
+            "row_count": row["row_count"],
+        }
+        for step, row in sorted(by_step.items())
+    ]
+
+
+def _station_trace_session_ids(rows: list[dict]) -> list[str]:
+    ids: set[str] = set()
+    for row in rows:
+        for value in _json_list(row.get("session_ids_json")):
+            if _is_present(value):
+                ids.add(str(value))
+        for key in ["session_id", "ev_session_id", "customer_session_id"]:
+            if _is_present(row.get(key)):
+                ids.add(str(row.get(key)))
+    return sorted(ids)
+
+
+def _station_trace_payload(
+    cache: AreaCache,
+    session: dict | None,
+    region_key: str,
+    station_id: str,
+    *,
+    scenario_id: str | None = None,
+    bundle_key: str = "v3",
+    extra_values: set[str] | None = None,
+) -> dict:
+    bundle = cache.get_area_bundle(region_key)
+    resolved_type, record, source_table = _find_object_record(bundle, "ev_station", station_id)
+    values = _object_id_values(record, station_id) | {str(value) for value in (extra_values or set()) if _is_present(value)}
+    station_metadata = _station_metadata_for_record(cache, record, station_id)
+    safe_scenario_id = _safe_key(str(scenario_id)) if scenario_id else None
+    scenario_payload = None
+    scenario_error = None
+    if safe_scenario_id:
+        try:
+            scenario_payload = cache._scenario_payload(region_key, safe_scenario_id, detail_level="full")
+        except Exception as exc:
+            scenario_error = repr(exc)
+
+    subset = _scenario_subset_for_object(scenario_payload, resolved_type, values)
+    direct_rows = subset.get("asset_step_loads", []) + subset.get("injections", [])
+    component_rows = [
+        row for row in (scenario_payload or {}).get("injection_component_totals", []) or []
+        if _matches_any(row, ["asset_id", "synthetic_bus_id", "simbench_node_id", "electrical_node_id", "station_id"], values)
+    ]
+    if component_rows:
+        direct_rows = direct_rows + component_rows
+
+    all_ev_rows = [
+        row for row in ((scenario_payload or {}).get("asset_step_loads", []) or [])
+        + ((scenario_payload or {}).get("injection_component_totals", []) or [])
+        if _is_ev_trace_row(row)
+    ]
+    used_rows = direct_rows if direct_rows else all_ev_rows
+    time_series = _station_trace_time_series(used_rows)
+    session_ids = _station_trace_session_ids(direct_rows)
+    resolved_scenario_id = str((scenario_payload or {}).get("scenario_id") or scenario_id or "")
+
+    if not safe_scenario_id:
+        mode = "not_loaded"
+        source_status = "not loaded"
+        message = "No scenario_id was supplied, so the support API did not attach a PF replay trace."
+    elif scenario_error:
+        mode = "unavailable"
+        source_status = "missing"
+        message = f"Scenario replay unavailable: {scenario_error}"
+    elif direct_rows and session_ids:
+        mode = "scenario_session_ids"
+        source_status = "scenario-derived"
+        message = "Scenario injection rows include session identifiers, but no complete station-level ledger is joined."
+    elif direct_rows:
+        mode = "station_pcc_trace"
+        source_status = "scenario-derived"
+        message = "Station/PCC injection trace is available; station-level customer session ledger is not joined."
+    elif time_series:
+        mode = "area_ev_trace_only"
+        source_status = "partial"
+        message = "No direct station row matched this scenario, so the endpoint exposes area EV replay context only."
+    else:
+        mode = "unavailable"
+        source_status = "missing"
+        message = "No station/PCC replay rows or area EV replay rows were found for this scenario."
+
+    payload = {
+        "schema_version": "final_twin.station_trace.v1",
+        "region_key": region_key,
+        "area_id": bundle.get("area_id"),
+        "station_id": str(station_id),
+        "scenario_id": resolved_scenario_id,
+        "requested_scenario_id": str(scenario_id or ""),
+        "safe_scenario_id": safe_scenario_id,
+        "scenario_resolution": (scenario_payload or {}).get("scenario_resolution"),
+        "mode": mode,
+        "source_status": source_status,
+        "ledger_available": False,
+        "ledger_status": "missing",
+        "truth_label": "Scenario PF replay trace; not a real station session ledger",
+        "message": message,
+        "source_table": source_table,
+        "matched_value_count": len(values),
+        "time_series": time_series,
+        "row_counts": {
+            "direct_rows": len(direct_rows),
+            "area_ev_rows": len(all_ev_rows),
+            "used_rows": len(used_rows),
+            "steps": len(time_series),
+        },
+        "session_ids": session_ids[:80],
+        "session_id_count": len(session_ids),
+        "source_mix": _merge_count_maps(direct_rows, "ev_session_source_mix_json"),
+        "use_case_mix": _merge_count_maps(direct_rows, "ev_session_use_case_mix_json"),
+        "charger_current_mix": _merge_count_maps(direct_rows, "ev_charger_current_mix_json"),
+        "profile_sources": sorted({
+            str(row.get("profile_source") or row.get("ev_profile_source"))
+            for row in used_rows
+            if _is_present(row.get("profile_source") or row.get("ev_profile_source"))
+        }),
+        "station_metadata_loaded": bool(station_metadata),
+        "object_found": record is not None or station_metadata is not None,
+        "sample_rows": _jsonable(used_rows[:24]),
+    }
+    if _session_can_read_raw(session):
+        payload["raw_records"] = {
+            "station_record": _jsonable(record or {}),
+            "matched_values": sorted(values),
+            "direct_rows": _jsonable(direct_rows[:120]),
+            "area_ev_rows": _jsonable(all_ev_rows[:120]),
+        }
+    return payload
+
+
+def _station_sessions_payload(
+    cache: AreaCache,
+    session: dict | None,
+    region_key: str,
+    station_id: str,
+    *,
+    scenario_id: str | None = None,
+    bundle_key: str = "v3",
+    extra_values: set[str] | None = None,
+) -> dict:
+    trace = _station_trace_payload(
+        cache,
+        session,
+        region_key,
+        station_id,
+        scenario_id=scenario_id,
+        bundle_key=bundle_key,
+        extra_values=extra_values,
+    )
+    sessions: list[dict] = []
+    ledger_error = None
+    report = {}
+    if DEFAULT_STATION_SESSION_REPORT.exists():
+        try:
+            report = json.loads(DEFAULT_STATION_SESSION_REPORT.read_text(encoding="utf-8-sig"))
+        except Exception:
+            report = {}
+    expected_hash = report.get("artifact_hash")
+    ledger_valid = (
+        report.get("generated_parquet") is True
+        and isinstance(expected_hash, str)
+        and expected_hash == _file_sha256(DEFAULT_STATION_SESSION_LEDGER)
+    )
+    if DEFAULT_STATION_SESSION_LEDGER.exists() and scenario_id and ledger_valid:
+        try:
+            frame = pd.read_parquet(
+                DEFAULT_STATION_SESSION_LEDGER,
+                filters=[
+                    ("station_id", "==", str(station_id)),
+                    ("scenario_id", "==", str(scenario_id)),
+                ],
+            )
+            sessions = _records(frame)
+        except Exception as exc:  # pragma: no cover - optional future ledger
+            ledger_error = repr(exc)
+    elif DEFAULT_STATION_SESSION_LEDGER.exists() and scenario_id:
+        ledger_error = "station_session_ledger_hash_or_report_validation_failed"
+    object_found = bool(trace.get("object_found"))
+    if not object_found:
+        mode = "unavailable"
+        data_status = "missing"
+        message = "Unknown station: no dashboard station asset or canonical station metadata matched."
+        sessions = []
+    elif sessions:
+        mode = "full_session_ledger"
+        data_status = "available"
+        message = "A normalized station/session/scenario ledger is joined for this selection."
+    else:
+        mode = trace.get("mode") or "unavailable"
+        data_status = "partial" if mode in {"scenario_session_ids", "station_pcc_trace", "area_ev_trace_only"} else "missing"
+        message = trace.get("message") or "No session evidence is available."
+    if sessions:
+        ledger_frame = pd.DataFrame(sessions)
+        grouped = ledger_frame.groupby("time_index", sort=True, dropna=False)
+        timeline = [
+            {
+                "time_index": int(time_index),
+                "p_ev_kw": float(pd.to_numeric(group["p_kw"], errors="coerce").fillna(0.0).sum()),
+                "q_ev_kvar": float(pd.to_numeric(group["q_kvar"], errors="coerce").fillna(0.0).sum()),
+                "base_kw": None,
+                "total_kw": float(pd.to_numeric(group["p_kw"], errors="coerce").fillna(0.0).sum()),
+                "active_session_count": int(group["session_id"].astype(str).nunique()),
+                "source_kind": "station_session_ledger",
+            }
+            for time_index, group in grouped
+            if pd.notna(time_index)
+        ]
+    else:
+        timeline = [
+            {
+                "time_index": row.get("step"),
+                "p_ev_kw": row.get("active_power_kw"),
+                "q_ev_kvar": row.get("reactive_power_kvar"),
+                "base_kw": None,
+                "total_kw": row.get("active_power_kw"),
+                "active_session_count": None,
+                "source_kind": trace.get("source_status") or "scenario-derived",
+            }
+            for row in trace.get("time_series", [])
+        ]
+    raw_session_access = str((session or {}).get("role") or "").lower() in {"admin", "researcher"}
+    response = {
+        "schema_version": "final_twin.station_sessions.v1",
+        "station_id": str(station_id),
+        "area_id": trace.get("area_id"),
+        "region_key": region_key,
+        "scenario_id": trace.get("scenario_id") or str(scenario_id or ""),
+        "mode": mode,
+        "data_status": data_status,
+        "ledger_available": bool(sessions),
+        "ledger_status": "available" if sessions else "missing",
+        "truth_label": (
+            "Proven station/session/scenario/time-index ledger"
+            if sessions
+            else "Scenario PF replay trace; not a real station session ledger"
+        ),
+        "message": message,
+        "timeline": timeline,
+        "sessions": sessions if raw_session_access else _redacted_session_rows(sessions),
+        "session_ids": trace.get("session_ids", []) if raw_session_access else [],
+        "join_diagnostics": {
+            "eligible_ledger_row_count": report.get("eligible_ledger_row_count"),
+            "failure_record_count": report.get("failure_record_count"),
+            "join_policy": report.get("join_policy"),
+            "report_available": bool(report),
+        },
+        "source_notes": [
+            "PCC/scenario traces are not complete observed per-car session ledgers."
+            if not sessions else "Ledger rows retain observed/synthetic/scenario-derived source labels."
+        ],
+        "ledger_error": ledger_error if _session_can_read_raw(session) else None,
+        "trace": trace,
+    }
+    if raw_session_access and DEFAULT_STATION_SESSION_FAILURES.exists():
+        try:
+            failures = pd.read_csv(DEFAULT_STATION_SESSION_FAILURES, nrows=100)
+            response["join_failure_sample"] = _records(failures)
+        except Exception as exc:
+            response["join_failure_error"] = repr(exc)
+    return response
+
+
+def _redacted_session_rows(rows: list[dict]) -> list[dict]:
+    redacted: list[dict] = []
+    for row in rows:
+        session_id = str(row.get("session_id") or "")
+        redacted.append(
+            {
+                "session_ref": f"session-{hashlib.sha256(session_id.encode('utf-8')).hexdigest()[:12]}",
+                "time_index": row.get("time_index"),
+                "p_kw": row.get("p_kw"),
+                "q_kvar": row.get("q_kvar"),
+                "energy_kwh": row.get("energy_kwh"),
+                "duration_minutes": row.get("duration_minutes"),
+                "source_dataset": row.get("source_dataset"),
+                "observed_or_synthetic": row.get("observed_or_synthetic"),
+                "scenario_derived": row.get("scenario_derived"),
+                "confidence": row.get("confidence"),
+                "join_status": row.get("join_status"),
+            }
+        )
+    return redacted
+
+
+def _file_sha256(path: Path) -> str | None:
+    if not path.exists() or not path.is_file():
+        return None
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return f"sha256:{digest.hexdigest()}"
+
+
+def _bundle_truth_status(bundle_key: str) -> dict:
+    key = str(bundle_key or "v3")
+    if key == "empirical-balanced":
+        return {
+            "key": key,
+            "label": "planned topology, local PF labels unavailable",
+            "has_local_pf_labels": False,
+            "caveat": "This view is for topology and planned scenario coverage. Solved PF readings come from the V3 physical bundle only.",
+        }
+    return {
+        "key": key,
+        "label": "solved V3 physical PF readings",
+        "has_local_pf_labels": True,
+        "caveat": "Readings are pandapower solved screening labels for representative UKPN/LPN V3 scenarios; not operational approval.",
+    }
+
+
+def _role_visible_groups(role: str, object_type: str, groups: list[dict]) -> list[dict]:
+    group_by_id = {group["id"]: group for group in groups if group.get("fields")}
+    if role == "consumer":
+        allowed = {"identity", "ev_station", "provenance"} if object_type == "ev_station" else {"identity", "provenance"}
+    elif role == "ev_provider":
+        allowed = {"identity", "readings", "ev_station", "simulation", "provenance"}
+    else:
+        allowed = set(group_by_id)
+    return [group_by_id[key] for key in ["identity", "readings", "network", "ev_station", "simulation", "provenance"] if key in allowed and key in group_by_id]
+
+
+def _object_detail_payload(
+    cache: AreaCache,
+    session: dict | None,
+    region_key: str,
+    object_type: str,
+    object_id: str,
+    *,
+    scenario_id: str | None = None,
+    step: int | None = None,
+    bundle_key: str = "v3",
+) -> dict:
+    bundle = cache.get_area_bundle(region_key)
+    resolved_type, record, source_table = _find_object_record(bundle, object_type, object_id)
+    values = _object_id_values(record, object_id)
+    role = str((session or {}).get("role") or "operator")
+    step_i = max(0, min(47, int(step or 0)))
+    safe_scenario_id = _safe_key(str(scenario_id)) if scenario_id else None
+    scenario_payload = None
+    scenario_error = None
+    if safe_scenario_id:
+        try:
+            scenario_payload = cache._scenario_payload(region_key, safe_scenario_id, detail_level="full")
+        except Exception as exc:
+            scenario_error = repr(exc)
+    subset = _scenario_subset_for_object(scenario_payload, resolved_type, values)
+    series = _series_from_subset(subset)
+    current = _current_or_extreme_rows(subset, step_i)
+    station_metadata = _station_metadata_for_record(cache, record, object_id)
+    if record is None and resolved_type == "ev_station" and station_metadata:
+        record = {
+            **station_metadata,
+            "station_id": station_metadata.get("station_id") or object_id,
+            "asset_type": "public_ev_station",
+            "source_class": "canonical_station_metadata",
+        }
+        source_table = "station_metadata"
+    connectors = _connector_summary(station_metadata)
+    truth_status = _bundle_truth_status(bundle_key)
+
+    identity: list[dict] = []
+    _append_field(identity, "id", "ID", object_id)
+    _append_field(identity, "resolved_type", "Object type", resolved_type.replace("_", " "))
+    _append_field(identity, "role_type", "Role/type", _first_present(record, ["asset_type", "node_type", "bus_role", "bus_kind", "edge_type", "element_type"]))
+    _append_field(identity, "voltage_level", "Voltage level", _first_present(record, ["vn_kv", "nominal_voltage_kv", "rated_lv_kv", "rated_hv_kv"]), unit="kV", precision=3)
+    _append_field(identity, "latitude", "Latitude", _first_present(record, ["latitude", "y"]), precision=6)
+    _append_field(identity, "longitude", "Longitude", _first_present(record, ["longitude", "x"]), precision=6)
+
+    readings: list[dict] = []
+    _append_field(readings, "current_voltage", "Current voltage", current["bus_rows"][0].get("vm_pu") if current["bus_rows"] else None, unit="p.u.", precision=4)
+    _append_field(readings, "min_voltage", "Minimum voltage", current["min_voltage"], unit="p.u.", precision=4)
+    _append_field(readings, "current_loading", "Current loading", (
+        (current["line_rows"] + current["trafo_rows"])[0].get("loading_percent") if (current["line_rows"] + current["trafo_rows"]) else None
+    ), unit="%", precision=2)
+    _append_field(readings, "max_loading", "Max loading", current["max_loading"], unit="%", precision=2)
+    _append_field(readings, "current_p_kw", "Current active power", current["current_p_kw"], unit="kW", precision=2)
+    _append_field(readings, "current_q_kvar", "Current reactive power", current["current_q_kvar"], unit="kvar", precision=2)
+    base_kw = _first_present(record, ["p_base_kw", "base_kw", "downstream_base_kw"])
+    base_kvar = _first_present(record, ["q_base_kvar", "base_kvar"])
+    placement_truth = str(_first_present(record, ["placement_truth_status"]) or "")
+    if resolved_type == "ev_station" and _is_zero_number(base_kw) and _is_zero_number(base_kvar) and "ev_load_point_not_base_premises_topology" in placement_truth:
+        _append_field(readings, "base_model", "Base load model", "EV-only attachment; no premises base load modeled")
+    else:
+        _append_field(readings, "base_kw", "Base load", base_kw, unit="kW", precision=2)
+        _append_field(readings, "base_kvar", "Base reactive load", base_kvar, unit="kvar", precision=2)
+    _append_field(readings, "ev_capacity_kw", "EV capacity", _first_present(record, ["p_ev_capacity_kw", "assigned_kw", "asset_pcc_kw"]), unit="kW", precision=2)
+
+    network: list[dict] = []
+    _append_field(network, "from_node", "From", _first_present(record, ["from_synthetic_bus_id", "from_node_id", "hv_synthetic_bus_id"]))
+    _append_field(network, "to_node", "To", _first_present(record, ["to_synthetic_bus_id", "to_node_id", "lv_synthetic_bus_id"]))
+    _append_field(network, "length_km", "Length", _first_present(record, ["route_length_km", "length_km", "length"]), unit="km", precision=5)
+    _append_field(network, "r_ohm", "Resistance", _first_present(record, ["r_total_ohm", "r_ohm_per_km", "r_ohm"]), unit="ohm", precision=6)
+    _append_field(network, "x_ohm", "Reactance", _first_present(record, ["x_total_ohm", "x_ohm_per_km", "x_ohm"]), unit="ohm", precision=6)
+    _append_field(network, "max_current", "Max current", _first_present(record, ["max_i_ka"]), unit="kA", precision=4)
+    _append_field(network, "thermal_rating", "Thermal rating", _first_present(record, ["thermal_rating_kva", "rated_power_mva"]), unit="kVA/MVA", precision=3)
+    _append_field(network, "downstream_kw", "Downstream load", _first_present(record, ["downstream_base_kw", "downstream_kw"]), unit="kW", precision=2)
+    _append_field(network, "customer_count", "Customer/building proxy", _first_present(record, ["customer_count", "building_count_proxy", "downstream_customer_count"]), precision=0)
+
+    ev_fields: list[dict] = []
+    _append_field(ev_fields, "station_id", "Station ID", _first_present(station_metadata, ["station_id", "uuid"]) or _first_present(record, ["station_id", "asset_id"]))
+    _append_field(ev_fields, "name", "Name", _first_present(station_metadata, ["name"]) or _first_present(record, ["asset_name", "name"]))
+    _append_field(ev_fields, "operator", "Operator", _first_present(station_metadata, ["operator"]))
+    _append_field(ev_fields, "address", "Address", _first_present(station_metadata, ["address"]))
+    _append_field(ev_fields, "total_devices", "Total devices", _number_from_text(_first_present(station_metadata, ["total_devices"])), precision=0)
+    _append_field(ev_fields, "connector_count", "Connector count", connectors["connector_count"] if connectors["connector_count"] else None, precision=0)
+    _append_field(ev_fields, "connector_types", "Connector types", ", ".join(connectors["connector_types"]) if connectors["connector_types"] else None)
+    _append_field(ev_fields, "max_connector_kw", "Max connector rating", connectors["max_connector_kw"], unit="kW", precision=2)
+    _append_field(ev_fields, "assigned_pcc_kw", "Assigned/PCC capacity", _first_present(record, ["assigned_kw", "asset_pcc_kw", "p_ev_capacity_kw"]), unit="kW", precision=2)
+
+    simulation: list[dict] = []
+    can_simulate = _session_has_permission(session, "simulate")
+    has_pcc = bool(_first_present(record, ["asset_pcc_synthetic_bus_id", "synthetic_bus_id", "electrical_node_id", "asset_id"]))
+    _append_field(simulation, "can_submit", "Can submit simulation", "yes" if can_simulate and has_pcc else "no")
+    _append_field(simulation, "default_engine", "Default engine", "pandapower PF replay" if role in {"operator", "admin", "researcher"} else "screening")
+    _append_field(simulation, "requires", "Required inputs", "region, scenario, 48-step schedule, asset or PCC")
+
+    provenance: list[dict] = []
+    _append_field(provenance, "truth_status", "Bundle truth", truth_status["label"])
+    _append_field(provenance, "source_table", "Source table", source_table)
+    _append_field(provenance, "source_class", "Source class", _first_present(record, ["source_class", "source", "provenance"]))
+    _append_field(provenance, "route_truth", "Route truth", _first_present(record, ["route_truth_status"]))
+    _append_field(provenance, "electrical_truth", "Electrical truth", _first_present(record, ["electrical_truth_status", "truth_status", "placement_truth_status"]))
+    _append_field(provenance, "caveat", "Caveat", _first_present(record, ["source_truth_caveat", "caveats"]) or truth_status["caveat"])
+
+    groups = [
+        {"id": "identity", "title": "Identity", "fields": identity},
+        {"id": "readings", "title": "Solved Readings", "fields": readings},
+        {"id": "network", "title": "Network", "fields": network},
+        {"id": "ev_station", "title": "EV / Station", "fields": ev_fields},
+        {"id": "simulation", "title": "Simulation", "fields": simulation},
+        {"id": "provenance", "title": "Provenance", "fields": provenance},
+    ]
+    visible_groups = _role_visible_groups(role, resolved_type, groups)
+    availability = {
+        "object_found": record is not None or station_metadata is not None,
+        "source_table": source_table,
+        "source_mode": "static_topology_only" if bundle.get("static_only") else "pf_parquet",
+        "source_caveat": bundle.get("static_caveat"),
+        "scenario_loaded": scenario_payload is not None,
+        "scenario_error": scenario_error,
+        "hidden_missing_fields": True,
+        "group_counts": {group["id"]: len(group.get("fields") or []) for group in groups},
+        "visible_group_ids": [group["id"] for group in visible_groups],
+        "series_counts": {key: len(value) for key, value in series.items()},
+    }
+    response = {
+        "object_type": resolved_type,
+        "object_id": str(object_id),
+        "role": role,
+        "bundle_truth_status": truth_status,
+        "availability": availability,
+        "field_groups": visible_groups,
+        "series": series,
+        "simulation_capabilities": {
+            "can_submit": can_simulate and has_pcc,
+            "run_real_pf_default": role in {"operator", "admin", "researcher"},
+            "requires_48_steps": True,
+            "requires_selected_region": True,
+            "requires_selected_scenario": True,
+            "requires_asset_or_pcc": True,
+            "opf_enabled": False,
+        },
+    }
+    if _session_can_read_raw(session):
+        response["raw_records"] = {
+            "topology_record": _jsonable(record or {}),
+            "current_step_rows": _jsonable({
+                "bus_step_results": current["bus_rows"][:12],
+                "line_step_results": current["line_rows"][:12],
+                "trafo_step_results": current["trafo_rows"][:12],
+                "load_rows": current["load_rows"][:12],
+            }),
+            "full_match_counts": {
+                "bus_step_results": len(subset.get("bus_step_results", [])),
+                "line_step_results": len(subset.get("line_step_results", [])),
+                "trafo_step_results": len(subset.get("trafo_step_results", [])),
+                "asset_step_loads": len(subset.get("asset_step_loads", [])),
+                "injections": len(subset.get("injections", [])),
+            },
+        }
+    return response
+
+
+def _opf_status(
+    root: Path = OPF_OUTPUT_ROOT,
+    manifest_path: Path = DEFAULT_OPF_OVERLAY_MANIFEST,
+) -> dict:
+    root = Path(root)
+    validated_root = root / "validated_worker_overlays"
+    aggregated_root = root / "aggregated"
+    canary_root = root / "_canary"
+
+    def folder_summary(path: Path) -> dict:
+        folders = [item for item in path.iterdir() if item.is_dir()] if path.exists() else []
+        files = [item for item in path.iterdir() if item.is_file()] if path.exists() else []
+        return {
+            "exists": path.exists(),
+            "path_name": path.name,
+            "folder_count": len(folders),
+            "file_count": len(files),
+            "sample_folders": [item.name for item in sorted(folders)[:8]],
+            "sample_files": [item.name for item in sorted(files)[:8]],
+        }
+
+    validated = folder_summary(validated_root)
+    aggregated = folder_summary(aggregated_root)
+    canary = folder_summary(canary_root)
+    manifest = _load_opf_overlay_manifest(manifest_path)
+    manifest_summary = manifest.get("summary") or {}
+    valid_records = [
+        record
+        for record in manifest.get("records", [])
+        if not _validate_opf_manifest_record(record, manifest_path)
+    ]
+    ready = bool(valid_records)
+    return {
+        "root_exists": root.exists(),
+        "status": "available" if ready else "disabled",
+        "opf_controls_enabled": bool(ready),
+        "operator_label": "Validated OPF evidence available" if ready else "OPF overlays unavailable",
+        "caveat": (
+            "OPF controls require a v2 manifest record with a valid immutable artifact hash. "
+            "Worker, aggregate, and canary folders are diagnostics and do not enable controls."
+        ),
+        "validated_worker_overlays": validated,
+        "aggregated": aggregated,
+        "canary_diagnostics": canary,
+        "evidence_manifest": {
+            "exists": manifest_path.exists(),
+            "schema_version": manifest.get("schema_version"),
+            "validated_record_count": len(valid_records),
+            **manifest_summary,
+        },
+    }
+
+
+def _load_opf_overlay_manifest(manifest_path: Path = DEFAULT_OPF_OVERLAY_MANIFEST) -> dict:
+    manifest_path = Path(manifest_path)
+    if not manifest_path.exists():
+        return {
+            "schema_version": "final_twin.opf_overlay_manifest.v2",
+            "summary": {
+                "status": "missing",
+                "overlay_safe_count": 0,
+                "build_command": "python scripts/build_opf_overlay_manifest.py",
+            },
+            "records": [],
+        }
+    return json.loads(manifest_path.read_text(encoding="utf-8"))
+
+
+def _validate_opf_manifest_record(record: dict, manifest_path: Path) -> list[str]:
+    errors: list[str] = []
+    if record.get("safe_for_dashboard_overlay") is not True:
+        errors.append("record_not_overlay_safe")
+    capabilities = record.get("capabilities") or {}
+    if capabilities.get("scenario_summary") is not True:
+        errors.append("scenario_summary_capability_missing")
+    artifact_uri = record.get("artifact_uri")
+    artifact_hash = str(record.get("artifact_hash") or "")
+    if not artifact_uri or not artifact_hash.startswith("sha256:"):
+        errors.append("artifact_reference_missing")
+        return errors
+    artifact_path = (Path(manifest_path).parent / str(artifact_uri)).resolve()
+    if not artifact_path.exists() or not artifact_path.is_file():
+        errors.append("artifact_missing")
+        return errors
+    actual_hash = f"sha256:{hashlib.sha256(artifact_path.read_bytes()).hexdigest()}"
+    if actual_hash != artifact_hash:
+        errors.append("artifact_hash_mismatch")
+        return errors
+    try:
+        payload = json.loads(artifact_path.read_text(encoding="utf-8"))
+    except Exception:
+        errors.append("artifact_json_invalid")
+        return errors
+    if payload.get("schema_version") != "final_twin.opf_overlay_artifact.v2":
+        errors.append("artifact_schema_invalid")
+    if capabilities.get("terminal_schedule") is True and len(payload.get("schedule_timeline") or []) != 48:
+        errors.append("terminal_schedule_incomplete_horizon")
+    if capabilities.get("constraint_timeline") is True and len(payload.get("constraint_timeline") or []) != 48:
+        errors.append("constraint_timeline_incomplete_horizon")
+    if capabilities.get("node_overlay") is not True and payload.get("node_overlay"):
+        errors.append("unexpected_node_overlay")
+    if capabilities.get("edge_overlay") is not True and payload.get("edge_overlay"):
+        errors.append("unexpected_edge_overlay")
+    return errors
+
+
+def _opf_scenario_evidence(
+    region_key: str,
+    scenario_id: str,
+    manifest_path: Path = DEFAULT_OPF_OVERLAY_MANIFEST,
+) -> dict:
+    manifest = _load_opf_overlay_manifest(manifest_path)
+    matches = [
+        record for record in manifest.get("records", [])
+        if str(record.get("region_key") or "") == str(region_key)
+        and str(record.get("pf_scenario_id") or "") == str(scenario_id)
+    ]
+    if not matches:
+        return {
+            "schema_version": "final_twin.opf_evidence.v1",
+            "status": "unavailable",
+            "source_kind": "opf_ac_pf_evidence",
+            "safe_for_dashboard_overlay": False,
+            "region_key": region_key,
+            "scenario_id": scenario_id,
+            "message": "No unique solved/valid OPF bridge evidence exists for this PF scenario.",
+        }
+    if len(matches) > 1:
+        return {
+            "schema_version": "final_twin.opf_evidence.v1",
+            "status": "ambiguous",
+            "source_kind": "opf_ac_pf_evidence",
+            "safe_for_dashboard_overlay": False,
+            "region_key": region_key,
+            "scenario_id": scenario_id,
+            "candidate_count": len(matches),
+            "message": "Multiple OPF evidence rows match this PF scenario; no overlay was selected.",
+        }
+    record = dict(matches[0])
+    validation_errors = _validate_opf_manifest_record(record, manifest_path)
+    if validation_errors:
+        record["safe_for_dashboard_overlay"] = False
+        record["validation_errors"] = sorted(
+            set([*(record.get("validation_errors") or []), *validation_errors])
+        )
+    return {
+        "schema_version": "final_twin.opf_evidence.v1",
+        "status": "available" if record.get("safe_for_dashboard_overlay") and not validation_errors else "unavailable",
+        **record,
+    }
+
+
+def _opf_scenario_overlay(
+    region_key: str,
+    scenario_id: str,
+    manifest_path: Path = DEFAULT_OPF_OVERLAY_MANIFEST,
+) -> dict:
+    evidence = _opf_scenario_evidence(region_key, scenario_id, manifest_path)
+    if evidence.get("status") != "available":
+        return {
+            "schema_version": "final_twin.opf_overlay_response.v2",
+            "status": evidence.get("status", "unavailable"),
+            "source_kind": "opf_ac_pf_overlay",
+            "region_key": region_key,
+            "scenario_id": scenario_id,
+            "safe_for_dashboard_overlay": False,
+            "validation_errors": evidence.get("validation_errors") or [],
+            "message": evidence.get("message") or "Validated OPF overlay is unavailable.",
+        }
+    artifact_path = (Path(manifest_path).parent / str(evidence["artifact_uri"])).resolve()
+    payload = json.loads(artifact_path.read_text(encoding="utf-8"))
+    return {
+        "schema_version": "final_twin.opf_overlay_response.v2",
+        "status": "available",
+        "safe_for_dashboard_overlay": True,
+        "artifact_hash": evidence.get("artifact_hash"),
+        "manifest_hash": _load_opf_overlay_manifest(manifest_path).get("manifest_hash"),
+        **payload,
+    }
+
+
+def _normalize_schedule_rows(schedule_rows: list[dict]) -> tuple[list[dict], list[str], list[str]]:
+    errors: list[str] = []
+    warnings: list[str] = []
+    normalized_by_step = {
+        step: {
+            "time_index": step,
+            "p_kw": 0.0,
+            "q_kvar": 0.0,
+            "source": "normalized_missing_step",
+        }
+        for step in range(48)
+    }
+    if not isinstance(schedule_rows, list) or not schedule_rows:
+        errors.append("schedule_rows must be a non-empty list")
+        return list(normalized_by_step.values()), errors, warnings
+    provided_steps: set[int] = set()
+    duplicate_steps: set[int] = set()
+    for index, row in enumerate(schedule_rows):
+        if not isinstance(row, dict):
+            errors.append(f"row {index}: schedule row must be an object")
+            continue
+        try:
+            step_i = int(row.get("time_index", row.get("step")))
+        except Exception:
+            errors.append(f"row {index}: time_index/step must be an integer")
+            continue
+        if step_i < 0 or step_i > 47:
+            errors.append(f"row {index}: time_index {step_i} must be between 0 and 47")
+            continue
+        if step_i in provided_steps:
+            duplicate_steps.add(step_i)
+        provided_steps.add(step_i)
+        try:
+            p_kw = float(row.get("p_kw", row.get("active_power_kw", 0)) or 0)
+            q_kvar = float(row.get("q_kvar", row.get("reactive_power_kvar", 0)) or 0)
+        except Exception:
+            errors.append(f"row {index}: p_kw and q_kvar must be numeric")
+            continue
+        if p_kw < 0 or q_kvar < 0:
+            errors.append(f"row {index}: p_kw and q_kvar cannot be negative")
+            continue
+        current = normalized_by_step[step_i]
+        current["p_kw"] = float(current["p_kw"]) + p_kw
+        current["q_kvar"] = float(current["q_kvar"]) + q_kvar
+        current["source"] = row.get("source") or "operator_manual_schedule"
+        for optional_key in ["connector_type", "session_id", "asset_id", "pcc_bus_id"]:
+            if _is_present(row.get(optional_key)) and optional_key not in current:
+                current[optional_key] = row.get(optional_key)
+    if len(provided_steps) < 48:
+        warnings.append("schedule was normalized to 48 half-hour steps; missing steps are filled with 0 kW.")
+    if duplicate_steps:
+        warnings.append(f"duplicate schedule steps were summed: {sorted(duplicate_steps)}")
+    return [normalized_by_step[step] for step in range(48)], errors, warnings
+
+
+def _public_job_for_session(job: dict, session: dict | None) -> dict:
+    public = json.loads(json.dumps(_jsonable(job)))
+    if _session_can_see_local_paths(session):
+        return public
+    public.pop("artifact_root", None)
+    result = public.get("result")
+    if isinstance(result, dict):
+        for key in ["solver_root", "scenario_root", "artifact_root", "local_path"]:
+            result.pop(key, None)
+    public["paths_redacted"] = True
+    return public
