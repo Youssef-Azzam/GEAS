@@ -2633,3 +2633,893 @@ def _public_job_for_session(job: dict, session: dict | None) -> dict:
             result.pop(key, None)
     public["paths_redacted"] = True
     return public
+
+
+class DashboardHandler(BaseHTTPRequestHandler):
+    server_version = "PFSurrogateDashboard/1.0"
+    protocol_version = "HTTP/1.1"
+
+    def do_GET(self) -> None:  # noqa: N802
+        self._dispatch_request(send_body=True)
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        self._dispatch_request(send_body=False)
+
+    def _dispatch_request(self, *, send_body: bool) -> None:
+        try:
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            if path.startswith("/api/pf-surrogate/"):
+                if send_body:
+                    self._handle_api(path, parsed.query)
+                else:
+                    self._json_response({}, send_body=False)
+            else:
+                self._handle_static(path, send_body=send_body)
+        except Exception as exc:
+            traceback.print_exc()
+            self._json_response({"error": repr(exc)}, status=HTTPStatus.INTERNAL_SERVER_ERROR, send_body=send_body)
+
+    @property
+    def area_cache(self) -> AreaCache:
+        return self.server.area_cache  # type: ignore[attr-defined]
+
+    @property
+    def static_root(self) -> Path:
+        return self.server.static_root  # type: ignore[attr-defined]
+
+    def _handle_api(self, path: str, query: str = "") -> None:
+        parts = [part for part in path.strip("/").split("/") if part]
+        params = parse_qs(query or "")
+        if parts == ["api", "pf-surrogate", "coverage"]:
+            self._json_response(self.area_cache.coverage())
+            return
+        if parts == ["api", "pf-surrogate", "coverage", "summary"]:
+            self._json_response(self.area_cache.scenario_coverage_summary())
+            return
+        if parts == ["api", "pf-surrogate", "opf", "status"]:
+            self._json_response(_opf_status())
+            return
+        if len(parts) >= 7 and parts[:3] == ["api", "pf-surrogate", "areas"] and parts[4] == "scenarios" and parts[-1] == "opf-evidence":
+            self._json_response(_opf_scenario_evidence(parts[3], "/".join(parts[5:-1])))
+            return
+        if len(parts) >= 7 and parts[:3] == ["api", "pf-surrogate", "areas"] and parts[4] == "scenarios" and parts[-1] == "opf-overlay":
+            self._json_response(_opf_scenario_overlay(parts[3], "/".join(parts[5:-1])))
+            return
+        if len(parts) == 5 and parts[:3] == ["api", "pf-surrogate", "areas"] and parts[4] == "scenario-coverage":
+            self._json_response(self.area_cache.region_scenario_coverage(parts[3]))
+            return
+        if len(parts) == 5 and parts[:3] == ["api", "pf-surrogate", "areas"] and parts[4] == "scenario-resolve":
+            requested_scenario = (params.get("scenario") or params.get("scenario_id") or [""])[0]
+            self._json_response(self.area_cache.resolve_scenario_with_coverage(parts[3], requested_scenario))
+            return
+        if len(parts) == 5 and parts[:3] == ["api", "pf-surrogate", "areas"] and parts[4] == "detail":
+            self._json_response(self.area_cache.area_detail(parts[3]))
+            return
+        if len(parts) >= 7 and parts[:3] == ["api", "pf-surrogate", "areas"] and parts[4] == "scenarios" and parts[-1] == "coverage":
+            self._json_response(self.area_cache.scenario_coverage(parts[3], "/".join(parts[5:-1])))
+            return
+        if len(parts) >= 7 and parts[:3] == ["api", "pf-surrogate", "areas"] and parts[4] == "scenarios" and parts[-1] == "advisory-context":
+            self._json_response(self.area_cache.advisory_context(parts[3], "/".join(parts[5:-1])))
+            return
+        if len(parts) >= 7 and parts[:3] == ["api", "pf-surrogate", "areas"] and parts[4] == "objects":
+            session = {"role": "operator", "permissions": sorted(ROLE_PERMISSIONS["operator"])}
+            try:
+                self._json_response(_object_detail_payload(
+                    self.area_cache,
+                    session,
+                    parts[3],
+                    parts[5],
+                    "/".join(parts[6:]),
+                    scenario_id=(params.get("scenario_id") or [None])[0],
+                    step=int((params.get("step") or [0])[0] or 0),
+                    bundle_key=(params.get("bundle_key") or ["v3"])[0],
+                ))
+            except Exception as exc:
+                self._json_response({
+                    "error": "Object detail unavailable",
+                    "error_type": exc.__class__.__name__,
+                }, status=HTTPStatus.NOT_FOUND)
+            return
+        if len(parts) >= 7 and parts[:3] == ["api", "pf-surrogate", "areas"] and parts[4] == "stations" and parts[-1] == "sessions":
+            station_id = "/".join(parts[5:-1])
+            session = {"role": "operator", "permissions": sorted(ROLE_PERMISSIONS["operator"])}
+            self._json_response(_station_sessions_payload(
+                self.area_cache,
+                session,
+                parts[3],
+                station_id,
+                scenario_id=(params.get("scenario_id") or [None])[0],
+                bundle_key=(params.get("bundle_key") or ["v3"])[0],
+            ))
+            return
+        if len(parts) == 6 and parts[:3] == ["api", "pf-surrogate", "areas"] and parts[4] == "scenario-loads":
+            self._json_response(self.area_cache.scenario_load(parts[3], parts[5]))
+            return
+        if len(parts) == 7 and parts[:3] == ["api", "pf-surrogate", "areas"] and parts[4] == "scenario-loads":
+            self._json_response(self.area_cache.scenario_load_part(parts[3], parts[5], parts[6]))
+            return
+        if len(parts) == 8 and parts[:3] == ["api", "pf-surrogate", "areas"] and parts[4] == "scenario-loads":
+            self._json_response(self.area_cache.scenario_load_part(parts[3], parts[5], parts[6], int(parts[7])))
+            return
+        self._json_response({"error": f"Unknown API endpoint: {path}"}, status=HTTPStatus.NOT_FOUND)
+
+    def _handle_static(self, path: str, *, send_body: bool = True) -> None:
+        rel = path.lstrip("/")
+        if rel in {"", "final-twin"} or rel.startswith("final-twin/"):
+            rel = "index.html"
+        candidate = (self.static_root / rel).resolve()
+        root = self.static_root.resolve()
+        if not str(candidate).startswith(str(root)):
+            self.send_error(HTTPStatus.FORBIDDEN)
+            return
+        if not candidate.exists() or candidate.is_dir():
+            candidate = root / "index.html"
+        if not candidate.exists():
+            self.send_error(HTTPStatus.NOT_FOUND, "Build dashboard first with npm run build")
+            return
+        content_type = mimetypes.guess_type(candidate.name)[0] or "application/octet-stream"
+        accepts_gzip = "gzip" in self.headers.get("Accept-Encoding", "").lower()
+        precompressed = candidate.with_name(f"{candidate.name}.gz")
+        should_serve_precompressed = (
+            accepts_gzip
+            and candidate.suffix.lower() in {".js", ".css", ".json"}
+            and precompressed.exists()
+        )
+        if should_serve_precompressed:
+            data = precompressed.read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if send_body:
+                self.wfile.write(data)
+                try:
+                    self.wfile.flush()
+                except OSError:
+                    pass
+            return
+        should_gzip = accepts_gzip and candidate.suffix.lower() == ".json" and candidate.stat().st_size > 64 * 1024
+        if should_gzip:
+            # Level 9 keeps the smoke100 nodes payload below common local socket
+            # buffering limits on Windows while still being cheap for these JSON files.
+            data = gzip.compress(candidate.read_bytes(), compresslevel=9)
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if send_body:
+                self.wfile.write(data)
+            return
+        data = candidate.read_bytes()
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if send_body:
+            try:
+                chunks_written = 0
+                for offset in range(0, len(data), 64 * 1024):
+                    self.connection.sendall(data[offset:offset + 64 * 1024])
+                    chunks_written += 1
+                try:
+                    self.connection.shutdown(socket.SHUT_WR)
+                except OSError:
+                    pass
+                sys.stderr.write(f"API response wrote {chunks_written} chunks / {len(data)} bytes\n")
+            except OSError as exc:
+                sys.stderr.write(f"API response socket write stopped after {offset if 'offset' in locals() else 0} bytes of {len(data)}: {exc!r}\n")
+
+    def _json_response(
+        self,
+        payload: dict | list,
+        status: HTTPStatus = HTTPStatus.OK,
+        *,
+        send_body: bool = True,
+    ) -> None:
+        data = json.dumps(_jsonable(payload), ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if send_body:
+            self.wfile.write(data)
+            try:
+                self.wfile.flush()
+            except OSError:
+                pass
+
+    def log_message(self, format: str, *args) -> None:  # noqa: A002
+        sys.stderr.write("%s - - [%s] %s\n" % (self.client_address[0], self.log_date_time_string(), format % args))
+
+
+class DashboardServer(ThreadingHTTPServer):
+    def __init__(self, server_address, handler_class, *, static_root: Path, area_cache: AreaCache) -> None:
+        super().__init__(server_address, handler_class)
+        self.static_root = static_root
+        self.area_cache = area_cache
+
+
+class SimulationJobManager:
+    def __init__(self, root: Path, cache: AreaCache) -> None:
+        self.root = root
+        self.cache = cache
+        self.root.mkdir(parents=True, exist_ok=True)
+        self._jobs: dict[str, dict] = {}
+        self._lock = threading.Lock()
+
+    def submit(self, *, session: dict, payload: dict) -> dict:
+        job_id = f"sim_{int(time.time())}_{secrets.token_hex(4)}"
+        schedule_rows = payload.get("schedule_rows") or []
+        validation = self._validate_schedule(payload, schedule_rows)
+        normalized_schedule_rows = validation.pop("normalized_schedule_rows")
+        job = {
+            "job_id": job_id,
+            "status": "rejected" if validation["errors"] else "queued",
+            "created_at": int(time.time()),
+            "created_by": session.get("operatorId"),
+            "role": session.get("role"),
+            "region_key": payload.get("region_key"),
+            "scenario_id": payload.get("scenario_id"),
+            "asset_id": payload.get("asset_id"),
+            "pcc_bus_id": payload.get("pcc_bus_id"),
+            "schedule_step_count": len(normalized_schedule_rows),
+            "run_real_pf": bool(payload.get("run_real_pf")),
+            "progress": 0 if not validation["errors"] else 100,
+            "eta_seconds": None,
+            "validation": validation,
+            "result": None,
+            "artifact_root": str(self.root / job_id),
+            "result_label": "simulation screening result",
+            "caveat": "Screening result only; not accepted by UKPN and not a formal operational approval.",
+        }
+        with self._lock:
+            self._jobs[job_id] = job
+        (self.root / job_id).mkdir(parents=True, exist_ok=True)
+        (self.root / job_id / "schedule_rows.json").write_text(json.dumps(_jsonable(normalized_schedule_rows), indent=2), encoding="utf-8")
+        if validation["errors"]:
+            self._write_job(job)
+            return job
+        thread = threading.Thread(target=self._run_job, args=(job_id, payload, normalized_schedule_rows), daemon=True)
+        thread.start()
+        return job
+
+    def get(self, job_id: str) -> dict | None:
+        with self._lock:
+            job = self._jobs.get(job_id)
+        if job:
+            return job
+        path = self.root / job_id / "job_result.json"
+        if path.exists():
+            return json.loads(path.read_text(encoding="utf-8"))
+        return None
+
+    def list_jobs(self, limit: int = 25) -> list[dict]:
+        with self._lock:
+            jobs = list(self._jobs.values())
+        disk_jobs = []
+        for path in sorted(self.root.glob("sim_*/job_result.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+            try:
+                disk_jobs.append(json.loads(path.read_text(encoding="utf-8")))
+            except Exception:
+                continue
+        merged = {job["job_id"]: job for job in disk_jobs + jobs}
+        return sorted(merged.values(), key=lambda row: row.get("created_at", 0), reverse=True)[:limit]
+
+    def _validate_schedule(self, payload: dict, schedule_rows: list[dict]) -> dict:
+        errors: list[str] = []
+        warnings: list[str] = []
+        normalized_schedule_rows, schedule_errors, schedule_warnings = _normalize_schedule_rows(schedule_rows)
+        errors.extend(schedule_errors)
+        warnings.extend(schedule_warnings)
+        region_key = str(payload.get("region_key") or "")
+        scenario_id = str(payload.get("scenario_id") or "")
+        if not region_key:
+            errors.append("region_key is required")
+        elif region_key not in self.cache.key_to_area:
+            errors.append(f"Unknown region_key: {region_key}")
+        if not scenario_id:
+            errors.append("scenario_id is required")
+        if not (payload.get("asset_id") or payload.get("pcc_bus_id")):
+            errors.append("asset_id or pcc_bus_id is required")
+        return {
+            "errors": errors,
+            "warnings": warnings,
+            "normalized_schedule_rows": normalized_schedule_rows,
+        }
+
+    def _run_job(self, job_id: str, payload: dict, schedule_rows: list[dict]) -> None:
+        self._update_job(job_id, status="running", progress=10, eta_seconds=8)
+        try:
+            region_key = str(payload.get("region_key"))
+            safe_scenario_id = _safe_key(str(payload.get("scenario_id")))
+            if payload.get("run_real_pf"):
+                self._run_real_pf_job(job_id, payload, schedule_rows)
+                return
+            scenario_payload = self.cache._scenario_payload(region_key, safe_scenario_id, detail_level="full")
+            # Use the solved baseline rows that already exist in the V3 payload.
+            baseline_series = _scenario_load_payload_to_metric_series(scenario_payload)
+            schedule_by_step = {
+                int(row.get("time_index", row.get("step"))): float(row.get("p_kw", row.get("active_power_kw", 0)) or 0)
+                for row in schedule_rows
+            }
+            self._update_job(job_id, progress=45, eta_seconds=4)
+            comparisons = []
+            max_added_kw = 0.0
+            worst_severity = 0.0
+            for row in baseline_series:
+                step = int(row.get("step") or 0)
+                added_kw = float(schedule_by_step.get(step, 0.0))
+                max_added_kw = max(max_added_kw, added_kw)
+                loading = float(row.get("max_loading_percent") or 0)
+                min_v = row.get("min_v_pu")
+                # This conservative first pass estimates effect for queue/UI
+                # screening. A full pandapower replay adapter can replace this
+                # estimator without changing the job API.
+                estimated_loading = loading + min(80.0, added_kw / 25.0)
+                estimated_v = None if min_v is None else float(min_v) - min(0.08, added_kw / 50_000.0)
+                severity = max(
+                    0,
+                    min(100, max(estimated_loading - 80, (0.95 - estimated_v) * 500 if estimated_v is not None else 0)),
+                )
+                worst_severity = max(worst_severity, severity)
+                comparisons.append({
+                    "step": step,
+                    "baseline_max_loading_percent": loading,
+                    "proposed_max_loading_percent_estimate": estimated_loading,
+                    "baseline_min_v_pu": min_v,
+                    "proposed_min_v_pu_estimate": estimated_v,
+                    "added_p_kw": added_kw,
+                    "operator_severity_estimate": severity,
+                })
+            state = "pass"
+            if worst_severity >= 80 or any(float(row["proposed_max_loading_percent_estimate"]) >= 100 for row in comparisons):
+                state = "reject"
+            elif worst_severity >= 45 or max_added_kw > 150:
+                state = "warn"
+            result = {
+                "state": state,
+                "engine": "queued_v3_screening_estimator",
+                "baseline_scenario_id": payload.get("scenario_id"),
+                "requested_peak_kw": max_added_kw,
+                "worst_operator_severity_estimate": worst_severity,
+                "comparison_rows": comparisons,
+                "baseline_vs_proposed": {
+                    "voltage_min_pu": min((row["proposed_min_v_pu_estimate"] for row in comparisons if row["proposed_min_v_pu_estimate"] is not None), default=None),
+                    "max_loading_percent": max((row["proposed_max_loading_percent_estimate"] for row in comparisons), default=None),
+                },
+                "caveat": "Fast screening result only. Enable run_real_pf for pandapower replay when supported by the selected area and scenario.",
+            }
+            self._update_job(job_id, status="complete", progress=100, eta_seconds=0, result=result)
+        except Exception as exc:
+            traceback.print_exc()
+            self._update_job(job_id, status="failed", progress=100, eta_seconds=0, result={"error": repr(exc)})
+
+    def _run_real_pf_job(self, job_id: str, payload: dict, schedule_rows: list[dict]) -> None:
+        from implementation_root.scenario_factory.v3.physical_smoke import run_v3_physical_pf_smoke
+
+        region_key = str(payload.get("region_key"))
+        scenario_id = str(payload.get("scenario_id"))
+        bundle = self.cache.get_area_bundle(region_key)
+        manifest = bundle["scenarios"].get("scenario_manifest", pd.DataFrame()).copy()
+        injections = bundle["scenarios"].get("injection_timeseries", pd.DataFrame()).copy()
+        scenario_rows = manifest[manifest["scenario_id"].astype(str).eq(scenario_id)].copy()
+        if scenario_rows.empty:
+            raise KeyError(f"Scenario {scenario_id} is not present in selected area's scenario_manifest")
+        scenario_injections = injections[injections["scenario_id"].astype(str).eq(scenario_id)].copy()
+        if scenario_injections.empty:
+            raise KeyError(f"Scenario {scenario_id} has no injection_timeseries rows to replay")
+        what_if_id = f"{scenario_id}::dashboard_what_if_{job_id}"
+        scenario_rows.loc[:, "scenario_id"] = what_if_id
+        if "graph_id" in scenario_rows.columns:
+            scenario_rows.loc[:, "graph_id"] = what_if_id
+        if "scenario_family" in scenario_rows.columns:
+            scenario_rows.loc[:, "scenario_family"] = "dashboard_what_if_manual_schedule"
+        scenario_injections.loc[:, "scenario_id"] = what_if_id
+        if "graph_id" in scenario_injections.columns:
+            scenario_injections.loc[:, "graph_id"] = what_if_id
+
+        template = scenario_injections.iloc[0].to_dict()
+        node_id = payload.get("pcc_bus_id") or payload.get("asset_id") or template.get("synthetic_bus_id") or template.get("electrical_node_id")
+        added_rows = []
+        for row in schedule_rows:
+            new_row = {column: None for column in scenario_injections.columns}
+            new_row.update({key: template.get(key) for key in template.keys() if key in new_row})
+            new_row["scenario_id"] = what_if_id
+            if "graph_id" in new_row:
+                new_row["graph_id"] = what_if_id
+            for column in ["step", "time_index"]:
+                if column in new_row:
+                    new_row[column] = int(row.get("time_index", row.get("step", 0)))
+            for column in ["active_power_kw", "p_kw"]:
+                if column in new_row:
+                    new_row[column] = float(row.get("p_kw", row.get("active_power_kw", 0)) or 0)
+            for column in ["reactive_power_kvar", "q_kvar"]:
+                if column in new_row:
+                    new_row[column] = float(row.get("q_kvar", row.get("reactive_power_kvar", 0)) or 0)
+            for column in ["asset_id", "electrical_node_id", "synthetic_bus_id", "simbench_node_id", "pcc_bus_id"]:
+                if column in new_row:
+                    new_row[column] = node_id
+            if "injection_type" in new_row:
+                new_row["injection_type"] = "dashboard_what_if_ev_schedule"
+            if "profile_source" in new_row:
+                new_row["profile_source"] = "dashboard_manual_schedule"
+            added_rows.append(new_row)
+
+        job_root = self.root / job_id
+        scenario_root = job_root / "scenario_root"
+        solver_root = job_root / "solver_root"
+        scenario_root.mkdir(parents=True, exist_ok=True)
+        solver_root.mkdir(parents=True, exist_ok=True)
+        pd.concat([scenario_rows], ignore_index=True).to_parquet(scenario_root / "scenario_manifest.parquet", index=False)
+        pd.concat([scenario_injections, pd.DataFrame(added_rows)], ignore_index=True).to_parquet(scenario_root / "injection_timeseries.parquet", index=False)
+        pd.DataFrame(columns=["scenario_id", "secondary_area_id", "rejection_reason"]).to_parquet(
+            scenario_root / "scenario_candidate_rejections.parquet",
+            index=False,
+        )
+        (scenario_root / "source_dataset_manifest.json").write_text(json.dumps({
+            "source": "dashboard_what_if_manual_schedule",
+            "baseline_scenario_id": scenario_id,
+            "what_if_scenario_id": what_if_id,
+            "caveat": "Operator what-if screening scenario; not UKPN approval.",
+        }, indent=2), encoding="utf-8")
+
+        self._update_job(job_id, progress=25, eta_seconds=None, status="running_real_pf")
+        outputs = run_v3_physical_pf_smoke(
+            topology_root=bundle["topology_root"],
+            scenario_root=scenario_root,
+            solver_root=solver_root,
+            pf_mode=str(payload.get("pf_mode") or "peak"),
+            pf_detail_mode="critical",
+            worker_id=f"dashboard_{job_id}",
+            shard_id=job_id,
+            reuse_existing=True,
+        )
+        labels = pd.read_parquet(outputs["labels"]) if Path(outputs["labels"]).exists() else pd.DataFrame()
+        result = {
+            "state": _state_from_real_pf_labels(labels),
+            "engine": "queued_pandapower_v3_physical_pf",
+            "baseline_scenario_id": scenario_id,
+            "what_if_scenario_id": what_if_id,
+            "solver_root": str(solver_root),
+            "scenario_root": str(scenario_root),
+            "label_rows": int(len(labels)),
+            "max_loading_percent": float(labels["max_loading_percent"].max()) if "max_loading_percent" in labels and not labels.empty else None,
+            "v_min_pu": float(labels["v_min_pu"].min()) if "v_min_pu" in labels and not labels.empty else None,
+            "primary_class": labels["primary_class"].astype(str).iloc[0] if "primary_class" in labels and not labels.empty else "UNKNOWN",
+            "caveat": "Pandapower-backed screening result only; not accepted by UKPN and not operational approval.",
+        }
+        self._update_job(job_id, status="complete", progress=100, eta_seconds=0, result=result)
+
+    def _update_job(self, job_id: str, **updates) -> None:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job:
+                return
+            job.update(updates)
+            job["updated_at"] = int(time.time())
+            current = dict(job)
+        self._write_job(current)
+
+    def _write_job(self, job: dict) -> None:
+        job_root = Path(job["artifact_root"])
+        job_root.mkdir(parents=True, exist_ok=True)
+        (job_root / "job_result.json").write_text(json.dumps(_jsonable(job), indent=2), encoding="utf-8")
+
+
+def _scenario_load_payload_to_metric_series(scenario_payload: dict) -> list[dict]:
+    by_step: dict[int, dict] = {}
+    for row in scenario_payload.get("step_totals", []) or []:
+        step = int(float(row.get("step", row.get("time_index", 0)) or 0))
+        by_step.setdefault(step, {"step": step, "max_loading_percent": 0, "min_v_pu": None})
+    for row in scenario_payload.get("bus_step_results", []) or []:
+        step = int(float(row.get("step", 0) or 0))
+        current = by_step.setdefault(step, {"step": step, "max_loading_percent": 0, "min_v_pu": None})
+        vm = row.get("vm_pu")
+        try:
+            vm = float(vm)
+        except Exception:
+            continue
+        if vm > 0:
+            current["min_v_pu"] = vm if current["min_v_pu"] is None else min(float(current["min_v_pu"]), vm)
+    for key in ["line_step_results", "trafo_step_results"]:
+        for row in scenario_payload.get(key, []) or []:
+            step = int(float(row.get("step", 0) or 0))
+            current = by_step.setdefault(step, {"step": step, "max_loading_percent": 0, "min_v_pu": None})
+            try:
+                loading = float(row.get("loading_percent") or 0)
+            except Exception:
+                loading = 0
+            current["max_loading_percent"] = max(float(current.get("max_loading_percent") or 0), loading)
+    return [by_step[step] for step in sorted(by_step)]
+
+
+def _state_from_real_pf_labels(labels: pd.DataFrame) -> str:
+    if labels.empty:
+        return "warn"
+    converged = labels["pf_converged"].fillna(False).astype(bool).all() if "pf_converged" in labels else True
+    if not converged:
+        return "reject"
+    primary = labels["primary_class"].fillna("UNKNOWN").astype(str).str.upper().tolist() if "primary_class" in labels else []
+    if any(value in {"VIOLATION", "INFEASIBLE"} for value in primary):
+        return "reject"
+    if any(value == "NEAR" for value in primary):
+        return "warn"
+    max_loading = labels["max_loading_percent"].max() if "max_loading_percent" in labels else 0
+    min_v = labels["v_min_pu"].min() if "v_min_pu" in labels else 1.0
+    if pd.notna(max_loading) and float(max_loading) >= 100:
+        return "reject"
+    if pd.notna(min_v) and float(min_v) < 0.94:
+        return "reject"
+    if (pd.notna(max_loading) and float(max_loading) >= 85) or (pd.notna(min_v) and float(min_v) < 0.96):
+        return "warn"
+    return "pass"
+
+
+def run_flask_server(args: argparse.Namespace, cache: AreaCache) -> None:
+    app = Flask(__name__, static_folder=None)
+    static_root = args.static_root.resolve()
+    auth_manager = AuthManager(args.auth_config)
+    simulation_jobs = SimulationJobManager(SIMULATION_JOB_ROOT, cache)
+    allow_local_tokens = str(os.environ.get("DASHBOARD_ALLOW_LOCAL_TOKENS", "")).lower() in {"1", "true", "yes", "on"}
+
+    def json_response(payload: dict | list, status: int = 200):
+        data = json.dumps(_jsonable(payload), ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        response = Response(data, status=status, mimetype="application/json")
+        response.headers["Cache-Control"] = "no-cache"
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        return response
+
+    @app.before_request
+    def handle_options():
+        if request.method == "OPTIONS":
+            return json_response({})
+        return None
+
+    @app.get("/health")
+    def api_health():
+        return json_response(
+            {
+                "status": "ok",
+                "service": "final-twin-support",
+                "policy_area_count": int(len(cache.policy)),
+                "cache_area_limit": int(cache.max_areas),
+            }
+        )
+
+    def request_session(permission: str | None = None) -> tuple[dict | None, Response | None]:
+        header = request.headers.get("Authorization", "")
+        token = header.removeprefix("Bearer ").strip() if header.startswith("Bearer ") else ""
+        session = auth_manager.verify_token(token)
+        if not session and (allow_local_tokens or request.remote_addr in {"127.0.0.1", "::1", "localhost"}):
+            session = auth_manager.local_dev_session(token)
+        if not session:
+            return None, json_response({"error": "Authentication required"}, status=401)
+        if permission and not auth_manager.has_permission(session, permission):
+            return session, json_response({"error": "Forbidden", "required_permission": permission, "role": session.get("role")}, status=403)
+        return session, None
+
+    def filter_for_role(payload: dict, session: dict, *, endpoint: str) -> dict:
+        role = str(session.get("role") or "")
+        if auth_manager.has_permission(session, "read:raw"):
+            return payload
+        filtered = dict(payload)
+        if endpoint == "area_detail":
+            filtered.pop("tables", None)
+            filtered["tables"] = {"note": "Raw topology and PF tables require operator/researcher permission."}
+            filtered["quality"] = {
+                "class_counts": payload.get("quality", {}).get("class_counts", {}),
+                "restricted": "Topology QA/raw grid internals hidden for this role.",
+            }
+        if role == "consumer":
+            filtered.pop("station_metadata_by_id", None)
+            filtered["consumer_notice"] = "Consumer role receives simplified EV availability/capacity context only."
+        return filtered
+
+    @app.post("/api/auth/login")
+    def api_login():
+        body = request.get_json(silent=True) or {}
+        session = auth_manager.login(body.get("operatorId") or body.get("userId"), body.get("key") or body.get("password"))
+        if not session:
+            return json_response({"error": "Invalid credentials"}, status=401)
+        public_session = dict(session)
+        token = public_session.pop("token")
+        return json_response({"token": token, "session": public_session})
+
+    @app.post("/api/auth/guest")
+    def api_guest_login():
+        session = auth_manager.guest_session()
+        public_session = dict(session)
+        token = public_session.pop("token")
+        return json_response({"token": token, "session": public_session})
+
+    @app.get("/api/auth/session")
+    def api_session():
+        session, error_response = request_session()
+        if error_response:
+            return error_response
+        public_session = dict(session)
+        public_session.pop("token", None)
+        return json_response({"session": public_session})
+
+    @app.post("/api/auth/logout")
+    def api_logout():
+        return json_response({"status": "ok"})
+
+    @app.post("/api/request-access")
+    def api_request_access():
+        return json_response(auth_manager.create_access_request())
+
+    @app.get("/api/check-status")
+    def api_check_status():
+        return json_response(auth_manager.access_request_status(request.args.get("id", "")))
+
+    @app.post("/api/approve-request")
+    def api_approve_request():
+        body = request.get_json(silent=True) or {}
+        ok = auth_manager.approve_access_request(body.get("requestId"))
+        return json_response({"status": "approved" if ok else "missing"}, status=200 if ok else 404)
+
+    @app.get("/api/pf-surrogate/coverage")
+    def api_coverage():
+        _session, error_response = request_session("read:dashboard")
+        if error_response:
+            return error_response
+        return json_response(cache.coverage())
+
+    @app.get("/api/pf-surrogate/coverage/summary")
+    def api_coverage_summary():
+        _session, error_response = request_session("read:dashboard")
+        if error_response:
+            return error_response
+        return json_response(cache.scenario_coverage_summary())
+
+    @app.get("/api/pf-surrogate/opf/status")
+    def api_opf_status():
+        _session, error_response = request_session("read:dashboard")
+        if error_response:
+            return error_response
+        return json_response(_opf_status())
+
+    @app.get("/api/pf-surrogate/areas/<region_key>/scenarios/<path:scenario_id>/opf-evidence")
+    def api_opf_scenario_evidence(region_key: str, scenario_id: str):
+        _session, error_response = request_session("read:dashboard")
+        if error_response:
+            return error_response
+        return json_response(_opf_scenario_evidence(region_key, unquote(scenario_id)))
+
+    @app.get("/api/pf-surrogate/areas/<region_key>/scenarios/<path:scenario_id>/opf-overlay")
+    def api_opf_scenario_overlay(region_key: str, scenario_id: str):
+        _session, error_response = request_session("read:dashboard")
+        if error_response:
+            return error_response
+        return json_response(_opf_scenario_overlay(region_key, unquote(scenario_id)))
+
+    @app.get("/api/pf-surrogate/areas/<region_key>/scenario-coverage")
+    def api_region_scenario_coverage(region_key: str):
+        _session, error_response = request_session("read:dashboard")
+        if error_response:
+            return error_response
+        return json_response(cache.region_scenario_coverage(region_key))
+
+    @app.get("/api/pf-surrogate/areas/<region_key>/scenario-resolve")
+    def api_scenario_resolve(region_key: str):
+        _session, error_response = request_session("read:dashboard")
+        if error_response:
+            return error_response
+        return json_response(cache.resolve_scenario_with_coverage(region_key, request.args.get("scenario") or request.args.get("scenario_id") or ""))
+
+    @app.get("/api/pf-surrogate/areas/<region_key>/detail")
+    def api_area_detail(region_key: str):
+        session, error_response = request_session("read:dashboard")
+        if error_response:
+            return error_response
+        try:
+            return json_response(filter_for_role(cache.area_detail(region_key), session, endpoint="area_detail"))
+        except Exception as exc:  # pragma: no cover - local operator endpoint
+            traceback.print_exc()
+            payload = {
+                "error": "Object detail unavailable",
+                "error_type": exc.__class__.__name__,
+            }
+            if _session_can_see_local_paths(session):
+                payload["detail"] = repr(exc)
+            return json_response(payload, status=404)
+
+    @app.get("/api/pf-surrogate/areas/<region_key>/scenarios/<path:scenario_id>/coverage")
+    def api_scenario_coverage(region_key: str, scenario_id: str):
+        _session, error_response = request_session("read:dashboard")
+        if error_response:
+            return error_response
+        return json_response(cache.scenario_coverage(region_key, unquote(scenario_id)))
+
+    @app.get("/api/pf-surrogate/areas/<region_key>/scenarios/<path:scenario_id>/advisory-context")
+    def api_advisory_context(region_key: str, scenario_id: str):
+        _session, error_response = request_session("read:ev")
+        if error_response:
+            return error_response
+        try:
+            return json_response(cache.advisory_context(region_key, unquote(scenario_id)))
+        except Exception as exc:  # pragma: no cover - local operator endpoint
+            traceback.print_exc()
+            return json_response({"error": repr(exc)}, status=500)
+
+    @app.get("/api/pf-surrogate/areas/<region_key>/objects/<object_type>/<path:object_id>")
+    def api_object_detail(region_key: str, object_type: str, object_id: str):
+        session, error_response = request_session("read:dashboard")
+        if error_response:
+            return error_response
+        try:
+            return json_response(_object_detail_payload(
+                cache,
+                session,
+                region_key,
+                object_type,
+                object_id,
+                scenario_id=request.args.get("scenario_id"),
+                step=int(request.args.get("step") or 0),
+                bundle_key=request.args.get("bundle_key") or "v3",
+            ))
+        except Exception as exc:  # pragma: no cover - local operator endpoint
+            traceback.print_exc()
+            return json_response({"error": repr(exc)}, status=500)
+
+    @app.get("/api/pf-surrogate/areas/<region_key>/stations/<path:station_id>/trace")
+    def api_station_trace(region_key: str, station_id: str):
+        session, error_response = request_session("read:ev")
+        if error_response:
+            return error_response
+        try:
+            extra_values = {
+                request.args.get("asset_id"),
+                request.args.get("synthetic_bus_id"),
+                request.args.get("pcc_bus_id"),
+            }
+            return json_response(_station_trace_payload(
+                cache,
+                session,
+                region_key,
+                unquote(station_id),
+                scenario_id=request.args.get("scenario_id"),
+                bundle_key=request.args.get("bundle_key") or "v3",
+                extra_values=extra_values,
+            ))
+        except Exception as exc:  # pragma: no cover
+            traceback.print_exc()
+            return json_response({"error": repr(exc)}, status=500)
+
+    @app.get("/api/pf-surrogate/areas/<region_key>/stations/<path:station_id>/sessions")
+    def api_station_sessions(region_key: str, station_id: str):
+        session, error_response = request_session("read:ev")
+        if error_response:
+            return error_response
+        try:
+            extra_values = {
+                request.args.get("asset_id"),
+                request.args.get("synthetic_bus_id"),
+                request.args.get("pcc_bus_id"),
+            }
+            return json_response(_station_sessions_payload(
+                cache,
+                session,
+                region_key,
+                unquote(station_id),
+                scenario_id=request.args.get("scenario_id"),
+                bundle_key=request.args.get("bundle_key") or "v3",
+                extra_values=extra_values,
+            ))
+        except Exception as exc:  # pragma: no cover
+            traceback.print_exc()
+            return json_response({"error": repr(exc)}, status=500)
+
+    @app.get("/api/pf-surrogate/areas/<region_key>/scenario-loads/<safe_scenario_id>")
+    def api_scenario_load(region_key: str, safe_scenario_id: str):
+        _session, error_response = request_session("read:ev")
+        if error_response:
+            return error_response
+        try:
+            return json_response(cache.scenario_load(region_key, safe_scenario_id))
+        except Exception as exc:  # pragma: no cover
+            traceback.print_exc()
+            return json_response({"error": repr(exc)}, status=500)
+
+    @app.get("/api/pf-surrogate/areas/<region_key>/scenario-loads/<safe_scenario_id>/<part>")
+    def api_scenario_part(region_key: str, safe_scenario_id: str, part: str):
+        _session, error_response = request_session("read:ev")
+        if error_response:
+            return error_response
+        try:
+            return json_response(cache.scenario_load_part(region_key, safe_scenario_id, part))
+        except Exception as exc:  # pragma: no cover
+            traceback.print_exc()
+            return json_response({"error": repr(exc)}, status=500)
+
+    @app.get("/api/pf-surrogate/areas/<region_key>/scenario-loads/<safe_scenario_id>/<part>/<int:chunk_index>")
+    def api_scenario_part_chunk(region_key: str, safe_scenario_id: str, part: str, chunk_index: int):
+        _session, error_response = request_session("read:ev")
+        if error_response:
+            return error_response
+        try:
+            return json_response(cache.scenario_load_part(region_key, safe_scenario_id, part, chunk_index))
+        except Exception as exc:  # pragma: no cover
+            traceback.print_exc()
+            return json_response({"error": repr(exc)}, status=500)
+
+    @app.post("/api/pf-surrogate/simulation-jobs")
+    def api_simulation_submit():
+        session, error_response = request_session("simulate")
+        if error_response:
+            return error_response
+        body = request.get_json(silent=True) or {}
+        return json_response(_public_job_for_session(simulation_jobs.submit(session=session, payload=body), session), status=202)
+
+    @app.get("/api/pf-surrogate/simulation-jobs")
+    def api_simulation_list():
+        session, error_response = request_session("simulate")
+        if error_response:
+            return error_response
+        return json_response({"jobs": [_public_job_for_session(job, session) for job in simulation_jobs.list_jobs()]})
+
+    @app.get("/api/pf-surrogate/simulation-jobs/<job_id>")
+    def api_simulation_get(job_id: str):
+        session, error_response = request_session("simulate")
+        if error_response:
+            return error_response
+        job = simulation_jobs.get(job_id)
+        if not job:
+            return json_response({"error": "Unknown simulation job"}, status=404)
+        return json_response(_public_job_for_session(job, session))
+
+    @app.get("/")
+    @app.get("/final-twin")
+    @app.get("/final-twin/<path:_path>")
+    def final_twin(_path: str = ""):
+        return send_from_directory(static_root, "index.html")
+
+    @app.get("/<path:rel_path>")
+    def static_file(rel_path: str):
+        candidate = (static_root / rel_path).resolve()
+        if not str(candidate).startswith(str(static_root)) or not candidate.exists() or candidate.is_dir():
+            return send_from_directory(static_root, "index.html")
+        return send_from_directory(static_root, rel_path)
+
+    print(f"Serving PF surrogate dashboard with Flask at http://{args.host}:{args.port}/final-twin")
+    print(f"Static root: {args.static_root}")
+    print(f"Policy: {args.policy} ({len(cache.area_to_root)} areas)")
+    print(f"Auth config: {args.auth_config}")
+    app.run(host=args.host, port=args.port, threaded=True, use_reloader=False)
+
+
+def main() -> None:
+    args = parse_args()
+    cache = AreaCache(args.policy, max_areas=args.cache_areas)
+    if Flask is not None:
+        run_flask_server(args, cache)
+        return
+    server = DashboardServer((args.host, args.port), DashboardHandler, static_root=args.static_root, area_cache=cache)
+    print(f"Serving PF surrogate dashboard at http://{args.host}:{args.port}/final-twin")
+    print(f"Static root: {args.static_root}")
+    print(f"Policy: {args.policy} ({len(cache.area_to_root)} areas)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("Stopping dashboard server.")
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
