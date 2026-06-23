@@ -537,3 +537,419 @@ def _build_load_summaries(nodal_injections: pd.DataFrame, assets: pd.DataFrame) 
         "region_loads": region_loads,
         "component_totals": component_totals,
     }
+
+
+def _allocate_node_loads_to_assets(node_loads: pd.DataFrame, assets: pd.DataFrame) -> pd.DataFrame:
+    if node_loads.empty or assets.empty:
+        return pd.DataFrame()
+    asset_columns = [
+        "synthetic_asset_placement_id",
+        "asset_id",
+        "asset_type",
+        "ukpn_region_id",
+        "simbench_node_id",
+        "synthetic_bus_id",
+        "feeder_synthetic_bus_id",
+        "asset_pcc_synthetic_bus_id",
+        "service_edge_id",
+        "assigned_kw",
+        "latitude",
+        "longitude",
+        "placement_truth_status",
+        "confidence",
+    ]
+    safe_assets = assets.copy()
+    for column in asset_columns:
+        if column not in safe_assets.columns:
+            safe_assets[column] = None
+    for column in ["ukpn_region_id", "simbench_node_id", "asset_type"]:
+        safe_assets[column] = safe_assets[column].astype(str)
+    safe_assets["assigned_kw"] = pd.to_numeric(safe_assets["assigned_kw"], errors="coerce").fillna(0.0)
+
+    expanded = safe_assets[asset_columns].merge(node_loads, on=["ukpn_region_id", "simbench_node_id"], how="inner")
+    if expanded.empty:
+        return expanded
+
+    component = expanded["component"].astype(str)
+    asset_type = expanded["asset_type"].astype(str)
+    relevant = (
+        (asset_type.eq("depot") & component.isin(["depot_background", "depot_ev"]))
+        | (asset_type.eq("public_ev_station") & component.eq("public_ev_ambient"))
+    )
+    expanded = expanded[relevant].copy()
+    if expanded.empty:
+        return expanded
+
+    weight_keys = ["ukpn_region_id", "simbench_node_id", "component"]
+    expanded["component_asset_kw_total"] = expanded.groupby(weight_keys, dropna=False)["assigned_kw"].transform("sum")
+    expanded["component_asset_count"] = expanded.groupby(weight_keys, dropna=False)["asset_id"].transform("count").clip(lower=1)
+    expanded["load_allocation_fraction"] = expanded.apply(
+        lambda row: (
+            float(row["assigned_kw"]) / float(row["component_asset_kw_total"])
+            if float(row["component_asset_kw_total"] or 0.0) > 0
+            else 1.0 / float(row["component_asset_count"])
+        ),
+        axis=1,
+    )
+    for column in ["peak_kw", "mean_kw", "energy_kwh"]:
+        expanded[column] = pd.to_numeric(expanded[column], errors="coerce").fillna(0.0) * expanded["load_allocation_fraction"]
+    expanded["confidence"] = pd.to_numeric(expanded["confidence_y"], errors="coerce").fillna(
+        pd.to_numeric(expanded["confidence_x"], errors="coerce").fillna(0.0)
+    )
+    return expanded.drop(columns=[column for column in ["confidence_x", "confidence_y"] if column in expanded.columns])
+
+
+def _region_load_payload(region_id: str, load_summaries: dict[str, pd.DataFrame]) -> dict[str, Any]:
+    def region_records(name: str, fields: list[str]) -> list[dict[str, Any]]:
+        frame = load_summaries.get(name, pd.DataFrame())
+        if frame.empty or "ukpn_region_id" not in frame.columns:
+            return []
+        region_frame = frame[frame["ukpn_region_id"].astype(str) == str(region_id)].copy()
+        return _records(region_frame, fields)
+
+    return {
+        "node_loads": region_records(
+            "node_loads",
+            ["ukpn_region_id", "simbench_node_id", "component", "peak_kw", "mean_kw", "energy_kwh", "scenario_count", "step_count", "confidence"],
+        ),
+        "asset_loads": region_records(
+            "asset_loads",
+            [
+                "synthetic_asset_placement_id",
+                "asset_id",
+                "asset_type",
+                "ukpn_region_id",
+                "simbench_node_id",
+                "synthetic_bus_id",
+                "feeder_synthetic_bus_id",
+                "asset_pcc_synthetic_bus_id",
+                "service_edge_id",
+                "component",
+                "peak_kw",
+                "mean_kw",
+                "energy_kwh",
+                "scenario_count",
+                "confidence",
+                "load_allocation_fraction",
+            ],
+        ),
+        "asset_load_totals": region_records(
+            "asset_load_totals",
+            [
+                "synthetic_asset_placement_id",
+                "asset_id",
+                "asset_type",
+                "ukpn_region_id",
+                "simbench_node_id",
+                "synthetic_bus_id",
+                "feeder_synthetic_bus_id",
+                "asset_pcc_synthetic_bus_id",
+                "service_edge_id",
+                "assigned_kw",
+                "latitude",
+                "longitude",
+                "placement_truth_status",
+                "peak_kw",
+                "mean_kw",
+                "energy_kwh",
+                "scenario_count",
+                "confidence",
+                "component_count",
+                "source_components",
+            ],
+        ),
+        "component_totals": region_records(
+            "component_totals",
+            ["ukpn_region_id", "component", "peak_kw", "mean_kw", "energy_kwh", "scenario_count"],
+        ),
+        "region_loads": region_records(
+            "region_loads",
+            ["ukpn_region_id", "peak_load_kw", "mean_load_kw", "energy_kwh"],
+        ),
+    }
+
+
+def _write_region_scenario_loads(
+    region_dir: Path,
+    region_id: str,
+    nodal_injections: pd.DataFrame,
+    assets: pd.DataFrame,
+    region_scenarios: pd.DataFrame,
+    solver_bus_steps: pd.DataFrame,
+    solver_line_steps: pd.DataFrame,
+    solver_trafo_steps: pd.DataFrame,
+) -> None:
+    if nodal_injections.empty:
+        return
+    region_nodal = nodal_injections[nodal_injections["ukpn_region_id"].astype(str) == str(region_id)].copy()
+    if region_nodal.empty:
+        return
+
+    scenario_dir = region_dir / "scenario-loads"
+    scenario_dir.mkdir(parents=True, exist_ok=True)
+    region_assets = assets[assets["ukpn_region_id"].astype(str) == str(region_id)].copy()
+
+    for scenario_id, scenario_nodal in region_nodal.groupby("scenario_id", dropna=False):
+        safe_scenario_id = _safe_chunk_name(scenario_id)
+        scenario_summary = _scenario_summary_row(region_scenarios, scenario_id)
+        payload = _scenario_load_payload(
+            str(region_id),
+            str(scenario_id),
+            scenario_nodal,
+            region_assets,
+            _scenario_region_slice(solver_bus_steps, region_id, scenario_id),
+            _scenario_region_slice(solver_line_steps, region_id, scenario_id),
+            _scenario_region_slice(solver_trafo_steps, region_id, scenario_id),
+            scenario_summary,
+        )
+        _write_json(scenario_dir / f"{safe_scenario_id}.json", payload)
+
+
+def _scenario_load_payload(
+    region_id: str,
+    scenario_id: str,
+    nodal: pd.DataFrame,
+    assets: pd.DataFrame,
+    solver_bus_steps: pd.DataFrame | None = None,
+    solver_line_steps: pd.DataFrame | None = None,
+    solver_trafo_steps: pd.DataFrame | None = None,
+    scenario_summary: dict[str, Any] | pd.Series | None = None,
+) -> dict[str, Any]:
+    safe = nodal.copy()
+    for column in ["step", "active_power_kw", "q_mvar", "p_mw"]:
+        safe[column] = pd.to_numeric(safe.get(column, 0.0), errors="coerce").fillna(0.0)
+    safe["reactive_power_kvar"] = safe["q_mvar"] * 1000.0
+    for column in ["simbench_node_id", "component", "asset_id", "asset_type", "synthetic_bus_id"]:
+        if column not in safe.columns:
+            safe[column] = ""
+        safe[column] = safe[column].astype(str)
+
+    step_totals = (
+        safe.groupby(["step", "time_utc"], dropna=False)
+        .agg(
+            active_power_kw=("active_power_kw", "sum"),
+            reactive_power_kvar=("reactive_power_kvar", "sum"),
+            component_count=("component", "nunique"),
+            load_node_count=("simbench_node_id", "nunique"),
+        )
+        .reset_index()
+        .sort_values("step")
+    )
+    component_timeseries = (
+        safe.groupby(["step", "component"], dropna=False)
+        .agg(
+            active_power_kw=("active_power_kw", "sum"),
+            reactive_power_kvar=("reactive_power_kvar", "sum"),
+            load_node_count=("simbench_node_id", "nunique"),
+        )
+        .reset_index()
+        .sort_values(["step", "component"])
+    )
+    node_step_loads = (
+        safe.groupby(["step", "simbench_node_id", "component"], dropna=False)
+        .agg(
+            active_power_kw=("active_power_kw", "sum"),
+            reactive_power_kvar=("reactive_power_kvar", "sum"),
+            asset_count=("asset_count", "sum"),
+            confidence=("confidence", "mean"),
+        )
+        .reset_index()
+        .sort_values(["step", "simbench_node_id", "component"])
+    )
+    asset_step_loads = _allocate_step_loads_to_assets(safe, assets)
+    scenario_context = _normalise_summary_record(scenario_summary)
+    metric_scopes = _build_metric_scopes(
+        region_id=region_id,
+        scenario_id=scenario_id,
+        step_totals=step_totals,
+        solver_bus_steps=solver_bus_steps,
+        solver_line_steps=solver_line_steps,
+        solver_trafo_steps=solver_trafo_steps,
+        scenario_summary=scenario_context,
+    )
+
+    return {
+        "scenario_id": scenario_id,
+        "ukpn_region_id": region_id,
+        "truth_status": "scenario_load_projection_on_representative_twin",
+        "solver_truth_boundary": "active/reactive load is from Phase 4 scenario injections; solved voltage, line loading, and transformer loading belong to the scenario topology, not automatically to a selected asset.",
+        "topology_metadata": metric_scopes["topology_metadata"],
+        "metric_scopes": metric_scopes,
+        "step_totals": _records(step_totals, ["step", "time_utc", "active_power_kw", "reactive_power_kvar", "component_count", "load_node_count"]),
+        "component_timeseries": _records(component_timeseries, ["step", "component", "active_power_kw", "reactive_power_kvar", "load_node_count"]),
+        "node_step_loads": _records(node_step_loads, ["step", "simbench_node_id", "component", "active_power_kw", "reactive_power_kvar", "asset_count", "confidence"]),
+        "asset_step_loads": _records(asset_step_loads, [
+            "step",
+            "asset_id",
+            "asset_type",
+            "synthetic_asset_placement_id",
+            "synthetic_bus_id",
+            "feeder_synthetic_bus_id",
+            "asset_pcc_synthetic_bus_id",
+            "simbench_node_id",
+            "component",
+            "active_power_kw",
+            "reactive_power_kvar",
+            "confidence",
+        ]),
+        "bus_step_results": _records(solver_bus_steps if solver_bus_steps is not None else pd.DataFrame(), [
+            "step",
+            "bus_ref",
+            "synthetic_bus_id",
+            "simbench_node_id",
+            "bus_kind",
+            "node_type",
+            "latitude",
+            "longitude",
+            "nominal_voltage_kv",
+            "vm_pu",
+            "va_degree",
+            "p_load_mw",
+            "q_load_mvar",
+            "converged",
+        ]),
+        "line_step_results": _records(solver_line_steps if solver_line_steps is not None else pd.DataFrame(), LINE_STEP_RESULT_FIELDS),
+        "trafo_step_results": _records(solver_trafo_steps if solver_trafo_steps is not None else pd.DataFrame(), TRAFO_STEP_RESULT_FIELDS),
+    }
+
+
+def _build_metric_scopes(
+    *,
+    region_id: str,
+    scenario_id: str,
+    step_totals: pd.DataFrame,
+    solver_bus_steps: pd.DataFrame | None,
+    solver_line_steps: pd.DataFrame | None,
+    solver_trafo_steps: pd.DataFrame | None,
+    scenario_summary: dict[str, Any],
+) -> dict[str, Any]:
+    """Return explicit dashboard metric scopes so local and global values do not mix."""
+    metric_rows = _scenario_metric_rows(step_totals, solver_bus_steps, solver_line_steps, solver_trafo_steps)
+    topology_metadata = _topology_metadata_from_summary(scenario_summary)
+    critical_element = _critical_element_from_summary(
+        scenario_summary,
+        solver_line_steps if solver_line_steps is not None else pd.DataFrame(),
+        solver_trafo_steps if solver_trafo_steps is not None else pd.DataFrame(),
+    )
+    region_total_series = [
+        {
+            "step": row.get("step"),
+            "time_utc": row.get("time_utc"),
+            "active_power_kw": row.get("active_power_kw"),
+            "reactive_power_kvar": row.get("reactive_power_kvar"),
+            "active_power_mw": _safe_divide(row.get("active_power_kw"), 1000.0),
+        }
+        for row in _records(step_totals, ["step", "time_utc", "active_power_kw", "reactive_power_kvar"])
+    ]
+    worst_loading_series = [
+        {"step": row["step"], "loading_percent": row["max_loading_percent"]}
+        for row in metric_rows
+    ]
+    stress_series = [
+        {"step": row["step"], "stress_score": row["stress_score"]}
+        for row in metric_rows
+    ]
+    headroom_series = [
+        {"step": row["step"], "headroom_mw": row["available_headroom_mw"]}
+        for row in metric_rows
+    ]
+    scenario_total_series = [
+        {
+            "step": row["step"],
+            "injected_mw": row["injected_mw"],
+            "injected_mvar": row["injected_mvar"],
+        }
+        for row in metric_rows
+    ]
+
+    selected_asset = {
+        "asset_id": None,
+        "asset_type": None,
+        "active_in_selected_scenario": None,
+        "no_data_reason": "No asset selected.",
+        "p_kw_series": [],
+        "q_kvar_series": [],
+        "current_p_kw": None,
+        "current_q_kvar": None,
+        "peak_p_kw": None,
+        "mean_p_kw": None,
+        "local_profile_source": None,
+    }
+    selected_bus = {
+        "bus_id": None,
+        "vm_pu_series": [],
+        "current_vm_pu": None,
+        "min_vm_pu": None,
+        "voltage_tier": None,
+    }
+    selected_local_network = {
+        "incident_line_loading_series": [],
+        "parent_transformer_loading_series": [],
+        "parent_trafo_loading_series": [],
+        "selected_asset_service_headroom_series": [],
+        "selected_bus_headroom_series": [],
+        "local_critical_element_id": None,
+        "local_critical_element_type": None,
+        "local_critical_element": None,
+    }
+    selected_secondary_area = {
+        "region_id": region_id,
+        "secondary_area_id": topology_metadata.get("secondary_area_id") or region_id,
+        "topology_candidate_id": topology_metadata.get("topology_candidate_id"),
+        "candidate_type": topology_metadata.get("candidate_type"),
+        "scenario_family": topology_metadata.get("scenario_family"),
+        "total_injection_series": region_total_series,
+        "worst_local_loading_series": worst_loading_series,
+        "local_stress_score_series": stress_series,
+        "local_headroom_series": headroom_series,
+        "region_total_injection_series": region_total_series,
+        "region_worst_loading_series": worst_loading_series,
+        "region_stress_score_series": stress_series,
+        "region_headroom_series": headroom_series,
+    }
+    scenario_global = {
+        "scenario_id": scenario_id,
+        "scenario_family": topology_metadata.get("scenario_family"),
+        "global_total_injection_series": scenario_total_series,
+        "global_worst_loading_series": worst_loading_series,
+        "global_stress_score_series": stress_series,
+        "global_headroom_series": headroom_series,
+        "global_critical_element_id": critical_element.get("critical_element_id"),
+        "global_critical_element_type": critical_element.get("critical_element_type"),
+        "global_critical_element_source_class": critical_element.get("critical_element_source_class"),
+        "global_critical_element_voltage_layer": critical_element.get("critical_element_voltage_layer"),
+        "global_critical_element_installation_type": critical_element.get("critical_element_installation_type"),
+        "scenario_total_injection_series": scenario_total_series,
+        "scenario_worst_loading_series": worst_loading_series,
+        "scenario_stress_score_series": stress_series,
+        "scenario_headroom_series": headroom_series,
+        "critical_element_id": critical_element.get("critical_element_id"),
+        "critical_element_type": critical_element.get("critical_element_type"),
+        "critical_element_source_class": critical_element.get("critical_element_source_class"),
+        "critical_element_voltage_layer": critical_element.get("critical_element_voltage_layer"),
+        "critical_element_installation_type": critical_element.get("critical_element_installation_type"),
+        "critical_step": critical_element.get("critical_step"),
+    }
+    metadata = {
+        **topology_metadata,
+        "scenario_id": scenario_id,
+        "scenario_family": topology_metadata.get("scenario_family"),
+        "screening_label_not_operational_approval": True,
+        "caveats": topology_metadata.get("caveats") or PHASE39_DASHBOARD_CAVEATS,
+    }
+
+    return {
+        "contract_version": "phase3_9_metric_scopes_v2",
+        "topology_metadata": topology_metadata,
+        "selectedAsset": selected_asset,
+        "selectedBus": selected_bus,
+        "selectedLocalNetwork": selected_local_network,
+        "selectedRegion": selected_secondary_area,
+        "scenarioGlobal": scenario_global,
+        "selected_asset": selected_asset,
+        "selected_bus": selected_bus,
+        "selected_local_network": selected_local_network,
+        "selected_secondary_area": selected_secondary_area,
+        "scenario_global": scenario_global,
+        "metadata": metadata,
+    }
