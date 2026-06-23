@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+pydantic
+sqlalchemy
+alembic
+psycopg2-binary
+requests
+pandas
+pyarrow
+redis
+rq
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.11.0

@@ -1,0 +1,15 @@
+pydantic
+sqlalchemy
+psycopg2-binary
+redis
+rq
+pandas
+pyarrow
+numpy
+networkx
+cvxpy
+clarabel
+scs
+pandapower
+pyproj
+shapely
