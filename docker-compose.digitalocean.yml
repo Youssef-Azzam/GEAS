@@ -1,0 +1,251 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    command: postgres -c shared_buffers=128MB -c max_connections=30
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - advisory-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 384m
+    cpus: 0.50
+    pids_limit: 128
+    networks: [backend]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
+    volumes:
+      - advisory-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 192m
+    cpus: 0.25
+    pids_limit: 64
+    networks: [backend]
+
+  advisory-api:
+    build:
+      context: .
+      dockerfile: docker/advisory-api.Dockerfile
+    image: digitaltwin20/advisory-api:production
+    restart: unless-stopped
+    environment:
+      ADVISORY_HOST: 0.0.0.0
+      ADVISORY_PORT: 8088
+      ADVISORY_SERVICE_VERSION: runtime_advisory_final_v1
+      ADVISORY_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      ADVISORY_QUEUE_BACKEND: rq
+      ADVISORY_REDIS_URL: redis://redis:6379/0
+      ADVISORY_FALLBACK_QUEUE_ENABLED: "1"
+      ADVISORY_FALLBACK_OUTPUT_ROOT: /workspace/outputs/advisory/fallback_jobs
+      ADVISORY_FALLBACK_POLICY_PATH: /workspace/data/digital_twin_outputs/hf_downloads/intake_registry/dashboard_v3_latest_area_source_policy.csv
+      ADVISORY_FALLBACK_SOLVER_TIMEOUT_SECONDS: "120"
+      ADVISORY_FALLBACK_JOB_TIMEOUT_SECONDS: "300"
+      ADVISORY_MODEL_REGISTRY_DIR: /workspace/outputs/advisory/model_registry
+      ADVISORY_OPF_OVERLAY_MANIFEST_PATH: /workspace/data/project_intelligence/final_twin_opf_overlay_manifest.json
+      ADVISORY_SNAPSHOT_MANIFEST_PATH: /workspace/data/digital_twin_outputs/training_datasets/v3_empirical_balanced_plus_older_v3/latest_balanced_training_dataset.json
+      ADVISORY_AUDIT_LOG_PATH: /workspace/outputs/advisory/audit.jsonl
+      ADVISORY_API_KEY: ${ADVISORY_API_KEY:-}
+      MALLOC_ARENA_MAX: "2"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    volumes:
+      - ./data:/workspace/data:ro
+      - ./outputs/advisory:/workspace/outputs/advisory
+    command: >
+      sh -c "python -m alembic -c implementation_root/advisory_service/persistence/alembic.ini upgrade head &&
+      python -m uvicorn scripts.run_advisory_service:app --host 0.0.0.0 --port 8088 --workers 1"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/health', timeout=5).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+    mem_limit: 1536m
+    cpus: 1.0
+    pids_limit: 256
+    networks: [backend]
+
+  opf-fallback-worker:
+    build:
+      context: .
+      dockerfile: docker/opf-fallback-worker.Dockerfile
+    image: digitaltwin20/opf-fallback-worker:production
+    restart: unless-stopped
+    environment:
+      ADVISORY_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      ADVISORY_QUEUE_BACKEND: rq
+      ADVISORY_REDIS_URL: redis://redis:6379/0
+      ADVISORY_FALLBACK_OUTPUT_ROOT: /workspace/outputs/advisory/fallback_jobs
+      ADVISORY_FALLBACK_POLICY_PATH: /workspace/data/digital_twin_outputs/hf_downloads/intake_registry/dashboard_v3_latest_area_source_policy.csv
+      ADVISORY_FALLBACK_SOLVER_TIMEOUT_SECONDS: "120"
+      ADVISORY_FALLBACK_JOB_TIMEOUT_SECONDS: "300"
+      ADVISORY_MODEL_REGISTRY_DIR: /workspace/outputs/advisory/model_registry
+      ADVISORY_OPF_OVERLAY_MANIFEST_PATH: /workspace/data/project_intelligence/final_twin_opf_overlay_manifest.json
+      ADVISORY_SNAPSHOT_MANIFEST_PATH: /workspace/data/digital_twin_outputs/training_datasets/v3_empirical_balanced_plus_older_v3/latest_balanced_training_dataset.json
+      ADVISORY_AUDIT_LOG_PATH: /workspace/outputs/advisory/audit.jsonl
+      OPF_WORKER_NAME: opf-fallback-worker-1
+      MALLOC_ARENA_MAX: "2"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    volumes:
+      - ./data:/workspace/data:ro
+      - ./outputs/advisory:/workspace/outputs/advisory
+    depends_on:
+      advisory-api: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "from redis import Redis; from rq import Worker; c=Redis.from_url('redis://redis:6379/0'); assert any(w.name == 'opf-fallback-worker-1' for w in Worker.all(connection=c))"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+    mem_limit: 2048m
+    cpus: 1.50
+    pids_limit: 256
+    networks: [backend]
+
+  final-twin-support:
+    build:
+      context: .
+      dockerfile: docker/final-twin-support.Dockerfile
+    image: digitaltwin20/final-twin-support:production
+    restart: unless-stopped
+    environment:
+      DASHBOARD_ALLOW_LOCAL_TOKENS: "0"
+      DASHBOARD_AUTH_CONFIG: /workspace/runtime-auth/dashboard_auth.json
+      FINAL_TWIN_STATIC_BUNDLE_ROOT: /workspace/dashboard/public/data/final-twin-v3
+      SIMULATION_JOB_ROOT: /workspace/outputs/final_twin/simulation_jobs
+      MALLOC_ARENA_MAX: "2"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    volumes:
+      - ./data:/workspace/data:ro
+      - ./implementation_root/canonical:/workspace/implementation_root/canonical:ro
+      - ${FINAL_TWIN_DATA_ROOT:-./deploy/runtime/final-twin-v3}:/workspace/dashboard/public/data/final-twin-v3:ro
+      - ./deploy/runtime/auth:/workspace/runtime-auth
+      - ./outputs/final_twin:/workspace/outputs/final_twin
+    command: python scripts/serve_pf_surrogate_dashboard.py --host 0.0.0.0 --port 5178 --cache-areas 1 --static-root /tmp/no-static --auth-config /workspace/runtime-auth/dashboard_auth.json
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5178/health', timeout=5).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+    # Cold parquet expansion for a selected PF scenario can exceed 1 GiB.
+    # Keep this aligned with the verified production limit on the 8 GiB Droplet.
+    mem_limit: 3072m
+    cpus: 0.75
+    pids_limit: 192
+    networks: [backend]
+
+  evside-api:
+    build:
+      context: .
+      dockerfile: docker/evside-api.Dockerfile
+    image: digitaltwin20/evside-api:production
+    restart: unless-stopped
+    environment:
+      EVSIDE_ACTION_CROSSWALK_PATH: /workspace/data/project_intelligence/final_twin_evside_action_crosswalk.csv
+      EVSIDE_REPLAY_PATH: /workspace/outputs/evside_feeder_rl/feeder_grid_advisory_replay.parquet
+      EVSIDE_PORTABLE_MANIFEST_PATH: /workspace/outputs/evside_portable_context_exports/evside_digital_context_xl_20260613T185936Z/portable_context_manifest.json
+      EVSIDE_LIVE_CHECKPOINT_ENABLED: "1"
+      EVSIDE_LIVE_CHECKPOINT_PATH: /workspace/outputs/evside_portable_context_exports/evside_digital_context_xl_20260613T185936Z/models/rl_feeder_final/maskable_ppo_feeder_station_selector.zip
+      EVSIDE_ACTION_CATALOG_PATH: /workspace/outputs/evside_feeder_rl/feeder_ev_action_catalog.parquet
+      EVSIDE_FEATURE_STATS_PATH: /workspace/outputs/evside_feeder_rl/feature_stats.json
+      MALLOC_ARENA_MAX: "2"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    volumes:
+      - ./data/project_intelligence:/workspace/data/project_intelligence:ro
+      - ./outputs/evside_feeder_rl:/workspace/outputs/evside_feeder_rl:ro
+      - ./outputs/evside_portable_context_exports:/workspace/outputs/evside_portable_context_exports:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=5).read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+    mem_limit: 1024m
+    cpus: 0.75
+    pids_limit: 128
+    networks: [backend]
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: docker/advisory-dashboard.Dockerfile
+      args:
+        VITE_DEFAULT_DASHBOARD: final-twin
+        VITE_ADVISORY_API_BASE_URL: ${PUBLIC_BASE_URL}/api/advisory
+        VITE_FINAL_TWIN_API_BASE_URL: ${PUBLIC_BASE_URL}
+        VITE_EVSIDE_API_BASE_URL: ${PUBLIC_BASE_URL}/api/evside
+        VITE_LOGIN_ROBOT_SCENE_URL: ${VITE_LOGIN_ROBOT_SCENE_URL:-}
+        VITE_ALLOW_DEMO_GRANT: "0"
+    image: digitaltwin20/dashboard:production
+    restart: unless-stopped
+    volumes:
+      # Host-published frontend files allow a small audited dashboard hotfix
+      # without rebuilding Node dependencies or touching the mounted PF data.
+      - ./dashboard_dist/assets:/workspace/dashboard/dist/assets:ro
+      - ./dashboard_dist/index.html:/workspace/dashboard/dist/index.html:ro
+      - ${FINAL_TWIN_DATA_ROOT:-./deploy/runtime/final-twin-v3}:/workspace/dashboard/dist/data/final-twin-v3:ro
+      - ./dashboard/public/data/final-twin-v3-empirical-balanced:/workspace/dashboard/dist/data/final-twin-v3-empirical-balanced:ro
+    depends_on:
+      advisory-api: { condition: service_healthy }
+      final-twin-support: { condition: service_healthy }
+      evside-api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4174/final-twin').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+    mem_limit: 384m
+    cpus: 0.5
+    pids_limit: 96
+    networks: [backend]
+
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+      ADVISORY_API_KEY: ${ADVISORY_API_KEY}
+    volumes:
+      - ./deploy/digitalocean/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      dashboard: { condition: service_healthy }
+    mem_limit: 192m
+    cpus: 0.25
+    pids_limit: 64
+    networks: [backend]
+
+networks:
+  backend:
+    driver: bridge
+
+volumes:
+  advisory-postgres-data:
+  advisory-redis-data:
+  caddy-data:
+  caddy-config:
