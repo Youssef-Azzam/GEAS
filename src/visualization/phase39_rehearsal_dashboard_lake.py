@@ -1021,3 +1021,519 @@ def _selected_bus_scope(bus: pd.DataFrame) -> dict[str, Any]:
         "min_vm_pu": float(values.min()) if len(values) else None,
         "voltage_tier": _voltage_status(float(values.min())) if len(values) else "unavailable",
     }
+
+
+def _local_network_scope(selected_asset: dict[str, Any], line: pd.DataFrame, trafo: pd.DataFrame) -> dict[str, Any]:
+    if line.empty and trafo.empty:
+        return {
+            "incident_line_loading_series": [],
+            "parent_transformer_loading_series": [],
+            "selected_asset_service_headroom_series": [],
+            "selected_bus_headroom_series": [],
+            "local_critical_element_id": None,
+            "local_critical_element_type": None,
+            "no_data_reason": "selected local network not available",
+        }
+    # If exact selected-asset incident edges are not available, keep the local
+    # scope empty rather than substituting scenario-global loading.
+    return {
+        "incident_line_loading_series": [],
+        "parent_transformer_loading_series": [],
+        "selected_asset_service_headroom_series": [],
+        "selected_bus_headroom_series": [],
+        "local_critical_element_id": None,
+        "local_critical_element_type": None,
+        "no_data_reason": "selected asset incident edge mapping unavailable; scenario-global metrics shown separately",
+    }
+
+
+def _select_asset_for_scenario(row: dict[str, Any], area_assets: pd.DataFrame, nodal: pd.DataFrame) -> dict[str, Any] | None:
+    if not nodal.empty and "component" in nodal.columns:
+        public = nodal[nodal["component"].astype(str).eq("public_ev_ambient")]
+        if not public.empty:
+            asset_id = str(public.iloc[0].get("asset_id", ""))
+            match = area_assets[area_assets["asset_id"].astype(str).eq(asset_id)] if not area_assets.empty else pd.DataFrame()
+            return match.iloc[0].to_dict() if not match.empty else {"asset_id": asset_id, "asset_type": "public_ev"}
+    if not area_assets.empty:
+        public_assets = area_assets[area_assets["asset_type"].astype(str).eq("public_ev")]
+        if not public_assets.empty:
+            return public_assets.iloc[0].to_dict()
+        return area_assets.iloc[0].to_dict()
+    return None
+
+
+def _critical_rows_for_scenario(row: dict[str, Any], steps: pd.DataFrame) -> list[dict[str, Any]]:
+    if steps.empty:
+        return []
+    violating = steps[steps.get("overall_tier", pd.Series(dtype=str)).astype(str).isin(["violation", "infeasible"])]
+    columns = [
+        column
+        for column in [
+            "step",
+            "overall_tier",
+            "critical_element_type",
+            "critical_element_id",
+            "critical_element_source_class",
+            "critical_element_voltage_layer",
+            "critical_element_installation_type",
+            "solver_status",
+            "label_valid",
+        ]
+        if column in violating.columns
+    ]
+    return _records(violating[columns].head(200))
+
+
+def _area_centroids(nodes: pd.DataFrame, context: _BuildContext) -> pd.DataFrame:
+    if nodes.empty or "secondary_area_id" not in nodes.columns:
+        return pd.DataFrame(columns=["secondary_area_id", "latitude", "longitude"])
+    work = nodes.copy()
+    work["x"] = pd.to_numeric(work.get("x"), errors="coerce")
+    work["y"] = pd.to_numeric(work.get("y"), errors="coerce")
+    grouped = work.groupby("secondary_area_id", dropna=False).agg(x=("x", "mean"), y=("y", "mean")).reset_index()
+    return _with_lonlat(grouped, context, x_col="x", y_col="y")[["secondary_area_id", "latitude", "longitude"]]
+
+
+def _with_lonlat(frame: pd.DataFrame, context: _BuildContext, *, x_col: str, y_col: str) -> pd.DataFrame:
+    out = frame.copy()
+    x = pd.to_numeric(out.get(x_col), errors="coerce")
+    y = pd.to_numeric(out.get(y_col), errors="coerce")
+    out["longitude"] = np.nan
+    out["latitude"] = np.nan
+    valid = x.notna() & y.notna()
+    if context.transformer is not None and valid.any():
+        lon, lat = context.transformer.transform(x.loc[valid].to_numpy(), y.loc[valid].to_numpy())
+        out.loc[valid, "longitude"] = lon
+        out.loc[valid, "latitude"] = lat
+    return out
+
+
+def _node_display_frame(nodes: pd.DataFrame) -> pd.DataFrame:
+    columns = [
+        column
+        for column in [
+            "electrical_node_id",
+            "secondary_area_id",
+            "topology_candidate_id",
+            "bus_role",
+            "vn_kv",
+            "x",
+            "y",
+            "latitude",
+            "longitude",
+            "source_class",
+            "truth_status",
+            "linked_asset_id",
+            "linked_demand_point_id",
+        ]
+        if column in nodes.columns
+    ]
+    return nodes[columns].copy()
+
+
+def _edge_display_record(edge: dict[str, Any], node_lookup: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    from_node = node_lookup.get(str(edge.get("from_node_id")), {})
+    to_node = node_lookup.get(str(edge.get("to_node_id")), {})
+    element_type = str(edge.get("element_type", ""))
+    route_truth = str(edge.get("route_truth_status", ""))
+    source_class = str(edge.get("source_class", ""))
+    is_service = "service" in source_class.lower() or "service" in element_type.lower() or "pcc" in source_class.lower()
+    is_transformer = "transformer" in element_type.lower()
+    is_fallback = "fallback" in route_truth.lower() or "euclidean" in route_truth.lower()
+    if is_transformer:
+        display_layer = "transformer"
+        truth_label = "observed UKPN anchor with synthetic transformer metadata"
+    elif is_service:
+        display_layer = "generated_service_edge"
+        truth_label = "service/PCC approximation"
+    else:
+        display_layer = "generated_lv_feeder_line"
+        truth_label = "generated RNM-lite representative line"
+    return {
+        **_json_safe(edge),
+        "display_layer": display_layer,
+        "truth_label": truth_label,
+        "geometry_source": "straight_line_service_pcc_approximation" if is_service or is_fallback else "generated_rnm_lite_route_prior",
+        "show_as_observed_cable_truth": False,
+        "hideable_layer": "service_edges" if is_service else None,
+        "positions": [
+            [_safe_float(from_node.get("latitude")), _safe_float(from_node.get("longitude"))],
+            [_safe_float(to_node.get("latitude")), _safe_float(to_node.get("longitude"))],
+        ],
+    }
+
+
+def _asset_display_record(asset: dict[str, Any]) -> dict[str, Any]:
+    asset_type = str(asset.get("demand_type", asset.get("asset_type", "")))
+    if asset_type == "public_ev":
+        display_layer = "public_ev_station"
+        truth_label = "observed EV location with inferred LV attachment"
+    else:
+        display_layer = "load_cluster"
+        truth_label = "representative load cluster"
+    return {
+        **_json_safe(asset),
+        "asset_id": str(asset.get("source_asset_id") or asset.get("demand_point_id") or ""),
+        "asset_type": asset_type,
+        "display_layer": display_layer,
+        "truth_label": truth_label,
+        "show_as_observed_cable_truth": False,
+    }
+
+
+def _compact_timestep_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    keep = [
+        column
+        for column in [
+            "scenario_id",
+            "topology_candidate_id",
+            "candidate_type",
+            "secondary_area_id",
+            "scenario_family",
+            "step",
+            "time_utc",
+            "bus_ref",
+            "synthetic_bus_id",
+            "vm_pu",
+            "voltage_status",
+            "line_ref",
+            "synthetic_cable_id",
+            "loading_percent",
+            "loading_status",
+            "is_critical_element",
+            "trafo_ref",
+            "synthetic_transformer_link_id",
+            "asset_id",
+            "asset_type",
+            "component",
+            "active_power_kw",
+            "active_ev_station",
+            "total_incremental_kw",
+            "public_ev_kw",
+            "depot_ev_kw",
+            "solver_status",
+            "label_valid",
+            "converged",
+            "overall_tier",
+            "critical_element_type",
+            "critical_element_id",
+        ]
+        if column in frame.columns
+    ]
+    return frame[keep].copy() if keep else frame.head(0).copy()
+
+
+def _build_manifest(
+    *,
+    context: _BuildContext,
+    area_index: pd.DataFrame,
+    candidate_index: pd.DataFrame,
+    scenario_index: pd.DataFrame,
+    asset_index: pd.DataFrame,
+    timestep_index: pd.DataFrame,
+    path_maps: dict[str, dict[str, str]],
+) -> dict[str, Any]:
+    return {
+        "contract_version": CONTRACT_VERSION,
+        "phase3_9_snapshot_id": context.phase3_9_snapshot_id,
+        "phase4_snapshot_id": context.phase4_snapshot_id,
+        "topology_source": "phase3_9_london_rnm_lite",
+        "area_count": int(len(area_index)),
+        "candidate_count": int(len(candidate_index)),
+        "production_candidate_count": int(candidate_index.get("production_selectable", pd.Series(False)).fillna(False).astype(bool).sum()),
+        "scenario_count": int(len(scenario_index)),
+        "asset_count": int(len(asset_index)),
+        "timestep_chunk_count": int(len(timestep_index)),
+        "startup_files": STARTUP_FILES,
+        "lazy_loading_policy": {
+            "loads_full_dataset_at_startup": False,
+            "startup_sequence": [
+                "global manifest",
+                "area index",
+                "selected area summary",
+                "selected candidate topology",
+                "selected scenario summary",
+                "selected timestep chunk",
+                "selected asset detail",
+            ],
+        },
+        "selectors": [
+            "secondary_area",
+            "topology_candidate",
+            "candidate_type",
+            "scenario_family",
+            "scenario_id",
+            "timestep",
+            "asset",
+            "lane",
+        ],
+        "path_templates": {
+            "areas": "areas/{safe_area_id}/summary.json",
+            "candidate_topology": "candidates/{safe_candidate_id}/topology.json",
+            "scenario_summary": "scenarios/{safe_scenario_id}/summary.json",
+            "scenario_timestep_index": "scenarios/{safe_scenario_id}/timestep_index.json",
+            "timestep_chunk": "timesteps/{safe_scenario_id}/{chunk_id}.json",
+            "asset_detail": "detail/assets/{safe_asset_id}.json",
+        },
+        "api_equivalent_endpoints": [
+            "GET /api/phase39/areas",
+            "GET /api/phase39/areas/{area_id}/candidates",
+            "GET /api/phase39/candidates/{candidate_id}/topology",
+            "GET /api/phase39/scenarios",
+            "GET /api/phase39/scenarios/{scenario_id}/summary",
+            "GET /api/phase39/scenarios/{scenario_id}/timesteps/{chunk_id}",
+            "GET /api/phase39/assets/{asset_id}",
+        ],
+        "ui_caveat_visibility_required": True,
+        "caveats": REQUIRED_CAVEATS,
+        "path_maps_available": sorted(path_maps.keys()),
+    }
+
+
+def _build_metadata(context: _BuildContext, tables: dict[str, pd.DataFrame], indexes: dict[str, pd.DataFrame]) -> dict[str, Any]:
+    return {
+        "contract_version": CONTRACT_VERSION,
+        "phase3_9_snapshot_id": context.phase3_9_snapshot_id,
+        "phase4_snapshot_id": context.phase4_snapshot_id,
+        "created_from": {
+            "canonical_selection": "implementation_root/topology/phase3_9/rehearsal_1000_canonical_selection.parquet",
+            "alternatives": "implementation_root/topology/phase3_9/rehearsal_1000_candidate_alternatives.parquet",
+        },
+        "counts": {name: int(len(frame)) for name, frame in indexes.items()},
+        "scenario_families": sorted(tables["scenario_manifest"]["scenario_family"].dropna().astype(str).unique().tolist()),
+        "production_stress_policy": {
+            "production_uses_qa_pass_only": True,
+            "qa_fail_candidates_selectable_as_production": False,
+            "reinforcement_only_production_labels": False,
+            "stress_only_production_labels": False,
+        },
+        "truth_statement": "Representative RNM-lite topology; not exact hidden UKPN LV cable truth.",
+        "caveats": REQUIRED_CAVEATS,
+    }
+
+
+def _reset_output_dirs(output_dir: Path) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for child in ["areas", "candidates", "scenarios", "timesteps", "detail"]:
+        path = output_dir / child
+        if path.exists():
+            shutil.rmtree(path)
+
+
+def _ensure_dirs(output_dir: Path) -> None:
+    for child in ["areas", "candidates", "scenarios", "timesteps", "detail", "detail/assets"]:
+        (output_dir / child).mkdir(parents=True, exist_ok=True)
+
+
+def _mirror_json_lake(output_dir: Path, dashboard_public_dir: Path) -> None:
+    if dashboard_public_dir.exists():
+        shutil.rmtree(dashboard_public_dir)
+    dashboard_public_dir.mkdir(parents=True, exist_ok=True)
+    for source in output_dir.rglob("*.json"):
+        rel = source.relative_to(output_dir)
+        target = dashboard_public_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+
+
+def _write_table(output_dir: Path, name: str, frame: pd.DataFrame) -> None:
+    frame.to_parquet(output_dir / f"{name}.parquet", index=False)
+    _write_json(output_dir / f"{name}.json", _records(frame))
+
+
+def _read_parquet(path: Path) -> pd.DataFrame:
+    if not path.exists():
+        raise FileNotFoundError(path)
+    return pd.read_parquet(path)
+
+
+def _records(frame: pd.DataFrame) -> list[dict[str, Any]]:
+    if frame is None or frame.empty:
+        return []
+    return [_json_safe(row) for row in frame.to_dict(orient="records")]
+
+
+def _write_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(_json_safe(payload), indent=2, sort_keys=True), encoding="utf-8")
+
+
+def _read_json(path: Path) -> Any:
+    with open(path, "r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def _json_safe_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    out = frame.copy()
+    for column in out.columns:
+        if pd.api.types.is_object_dtype(out[column]):
+            out[column] = out[column].map(lambda value: None if _is_missing(value) else value)
+    return out
+
+
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(key): _json_safe(val) for key, val in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, tuple):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, bytes):
+        return None
+    if isinstance(value, np.ndarray):
+        return [_json_safe(item) for item in value.tolist()]
+    if isinstance(value, (np.integer,)):
+        return int(value)
+    if isinstance(value, (np.floating,)):
+        return None if not math.isfinite(float(value)) else float(value)
+    if isinstance(value, (np.bool_,)):
+        return bool(value)
+    if isinstance(value, pd.Timestamp):
+        return value.isoformat()
+    if _is_missing(value):
+        return None
+    return value
+
+
+def _is_missing(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, (list, tuple, dict, bytes)):
+        return False
+    try:
+        return bool(pd.isna(value))
+    except Exception:
+        return False
+
+
+def _safe_float(value: Any) -> float | None:
+    try:
+        parsed = float(value)
+    except Exception:
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def _none_to_nan(value: Any) -> float:
+    parsed = _safe_float(value)
+    return parsed if parsed is not None else float("nan")
+
+
+def _voltage_status(value: Any) -> str:
+    parsed = _safe_float(value)
+    if parsed is None:
+        return "unavailable"
+    if parsed < 0.90:
+        return "violation"
+    if parsed < 0.95:
+        return "near"
+    return "safe"
+
+
+def _loading_status(value: Any) -> str:
+    parsed = _safe_float(value)
+    if parsed is None:
+        return "unavailable"
+    if parsed > 100.0:
+        return "violation"
+    if parsed > 85.0:
+        return "near"
+    return "safe"
+
+
+def _is_critical_row(row: pd.Series, scenario_summary: dict[str, Any], element_type: str) -> bool:
+    if str(scenario_summary.get("critical_element_type", "")).lower() != element_type:
+        return False
+    element_id = str(scenario_summary.get("critical_element_id", ""))
+    if not element_id:
+        return False
+    values = [str(row.get("line_ref", "")), str(row.get("synthetic_cable_id", "")), str(row.get("trafo_ref", "")), str(row.get("synthetic_transformer_link_id", ""))]
+    return element_id in values
+
+
+def _check(name: str, passed: bool, requirement: str) -> dict[str, Any]:
+    return {"name": name, "passed": bool(passed), "requirement": requirement}
+
+
+def _sample_scenario_scope_ok(output_dir: Path, scenario_index: list[dict[str, Any]]) -> bool:
+    if not scenario_index:
+        return False
+    scenario = next((row for row in scenario_index if row.get("scenario_family") == "base_no_ev"), scenario_index[0])
+    path = output_dir / scenario["scenario_summary_path"]
+    payload = _read_json(path)
+    scopes = {"selected_asset", "selected_bus", "selected_local_network", "selected_secondary_area", "scenario_global", "metadata"}
+    if not scopes.issubset(payload):
+        return False
+    return "global_headroom_series" not in payload["selected_local_network"] and "selected_asset_service_headroom_series" not in payload["scenario_global"]
+
+
+def _sample_missing_asset_not_zero(output_dir: Path, scenario_index: list[dict[str, Any]]) -> bool:
+    bases = [row for row in scenario_index if row.get("scenario_family") == "base_no_ev"]
+    for row in bases[:50]:
+        payload = _read_json(output_dir / row["scenario_summary_path"])
+        selected = payload.get("selected_asset", {})
+        if selected.get("active_in_selected_scenario") is False:
+            return (
+                selected.get("no_data_reason") is not None
+                and selected.get("current_p_kw") is None
+                and selected.get("peak_p_kw") is None
+                and selected.get("p_kw_series") == []
+            )
+    return True
+
+
+def _sample_topology_labels_ok(output_dir: Path, candidate_index: list[dict[str, Any]]) -> bool:
+    candidates = [row for row in candidate_index if row.get("production_selectable") is True]
+    if not candidates:
+        return False
+    payload = _read_json(output_dir / candidates[0]["topology_path"])
+    layers = {edge.get("display_layer") for edge in payload.get("edges", [])}
+    asset_layers = {asset.get("display_layer") for asset in payload.get("assets", [])}
+    truth_ok = all(edge.get("show_as_observed_cable_truth") is False for edge in payload.get("edges", []))
+    return "transformer" in layers and ("generated_lv_feeder_line" in layers or "generated_service_edge" in layers) and truth_ok and bool(asset_layers)
+
+
+def _sample_timestep_chunk_ok(output_dir: Path, timestep_index: list[dict[str, Any]]) -> bool:
+    if not timestep_index:
+        return False
+    payload = _read_json(output_dir / timestep_index[0]["path"])
+    bus_ok = all("voltage_status" in row for row in payload.get("bus_step_results", [])[:10])
+    line_ok = all("loading_status" in row for row in payload.get("line_step_results", [])[:10])
+    label_ok = all("label_valid" in row for row in payload.get("solver_steps", [])[:10])
+    return bus_ok and line_ok and label_ok and "nodal_injections" in payload
+
+
+def _readiness_markdown(audit: dict[str, Any]) -> str:
+    lines = [
+        "# Phase 3.9 Rehearsal 1000 Dashboard Readiness",
+        "",
+        f"- Verdict: **{audit['verdict']}**",
+        f"- Areas: {audit['area_count']}",
+        f"- Candidates: {audit['candidate_count']}",
+        f"- Scenarios: {audit['scenario_count']}",
+        f"- Timestep chunks: {audit['timestep_chunk_count']}",
+        f"- Assets: {audit['asset_count']}",
+        "",
+        "## Checks",
+        "",
+        "| Check | Pass | Requirement |",
+        "|---|---:|---|",
+    ]
+    for check in audit["checks"]:
+        lines.append(f"| {check['name']} | {check['passed']} | {check['requirement']} |")
+    lines.extend(
+        [
+            "",
+            "## Caveats",
+            "",
+            *[f"- {caveat}" for caveat in REQUIRED_CAVEATS],
+            "",
+            "Supervisor-demo readiness is intentionally withheld until a human visually reviews the rendered frontend.",
+        ]
+    )
+    return "\n".join(lines) + "\n"
+
+
+def safe_name(value: Any, max_len: int = 180) -> str:
+    text = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(value or "unknown")).strip("_")
+    return (text or "unknown")[:max_len]
