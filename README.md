@@ -1,475 +1,197 @@
-<div align="center">
+# Grid-EV Advisory System Plus (GEAS+)
 
-# ⚡ EV Grid Advisory
+Developed by [Youssef Abdelfatah Abdelazeem Azzam](https://github.com/Youssef-Azzam) and [Raya Fouad Mohamed El Said](https://github.com/AnsR10S).
 
-**Comprehensive AC Power Flow Simulation & Analysis of Electric Vehicle Integration into Distribution Grids**
+Grid-aware evaluation of electric-vehicle charging schedules using representative distribution-network models, power-flow surrogates, uncertainty checks, and optional solver validation.
 
-[![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-4B8BBE.svg?style=flat&logo=python&logoColor=white)](https://www.python.org/)
-[![Pandapower](https://img.shields.io/badge/Pandapower-2.11%2B-FF6B6B.svg?style=flat)](https://pandapower.readthedocs.io/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=flat)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-Passing-brightgreen.svg?style=flat)](#testing)
-[![Code Coverage](https://img.shields.io/badge/Coverage-%3E80%25-brightgreen.svg?style=flat)](#testing)
+GEAS+ connects a proposed charging schedule to its station, point of connection, feeder context, and scenario. It estimates voltage and thermal effects, applies advisory rules, and presents the result through an interactive map and time-series dashboard. The EV-side bridge contributes station recommendations; the grid-side service evaluates the proposed load.
 
-[🚀 Quick Start](#-quick-start) • [📖 Documentation](#-documentation) • [🏗️ Architecture](#-architecture) • [🤝 Contributing](#-contributing) • [📜 Citation](#-citation)
+**Status:** Research alpha. The source-only test suite and dashboard build run without private datasets. Full map, EV-side and solver demonstrations require the artifact groups declared in `data/remote_artifacts.manifest.json`. Surrogate predictions and repair previews do not constitute utility operational approval.
 
-</div>
+## Capabilities
 
----
+- Geographic exploration of secondary areas, representative topology, stations and available scenarios.
+- Intake of a station charging schedule with 48 half-hour steps.
+- PF surrogate inference adapters with feature-schema and model-manifest checks.
+- Uncertainty, training-support, predicted-physics and model-promotion gates.
+- Advisory responses containing a verdict, reason codes, provenance, audit identifier and timing metadata.
+- EV-side recommendation modes for live checkpoint inference, replay evidence and portable/unavailable operation.
+- Optional queued OPF/AC-PF fallback and exact cached-evidence matching.
+- Offline data ingestion, representative feeder construction, scenario generation, PF/OPF labeling, training and evaluation.
 
-## 📋 Overview
+The dashboard's current conservative and repair-oriented schedule curves are deterministic heuristic previews. They are **not inference from the two OPF checkpoints named in the UI**. OPF surrogate training code and model artifacts are separate capabilities; trained-model comparison requires a verified inference integration.
 
-EV Grid Advisory is a **production-ready simulation framework** for analyzing how electric vehicle integration impacts distribution grid stability. It combines:
+## Architecture
 
-- **Real Grid Data:** German distribution feeder (503 buses, 25 transformers)
-- **Real Charging Patterns:** 53,000+ EV sessions from Caltech/JPL
-- **Physics Accuracy:** AC power flow with Newton-Raphson solver
-- **Scalability:** 1,008 deterministic scenarios in ~60 seconds
-- **Interactive Dashboard:** Real-time stress visualization
+GEAS+ uses one source repository with separate runtime processes. The intended modular-monolith design shares contracts and domain policy internally; Docker separates workloads with different memory and execution requirements.
 
-### 🎯 Key Use Cases
+```mermaid
+flowchart LR
+    UI[Dashboard] --> API[Advisory API]
+    UI --> Support[Topology and scenario support]
+    UI --> EV[EV-side recommendation bridge]
+    API --> Features[Feature builder and model registry]
+    Features --> PF[PF surrogate adapter]
+    PF --> Gates[UQ, support, physics and promotion gates]
+    Gates --> Decision[Advisory policy]
+    Decision --> Audit[(Audit and job records)]
+    Decision --> Queue[Optional Redis queue]
+    Queue --> Worker[OPF and AC-PF worker]
+    Worker --> Audit
+    Support --> Data[(Restored data and dashboard payloads)]
+    Features --> Models[(Pinned model artifacts)]
+```
 
-| Use Case | Timeline | Output |
-|----------|----------|--------|
-| **Grid Capacity Planning** | 1-2 years | Violation forecasts, upgrade recommendations |
-| **EV Charging Infrastructure Design** | 3-6 months | Feasible charging capacity maps |
-| **Real-Time Monitoring** | Live | Stress score dashboard, congestion alerts |
-| **ML Training** | Ongoing | 1,008 labeled scenarios for prediction models |
+These processes are not independent source ownership boundaries. The grid-advisory policy should not depend on presentation code, and model inference should not independently assign operational approval.
 
----
+### Current source locations
 
-## ✨ Features
+| Location | Responsibility |
+|---|---|
+| `dashboard/` | React/Vite dashboard and API clients used by the Docker build |
+| `implementation_root/advisory_service/` | Contracts, feature construction, registry, gates, policy, persistence and jobs |
+| `implementation_root/surrogate/pf_opf_v2/` | PF features, baseline/model definitions, temporal training and evaluation |
+| `implementation_root/surrogate/opf_ac_ev/` | OPF dataset preparation, training and evaluation |
+| `implementation_root/solver/` | PF/OPF labeling and solver integration |
+| `implementation_root/scenario_factory/` | Scenario construction and campaign configuration |
+| `src/` | Ingestion, canonicalization, grid construction, legacy phases and EV-side bridge |
+| `scripts/` | Runtime entrypoints and offline pipeline commands |
+| `tests/` | Backend contracts, policy, pipeline and integration tests |
+| `docker/` | Runtime images and dependency definitions |
+| `apps/`, `packages/`, `pipelines/` | Migration destinations; some copied implementations are not yet canonical |
 
-### Simulation Engine
-- ✅ **AC Power Flow Physics** – Nonlinear Newton-Raphson solver via Pandapower
-- ✅ **Real EV Data** – 53,000+ Caltech/JPL charging sessions integrated
-- ✅ **Fallback Strategies** – Path A (real) → B (synthetic) → C (envelope)
-- ✅ **Deterministic Results** – Same seed = identical scenario (reproducible research)
-- ✅ **Fast Execution** – 18-20 scenarios/second on commodity hardware
+Do not edit a copied module under `apps/` or `packages/` and assume the deployed entrypoint uses it. Follow the import from the runtime command until migration is complete.
 
-### Analysis & Output
-- 📊 **1,008 Scenarios** – 12 EV counts × 5 uncertainty levels × ~14 start times
-- 🎨 **Stress Scoring** – 9-tier severity classification (SAFE/NEAR/VIOLATION)
-- 🗺️ **Spatial Aggregation** – Zone-based analysis with K-Means clustering
-- 📈 **ML-Ready Dataset** – Parquet labels + timeseries for training models
-- 🌐 **Interactive Dashboard** – Real-time scenario browsing with Leaflet maps
+## Methods
 
-### Developer Experience
-- 🧪 **Comprehensive Tests** – 80%+ code coverage
-- 📚 **Type Hints** – Full static type checking support
-- 🔧 **Modular Architecture** – Five independent layers, easily extensible
-- 🚀 **CI/CD Automation** – GitHub Actions for testing & deployment
-- 📦 **Clean Dependencies** – Minimal external libraries
+### Data and representative grid construction
 
----
+The pipeline ingests UK Power Networks network context and demand aggregates, Optimise Prime charging/load evidence, SimBench profiles and network references, Dundee charging sessions, and spatial inputs such as roads, boundaries and UPRN locations. Availability and usage vary by pipeline and snapshot; the presence of an input in a data lake is not proof that every experiment used it.
 
-## 🚀 Quick Start
+Canonicalization normalizes identifiers, timestamps, units and source schemas. Spatial and identifier crosswalks connect depots/stations with network anchors. Representative feeder construction uses demand clustering, capacity/load heuristics and road-constrained routing. Generated connections carry provenance and must not be described as an observed utility cable inventory.
 
-### Installation (2 minutes)
+Scenario generation produces time-dependent base demand and EV injections. Pandapower-based AC power-flow runs supply physical labels. OPF labeling uses optimization and post-control validation; solver convergence, constraint satisfaction and advisory acceptance remain separate results.
 
-```bash
-# Clone repository
-git clone https://github.com/AnsR10S/ev-grid-advisory.git
-cd ev-grid-advisory
+### PF surrogate models
 
-# Create virtual environment
+The main predictive task is regression over electrical quantities such as bus voltage and line/transformer loading. The temporal implementation includes persistence and time-index means, ridge and histogram gradient-boosting baselines, MLP/RNN/temporal-CNN models, graph-recurrent and diffusion variants, and edge-aware temporal PF networks. Some graph variants are project-specific or style-based implementations, not claims of exact reproduction of another paper.
+
+Features combine graph connectivity, electrical attributes and time-varying injections. Runtime inputs are checked against a feature schema and must exclude solved target columns. Model registry entries record artifact identity, calibration, training support and promotion status.
+
+### OPF surrogate research
+
+The OPF pipeline predicts optimized charging quantities and related outcomes. Comparators include leaving the original schedule unchanged, time/family means, linear regression, tree ensembles, conservative delta estimates and neural/graph models. Changed-schedule subsets are evaluated separately because an apparently small global error can hide failure to learn useful repairs.
+
+The publication pipeline keeps pre-solver inputs separate from solved targets and rejects target leakage in the OPF feature contract. A trained model, a browser heuristic and an exact solver result remain separate evidence classes in figures and API responses.
+
+### EV-side reinforcement learning
+
+The bridge includes a MaskablePPO actor adapter and action-to-station mapping. It ranks available candidate stations and attaches grid-risk information. It can instead return replay or portable evidence when the required checkpoint or mappings are unavailable. This recommendation interface does not itself solve PF/OPF or establish that a complete closed-loop training campaign has been validated.
+
+## Evaluation
+
+For a representative grid experiment, see the [system architecture](docs/architecture/SYSTEM_ARCHITECTURE.md) and restore the applicable inputs from [DATA_ACCESS.md](DATA_ACCESS.md). The road-constrained topology entry point, `python phase3_7_build_road_constrained_cables.py --help`, accepts an OS Open Roads GeoPackage and a Phase 3.6 snapshot. Its output complements the Phase 4 scenario and power-flow pipeline.
+
+Regression error and safety classification answer different questions. Use voltage/loading error metrics to assess numerical prediction. Derive safe/near/violation labels using documented engineering thresholds and a stated aggregation rule, then report violation recall, false-safe rate and confusion matrices. Do not describe MAE as a classification accuracy percentage.
+
+For OPF candidates, report schedule/energy error, improvement against no-op, changed-row performance, served/unserved energy and independently validated constraint outcomes. For uncertainty, report calibration coverage and interval width on held-out data. Runtime comparisons should identify cold/warm execution, hardware, data size, and whether results were cached.
+
+This README does not assign a universal accuracy or speedup number. Published metrics should link to a pinned checkpoint, dataset manifest, split definition and reproducible evaluation report.
+
+## Data and model artifacts
+
+Large data and training runs are external to Git. [DATA_ACCESS.md](DATA_ACCESS.md) describes the verified existing collection, archive layout and pending runtime groups. The release bundles only the selected small advisory registry and one rejected exact-fallback fixture required by source tests.
+
+The known public collection is [AIsekai/lv-twin-checkpoints](https://huggingface.co/datasets/AIsekai/lv-twin-checkpoints). Its reviewed revision is `07bd46d2b3caae056e04b012ef6801debcae8c10`. It contains distributed scenario/solver artifacts and is not, by itself, a complete application restore package.
+
+The application expects selected content under `data/`, `outputs/advisory/model_registry/`, `deploy/runtime/`, and `dashboard/public/data/`. Restore manifests must specify exact destinations and hashes. Browser profiles, session cookies, private logs and credentials are never public dataset inputs.
+
+## Running the project
+
+Use Docker Compose for the runtime and a separate environment for data/model development. The images use Python 3.12 and Node 22. Compose configuration and source builds are verified, but the complete map/EV-side demonstration requires the external runtime groups marked `not_published` in the artifact manifest.
+
+After restoring the runtime artifacts and completing the release fixes, the existing Compose entrypoints are:
+
+```powershell
+.\scripts\dev\initialize_local_env.ps1
+docker compose -f docker-compose.advisory.yml config --quiet
+docker compose -f docker-compose.advisory.yml up -d --build postgres redis advisory-api final-twin-support evside-api dashboard
+docker compose -f docker-compose.advisory.yml ps
+```
+
+Open `http://localhost:4174`. The advisory API runs at `http://localhost:8088`, support at `http://localhost:5178`, and the EV-side bridge at `http://localhost:8090` under the default local port configuration.
+
+The fallback worker is omitted from this command. A queued fallback is not a completed result. Start the worker only when its inputs, memory budget and solver dependencies are available:
+
+```powershell
+docker compose -f docker-compose.advisory.yml up -d --build opf-fallback-worker
+```
+
+Stop the stack without deleting database volumes:
+
+```powershell
+docker compose -f docker-compose.advisory.yml down
+```
+
+Local Compose credentials and published ports are development settings. Use the environment-driven deployment configuration and reviewed access controls for a public service.
+
+### API contracts
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | Advisory service health |
+| `POST /v1/proposals/evaluate` | Evaluate a canonical proposal |
+| `POST /v1/integrations/ev-company/schedules/evaluate` | Convert and evaluate a station schedule |
+| `GET /v1/audit/{audit_id}` | Retrieve an evaluation audit |
+| `POST /v1/fallback/jobs` | Submit optional solver fallback |
+| `GET /v1/fallback/jobs/{job_id}` | Inspect fallback status |
+| `POST /v1/fallback/jobs/{job_id}/cancel` | Request cancellation |
+| EV bridge `POST /v1/recommendations` | Rank candidate stations |
+
+Use the exact snapshot, area, scenario, station and node mapping from the restored catalog. A synthetic example is useful for a contract test, but it is not a real-grid evaluation.
+
+## Development and testing
+
+Create a Python 3.12 environment and install the project with its development tools:
+
+```powershell
 python -m venv .venv
-source .venv/bin/activate  # Linux/Mac
-# or: .venv\Scripts\Activate.ps1  # Windows
-
-# Install dependencies
-pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-### Run Full Pipeline (10 minutes)
+Tests that consume restored datasets carry the `artifact_integration` marker and skip in a clean source checkout. After restoring and verifying those artifacts, opt in explicitly:
 
-```bash
-# Open Jupyter notebook
-jupyter notebook notebooks/phase1.ipynb
-
-# Execute all cells → generates:
-# ✓ 1,008 simulated scenarios
-# ✓ data/outputs/labels.parquet (ML dataset)
-# ✓ data/outputs/dashboard_bundle/ (visualization)
+```powershell
+$env:GEAS_RUN_ARTIFACT_TESTS = "1"
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider -m artifact_integration
 ```
 
-### Launch Dashboard
+Frontend checks are defined in `dashboard/package.json`:
 
-#### Development Mode (with hot reload)
-```bash
-cd dashboard
-npm install
-npm run dev
-# Visit http://localhost:5173/
-```
-
-#### Production Build & Serve
-```bash
-cd dashboard
-
-# Build the dashboard
+```powershell
+Set-Location dashboard
+npm ci
+npm test
+npm run lint
+$env:DASHBOARD_SKIP_PHASE_EXPORT = '1'
 npm run build
-# Creates: dashboard/dist/
-
-# Serve it with http-server
-http-server dist/
-# Visit http://127.0.0.1:8080 or any other URL shown
 ```
 
-### Quick Analysis in Python
+For this release, the clean source checkout reports 320 backend tests passed and 68 artifact-dependent tests skipped. The dashboard reports 33 tests passed across 11 test files; lint, production build and the high-severity dependency audit pass. The restored-artifact suite is intentionally not claimed as passing because the complete external data bundle is not part of Git.
 
-```python
-import pandas as pd
+Run the complete local release check after installing dependencies:
 
-# Load results
-df = pd.read_parquet('data/outputs/labels.parquet')
-
-# Basic statistics
-print(f"Total scenarios: {len(df)}")
-print(f"Health score distribution:\n{df['health_pct'].describe()}")
-
-# Violations by EV count
-for n in [50, 500, 5000]:
-    health = df[df['n_sessions'] == n]['health_pct'].mean()
-    print(f"N={n:5d} EVs: {health:6.1f}% avg health")
+```powershell
+.\scripts\verification\run_public_release_checks.ps1
 ```
 
----
+GitHub Actions repeats the source-only backend and dashboard checks. Missing support, unknown node mappings, incomplete temporal coverage and non-finite inputs fail closed in the advisory path.
 
-## 📖 Documentation
+Keep one implementation per module, make runtime paths configurable, and test behavior at module boundaries. Explain units, assumptions and non-obvious decisions in comments. Avoid embedding experimental outputs, machine-specific state or credentials in source.
 
-### For Different Audiences
+## License and attribution
 
-| Role | Start Here | Time |
-|------|-----------|------|
-| **Grid Planner** | [Results Summary](#-results-summary) | 5 min |
-| **Python Developer** | [Architecture](#-architecture) | 15 min |
-| **Data Scientist** | `notebooks/phase1.ipynb` | 30 min |
-| **DevOps Engineer** | [Deployment](#-deployment) | 20 min |
-| **Researcher** | [Technical Report](Docs/Technical_Report.md) | 2 hours |
+The project is distributed under PolyForm Noncommercial 1.0.0. Referenced datasets, dependencies and incorporated third-party code retain their own terms; the project license does not grant redistribution rights to those materials.
 
-### Key Documents
-
-- **[Technical Report](Docs/Technical_Report.md)** — Mathematical foundations, algorithm details
-- **[notebooks/phase1.ipynb](notebooks/phase1.ipynb)** — End-to-end walkthrough (recommended entry point)
-- **[CONTRIBUTING.md](CONTRIBUTING.md)** — Code contribution guidelines
-
----
-
-## 🏗️ Architecture
-
-### Five-Layer Pipeline
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│ Layer 1: Data Preparation                                   │
-│ • CSV → Pandapower conversion (BuildNet)                     │
-│ • EV charging timeseries (EVProfileMechanism)                │
-│ 📊 Input: 2 CSV datasets                                     │
-└────────────────────┬────────────────────────────────────────┘
-                     ↓
-┌─────────────────────────────────────────────────────────────┐
-│ Layer 2: Scenario Generation                                │
-│ • 1,008 deterministic scenarios (CountGrowthScenarioFactory) │
-│ • Spatial placement policies (UNIFORM, LOAD_PROPORTIONAL)    │
-│ 📊 Output: [ScenarioSpec] × 1008                             │
-└────────────────────┬────────────────────────────────────────┘
-                     ↓
-┌─────────────────────────────────────────────────────────────┐
-│ Layer 3: Physics Simulation                                 │
-│ • AC power flow solver (Newton-Raphson, Pandapower)          │
-│ • 96 timesteps per scenario (15-min resolution)              │
-│ 📊 Output: [Voltages, Currents] per bus/line × 1008          │
-└────────────────────┬────────────────────────────────────────┘
-                     ↓
-┌─────────────────────────────────────────────────────────────┐
-│ Layer 4: Stress Analysis & Scoring                          │
-│ • PI (Performance Index) calculation                         │
-│ • 9-tier severity classification                             │
-│ • Zone-based aggregation                                     │
-│ 📊 Output: [StressScoreResult] × 1008                        │
-└────────────────────┬────────────────────────────────────────┘
-                     ↓
-┌─────────────────────────────────────────────────────────────┐
-│ Layer 5: Export & Presentation                              │
-│ • Parquet: labels.parquet (ML dataset)                       │
-│ • JSON: scenario_payloads/ (dashboard data)                  │
-│ • React UI: Interactive visualization                        │
-│ 📊 Output: Ready for dashboard + ML                          │
-└─────────────────────────────────────────────────────────────┘
-```
-
-### Key Components
-
-```python
-offline/
-├── build_net.py              ← CSV → Pandapower conversion
-├── ev_injection.py           ← Real EV demand mapping (Path A/B/C)
-├── scenario_factory.py       ← Generate 1,008 deterministic scenarios
-├── physics_loop.py           ← AC power flow timestep simulation
-├── stress_score.py           ← PI calculation & tier classification
-├── dataset_writer.py         ← Export to Parquet + JSON
-└── grid_index.py             ← Spatial zone clustering (K-Means)
-
-tests/
-├── test_build_net.py         ← Network validity checks
-├── test_ev_injection.py      ← EV demand accuracy
-└── ...                       ← >80% coverage
-
-dashboard/
-├── src/
-│   ├── App.jsx               ← Global state management
-│   ├── components/
-│   │   ├── MapView.jsx       ← Leaflet + circulation visualization
-│   │   ├── TimeSlider.jsx    ← Timestep navigation (0-95)
-│   │   └── SlidingPanel.jsx  ← Bus detail view
-│   └── ...
-└── vite.config.js            ← Build configuration
-```
-
-### Design Principles
-
-1. **Modular Monolith:** Five independent layers, testable in isolation
-2. **No Circular Dependencies:** Clean data flow (unidirectional)
-3. **Reproducibility:** Deterministic seeding for all randomness
-4. **Scalability:** Each layer replaceable without affecting others
-5. **Type Safety:** Full Python type hints + mypy strict checking
-
----
-
-## 📊 Results Summary
-
-### Key Findings
-
-**Green Zone** (N < 500 EVs)
-- System health: >90% on average
-- Violations: <5% of scenarios
-- Recommendation: No grid upgrades needed immediately
-
-**Yellow Zone** (500–2,000 EVs)
-- System health: 60–90%
-- Violations: 20–40% of scenarios
-- Recommendation: Plan targeted reinforcement (2–3 years)
-
-**Red Zone** (N > 2,000 EVs)
-- System health: <60%
-- Violations: 50%+ of scenarios
-- Recommendation: Major infrastructure upgrade required
-
-### Tier Distribution (All 1,008 Scenarios)
-
-```
-SAFE      ████████████████ 708 (70.2%)
-NEAR      ████ 214 (21.2%)
-VIOLATION █ 86 (8.5%)
-```
-
-### Sensitivity Analysis
-
-| Parameter | Impact | Range |
-|-----------|--------|-------|
-| EV Count (N) | ⬆️ **Dominant** | 200–400% health variance |
-| Uncertainty (α) | ⬆️ **Moderate** | 6–8% health variance |
-| Placement Policy | ⬆️ **Moderate** | 5–10% health variance |
-| Start Time | ⬆️ **Minor** | 2–3% health variance |
-
----
-
-## 🧪 Testing
-
-```bash
-# Run all tests with coverage
-pytest tests/ --cov=offline --cov-report=html
-
-# Run specific test
-pytest tests/test_physics_loop.py::test_acpf_convergence -v
-
-# Check types
-mypy offline tests/
-
-# Code quality
-flake8 offline tests/
-```
-
-**Current Status:** 
-- ✅ 42 unit tests, all passing
-- ✅ >80% code coverage
-- ✅ Type-safe (mypy strict)
-
----
-
-## 🚀 Deployment
-
-### Local Development
-
-```bash
-# Run full pipeline
-jupyter notebook notebooks/phase1.ipynb
-
-# Start dashboard
-cd dashboard && npm run dev
-```
-
-### Running from GitHub Clone
-
-When you clone the full repository, the complete project structure is preserved:
-
-```bash
-# 1. Clone the full repository
-git clone https://github.com/AnsR10S/ev-grid-advisory.git
-cd ev-grid-advisory
-
-# 2. Install Python dependencies (if running simulations)
-pip install -r requirements.txt
-
-# 3. Install Node dependencies for dashboard
-cd dashboard
-npm install
-
-# 4. Choose your serving method:
-
-# Option A: Development with hot reload
-npm run dev
-# Visit http://localhost:5173/
-
-# Option B: Production build and serve
-npm run build
-http-server dist/
-# Visit http://127.0.0.1:8080 (or any other URL shown)
-```
-
-**Bundle Location for Distribution:**
-- After `npm run build`, the bundle is created at: `dashboard/dist/`
-- To serve pre-built bundles: from the `dashboard/` folder, run `http-server dist/` or `http-server public/`
-- ⚠️ **Important:** Make sure you're in the `dashboard/` directory before running `http-server dist/`
-
-### Production (GitHub Pages)
-
-```bash
-# Build dashboard
-cd dashboard && npm run build
-
-# Deploy to GitHub Pages
-git add dashboard/dist/
-git commit -m "Deploy dashboard"
-git push origin gh-pages
-```
-
-Now live at: `https://AnsR10S.github.io/ev-grid-advisory/`
-
----
-
-## 🤝 Contributing
-
-We welcome contributions! See [CONTRIBUTING.md](CONTRIBUTING.md) for:
-- Code style guidelines (PEP 8 + type hints)
-- Testing requirements (>80% coverage)
-- Pull request process
-- Commit message format
-
-**Quick contribute:**
-
-```bash
-# 1. Fork & clone
-git clone https://github.com/AnsR10S/ev-grid-advisory.git
-cd ev-grid-advisory
-
-# 2. Create feature branch
-git checkout -b feat/amazing-feature
-
-# 3. Write code + tests
-# 4. Verify tests pass
-pytest tests/
-
-# 5. Push & open PR
-git push origin feat/amazing-feature
-```
-
----
-
-## 📜 Citation
-
-If you use this work in research, please cite:
-
-```bibtex
-@software{ev_grid_advisory_2026,
-  title={EV Grid Advisory: AC Power Flow Simulation for Distribution Grids},
-  author={Raya Fouad Mohamed ElSaid and Youssef Abdelfatah Abdelazeem Azzam},
-  year={2026},
-  url={https://github.com/AnsR10S/ev-grid-advisory},
-  doi={10.5281/zenodo.xxxxx}
-}
-```
-
-Or plain text:
-```
-Raya Fouad Mohamed ElSaid & Youssef Abdelfatah Abdelazeem Azzam (2026). 
-EV Grid Advisory: AC Power Flow Simulation for Distribution Grids. 
-Retrieved from https://github.com/AnsR10S/ev-grid-advisory
-```
-
----
-
-## 📋 Requirements
-
-- **Python:** 3.8+
-- **Core:** pandapower, pandas, numpy, scikit-learn
-- **UI:** React 18+, Leaflet, Recharts
-- **Testing:** pytest, pytest-cov
-- **Development:** mypy, black, flake8
-
-See [requirements.txt](requirements.txt) for full list with versions.
-
----
-
-## 📄 License
-
-This project is licensed under the **MIT License** — see [LICENSE](LICENSE) for details.
-
-**Data Attribution:**
-- SimBench: Open source, [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)
-- ACN Dataset: Open source, [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)
-- Pandapower: Open source, [BSD-3-Clause](https://opensource.org/licenses/BSD-3-Clause)
-
----
-
-## 🗺️ Roadmap
-
-### Phase 2 (Q3 2026)
-- [ ] OPF-based optimization (currently heuristic)
-- [ ] Distributed renewable generation (solar, wind)
-- [ ] Battery storage integration (stationary + V2G)
-- [ ] Network topology optimization (line switching)
-
-### Phase 3 (Q4 2026)
-- [ ] Coupled thermal-electric simulation
-- [ ] Demand response & price signals
-- [ ] Time-series forecasting (LSTM)
-- [ ] Real-world validation & calibration
-
----
-
-## 📧 Contact & Support
-
-- **Issues & Bug Reports:** [GitHub Issues](https://github.com/AnsR10S/ev-grid-advisory/issues)
-- **Discussions:** [GitHub Discussions](https://github.com/AnsR10S/ev-grid-advisory/discussions)
-- **Maintainers:** [Raya ElSaid (@AnsR10S)](https://github.com/AnsR10S) / [Youssef Azzam (@Youssef-Azzam)](https://github.com/Youssef-Azzam) (via [GitHub Issues](https://github.com/AnsR10S/ev-grid-advisory/issues))
-- **Documentation:** [Docs/](Docs/)
-
----
-
-## 🙏 Acknowledgments
-
-- **SimBench Team** (Fraunhofer IWES) – Distribution feeder data
-- **ACN Project** (Caltech/JPL) – Real EV charging sessions
-- **Pandapower Team** (Fraunhofer IEE) – Excellent power flow solver
-- **Contributors** – See [CONTRIBUTORS.md](CONTRIBUTORS.md)
-
----
-
-<div align="center">
-
-**Made with ⚡ for the energy transition**
-
-[⬆ Back to top](#ev-grid-advisory)
-
-</div>
+Use `CITATION.cff` for software citation after verifying its authors, version and release identifier.
