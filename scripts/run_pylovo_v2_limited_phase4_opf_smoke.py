@@ -676,3 +676,623 @@ def build_final_status(
             "opf_audit": rel(OPF_ROOT / "opf_audit.json"),
         },
     }
+
+
+def build_area_index(selection: pd.DataFrame) -> pd.DataFrame:
+    cols = [
+        "secondary_area_id",
+        "area_functional_location",
+        "primary_class",
+        "dashboard_class",
+        "phase4_usable",
+        "opf_smoke_ready",
+        "dashboard_only_review",
+        "topology_qa_pass",
+        "pf_converged",
+        "pf_threshold_pass",
+        "violation_exists",
+        "represented_production_load_count",
+        "represented_public_ev_load_count",
+        "excluded_review_load_count",
+        "critical_element_type",
+        "critical_element_id",
+        "critical_element_source_class",
+        "classification_caveat",
+        "selection_caveat",
+    ]
+    return selection[[col for col in cols if col in selection.columns]].copy()
+
+
+def build_candidate_index(selection: pd.DataFrame) -> pd.DataFrame:
+    cols = [
+        "topology_candidate_id",
+        "secondary_area_id",
+        "area_functional_location",
+        "primary_class",
+        "dashboard_class",
+        "phase4_usable",
+        "opf_smoke_ready",
+        "dashboard_only_review",
+        "phase4_valid_normal",
+        "phase4_valid_violation",
+        "modelling_artifact_needs_repair",
+        "no_represented_load_review_only",
+        "valid_for_OPF_mitigation",
+        "topology_qa_pass",
+        "pf_converged",
+        "pf_threshold_pass",
+        "violation_exists",
+        "represented_production_load_count",
+        "represented_public_ev_load_count",
+        "excluded_review_load_count",
+        "v_min_pu",
+        "line_loading_max_percent",
+        "trafo_loading_max_percent",
+        "critical_element_type",
+        "critical_element_id",
+        "critical_element_source_class",
+        "classification_rationale",
+        "classification_caveat",
+        "selection_caveat",
+    ]
+    return selection[[col for col in cols if col in selection.columns]].copy()
+
+
+def build_critical_element_layer(selection: pd.DataFrame, nodes: pd.DataFrame, edges: pd.DataFrame) -> pd.DataFrame:
+    node_by_id = nodes.set_index("electrical_node_id", drop=False)
+    edge_by_id = edges.set_index("electrical_edge_id", drop=False)
+    rows: list[dict[str, Any]] = []
+    for row in selection.to_dict("records"):
+        critical_id = row.get("critical_element_id")
+        if not isinstance(critical_id, str) or not critical_id:
+            continue
+        source: dict[str, Any] | None = None
+        geometry = None
+        if critical_id in edge_by_id.index:
+            source = edge_by_id.loc[critical_id].to_dict()
+            geometry = source.get("geometry")
+        elif critical_id in node_by_id.index:
+            source = node_by_id.loc[critical_id].to_dict()
+            geometry = source.get("geometry")
+        rows.append(
+            {
+                "secondary_area_id": row.get("secondary_area_id"),
+                "area_functional_location": row.get("area_functional_location"),
+                "topology_candidate_id": row.get("topology_candidate_id"),
+                "primary_class": row.get("primary_class"),
+                "dashboard_class": row.get("dashboard_class"),
+                "phase4_usable": row.get("phase4_usable"),
+                "opf_smoke_ready": row.get("opf_smoke_ready"),
+                "critical_element_type": row.get("critical_element_type"),
+                "critical_element_id": critical_id,
+                "critical_element_source_class": row.get("critical_element_source_class"),
+                "geometry": geometry,
+                "caveat": "Critical element is from representative model output, not observed UKPN cable truth.",
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def attach_selection(df: pd.DataFrame, selection: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    out["area_functional_location"] = out["secondary_area_id"].map(extract_area_id)
+    enrich_cols = [
+        "area_functional_location",
+        "primary_class",
+        "dashboard_class",
+        "phase4_usable",
+        "opf_smoke_ready",
+        "dashboard_only_review",
+        "modelling_artifact_needs_repair",
+        "no_represented_load_review_only",
+        "selection_caveat",
+    ]
+    return out.merge(selection[enrich_cols], on="area_functional_location", how="left")
+
+
+def read_area_polygons() -> pd.DataFrame:
+    comparison_path = PHASE39_ROOT / "secondary_area_polygon_comparison_020.parquet"
+    if not comparison_path.exists():
+        return pd.DataFrame(columns=["secondary_area_id", "area_functional_location", "geometry"])
+    comparison = pd.read_parquet(comparison_path)
+    source_paths = comparison["current_container_source_path"].dropna().astype(str).unique().tolist()
+    frames: list[pd.DataFrame] = []
+    for source in source_paths:
+        path = REPO_ROOT / source if not Path(source).is_absolute() else Path(source)
+        if path.exists():
+            frame = pd.read_parquet(path)
+            frames.append(frame)
+    if not frames:
+        return pd.DataFrame(columns=["secondary_area_id", "area_functional_location", "geometry"])
+    containers = pd.concat(frames, ignore_index=True)
+    area_ids = set(comparison["secondary_area_id"].astype(str))
+    containers = containers[containers["secondary_area_id"].astype(str).isin(area_ids)].copy()
+    containers["area_functional_location"] = containers["secondary_area_id"].map(extract_area_id)
+    if "area_geometry" in containers.columns:
+        containers["geometry"] = containers["area_geometry"]
+    return containers
+
+
+def build_time_grid(snapshot_id: str) -> pd.DataFrame:
+    rows: list[dict[str, Any]] = []
+    raw_shape = []
+    for step in range(HORIZON_STEPS):
+        timestamp = TIME_GRID_START + timedelta(minutes=30 * step)
+        hour = timestamp.hour + timestamp.minute / 60.0
+        raw_shape.append(0.88 + 0.18 * math.sin((hour - 7.0) / 24.0 * 2.0 * math.pi) ** 2)
+    mean_shape = sum(raw_shape) / len(raw_shape)
+    for step in range(HORIZON_STEPS):
+        timestamp = TIME_GRID_START + timedelta(minutes=30 * step)
+        rows.append(
+            {
+                "scenario_batch_id": snapshot_id,
+                "step": step,
+                "time_utc": timestamp.isoformat(),
+                "hour_utc": timestamp.hour,
+                "minute_utc": timestamp.minute,
+                "slot_30min": step,
+                "time_resolution_minutes": 30,
+                "native_time_resolution_minutes": 30,
+                "solver_time_resolution_minutes": 30,
+                "resampling_method": "none_native_configured_grid",
+                "step_hours": STEP_HOURS,
+                "day_type": "weekday_smoke",
+                "source": "phase39_pylovo_v2_limited_valid_case_smoke",
+                "baseline_shape_normalized": raw_shape[step] / mean_shape,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def build_public_ev_profile(snapshot_id: str, time_grid: pd.DataFrame) -> pd.DataFrame:
+    raw = []
+    for _, row in time_grid.iterrows():
+        hour = float(row["hour_utc"]) + float(row["minute_utc"]) / 60.0
+        evening = math.exp(-((hour - 18.0) ** 2) / 18.0)
+        daytime = 0.6 * math.exp(-((hour - 12.5) ** 2) / 28.0)
+        raw.append(0.18 + evening + daytime)
+    mean_raw = sum(raw) / len(raw)
+    rows: list[dict[str, Any]] = []
+    for idx, (_, row) in enumerate(time_grid.iterrows()):
+        shape = raw[idx] / mean_raw
+        rows.append(
+            {
+                "scenario_batch_id": snapshot_id,
+                "step": int(row["step"]),
+                "time_utc": row["time_utc"],
+                "public_ev_shape": shape,
+                "public_ev_shape_normalized": shape,
+                "public_ev_energy_shape": shape,
+                "public_ev_occupancy_shape": shape,
+                "profile_source": "synthetic_public_ev_profile_smoke_v2",
+                "dundee_sessions_used": 0,
+                "dundee_parts_used": 0,
+                "dominant_connector_class": "fallback_smoke",
+                "caveat": "Synthetic shape for limited smoke only.",
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def build_source_time_policy(snapshot_id: str) -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "scenario_batch_id": snapshot_id,
+                "source_family": "phase39_pylovo_v2_limited",
+                "raw_time_representation": "synthetic_smoke_grid",
+                "timezone_status": "utc",
+                "native_grain": "30min",
+                "target_grain": "30min",
+                "aggregation_policy": "none",
+                "interpolation_policy": "none",
+                "missing_value_policy": "not_applicable",
+                "quality_flags": "smoke_only",
+            }
+        ]
+    )
+
+
+def build_scenario_row(
+    scenario_id: str,
+    scenario_index: int,
+    family: str,
+    config: dict[str, Any],
+    candidate: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "scenario_batch_id": PHASE4_SNAPSHOT_ID,
+        "scenario_id": scenario_id,
+        "scenario_index": scenario_index,
+        "scenario_family": family,
+        "scenario_class": config["scenario_class"],
+        "topology_snapshot_id": V2_SNAPSHOT_ID,
+        "topology_candidate_id": candidate["topology_candidate_id"],
+        "candidate_type": "pylovo_backed_street_routed_corrected_assignment_v2",
+        "secondary_area_id": candidate["secondary_area_id"],
+        "area_functional_location": candidate["area_functional_location"],
+        "primary_class": candidate["primary_class"],
+        "phase4_label_class": "violation" if candidate["primary_class"] == "valid_violation_case" else "normal",
+        "valid_for_OPF_mitigation": bool(candidate["valid_for_OPF_mitigation"]),
+        "phase4_usable": bool(candidate["phase4_usable"]),
+        "time_resolution_minutes": 30,
+        "native_time_resolution_minutes": 30,
+        "solver_time_resolution_minutes": 30,
+        "resampling_method": "none_native_configured_grid",
+        "step_hours": STEP_HOURS,
+        "horizon_steps": HORIZON_STEPS,
+        "baseline_multiplier": float(config["baseline_multiplier"]),
+        "public_ev_multiplier": float(config["public_ev_multiplier"]),
+        "depot_ev_multiplier": 0.0,
+        "depot_policy": "none",
+        "flexibility_policy": "public_ev_profile_smoke",
+        "repair_enabled": False,
+        "topology_source": "pylovo_corrected_v2_valid_case_selection",
+        "topology_truth_status": "representative_synthetic_lv_topology_not_hidden_ukpn_truth",
+        "route_truth_status": "pylovo_backed_road_prior_not_observed_cable",
+        "phase4_limitation_caveats": "Representative PyLoVo-backed topology, not hidden UKPN LV cable truth.",
+    }
+
+
+def apply_load_profile(
+    net: Any,
+    base_p: np.ndarray,
+    base_q: np.ndarray,
+    is_public_ev: np.ndarray,
+    *,
+    baseline_multiplier: float,
+    public_ev_multiplier: float,
+    baseline_shape: float,
+    public_ev_shape: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    multipliers = np.where(
+        is_public_ev,
+        public_ev_multiplier * public_ev_shape,
+        baseline_multiplier * baseline_shape,
+    )
+    p = base_p * multipliers
+    q = base_q * multipliers
+    net.load["p_mw"] = p
+    net.load["q_mvar"] = q
+    return p, q
+
+
+def solve_step(net: Any) -> dict[str, Any]:
+    try:
+        pp.runpp(net, init="auto", calculate_voltage_angles=False, numba=False, max_iteration=50)
+        return {"converged": bool(net.converged), "warning": ""}
+    except Exception as exc:
+        return {"converged": False, "warning": f"{type(exc).__name__}:{exc}"}
+
+
+def step_metrics(net: Any, result: dict[str, Any], scenario: dict[str, Any], time_row: pd.Series) -> dict[str, Any]:
+    metrics = simple_metrics(net, result)
+    critical = critical_element(net, metrics, result["converged"])
+    label_valid = bool(result["converged"])
+    label_status = (
+        "valid_violation_label"
+        if label_valid and scenario["primary_class"] == "valid_violation_case"
+        else "valid_normal_label"
+        if label_valid
+        else "nonconverged_invalid_label"
+    )
+    return {
+        "scenario_batch_id": scenario["scenario_batch_id"],
+        "scenario_id": scenario["scenario_id"],
+        "topology_candidate_id": scenario["topology_candidate_id"],
+        "candidate_type": scenario["candidate_type"],
+        "secondary_area_id": scenario["secondary_area_id"],
+        "area_functional_location": scenario["area_functional_location"],
+        "primary_class": scenario["primary_class"],
+        "phase4_label_class": scenario["phase4_label_class"],
+        "scenario_family": scenario["scenario_family"],
+        "step": int(time_row["step"]),
+        "time_utc": time_row["time_utc"],
+        "native_time_resolution_minutes": 30,
+        "solver_time_resolution_minutes": 30,
+        "resampling_method": "none_native_configured_grid",
+        "step_hours": STEP_HOURS,
+        "repair_attempt_id": "base",
+        "converged": bool(result["converged"]),
+        "solver_method": "pandapower_runpp",
+        "solver_status": "converged" if result["converged"] else "nonconverged",
+        "overall_tier": overall_tier(metrics, result["converged"]),
+        "voltage_tier": voltage_tier(metrics),
+        "thermal_tier": thermal_tier(metrics),
+        "label_status": label_status,
+        "label_valid": label_valid,
+        "feasibility_class": "screening_feasible" if label_valid else "nonconverged",
+        "exclude_from_regression_targets": not label_valid,
+        "warning": result["warning"],
+        **metrics,
+        **critical,
+    }
+
+
+def simple_metrics(net: Any, result: dict[str, Any]) -> dict[str, Any]:
+    if not result["converged"]:
+        return {
+            "v_min_pu": None,
+            "v_max_pu": None,
+            "line_loading_max_percent": None,
+            "trafo_loading_max_percent": None,
+            "max_loading_percent": None,
+            "stress_score": None,
+        }
+    v_min = float(pd.to_numeric(net.res_bus["vm_pu"], errors="coerce").min()) if len(net.res_bus) else None
+    v_max = float(pd.to_numeric(net.res_bus["vm_pu"], errors="coerce").max()) if len(net.res_bus) else None
+    line_max = float(pd.to_numeric(net.res_line.get("loading_percent", pd.Series(dtype=float)), errors="coerce").max()) if len(net.res_line) else 0.0
+    trafo_max = float(pd.to_numeric(net.res_trafo.get("loading_percent", pd.Series(dtype=float)), errors="coerce").max()) if len(net.res_trafo) else 0.0
+    max_loading = max(line_max, trafo_max)
+    stress = max(
+        0.0,
+        ((V_MIN_THRESHOLD - v_min) / V_MIN_THRESHOLD) if v_min is not None else 0.0,
+        ((v_max - V_MAX_THRESHOLD) / V_MAX_THRESHOLD) if v_max is not None else 0.0,
+        (line_max / LINE_LOADING_THRESHOLD) - 1.0,
+        (trafo_max / TRAFO_LOADING_THRESHOLD) - 1.0,
+    )
+    return {
+        "v_min_pu": v_min,
+        "v_max_pu": v_max,
+        "line_loading_max_percent": line_max,
+        "trafo_loading_max_percent": trafo_max,
+        "max_loading_percent": max_loading,
+        "stress_score": stress,
+    }
+
+
+def critical_element(net: Any, metrics: dict[str, Any], converged: bool) -> dict[str, Any]:
+    if not converged:
+        return {
+            "critical_element_type": "network",
+            "critical_element_id": "",
+            "critical_element_source_class": "",
+            "critical_element_voltage_layer": "",
+            "critical_step": False,
+        }
+    stresses = {
+        "bus": ((V_MIN_THRESHOLD - (metrics["v_min_pu"] or 1.0)) / V_MIN_THRESHOLD),
+        "line": ((metrics["line_loading_max_percent"] or 0.0) / LINE_LOADING_THRESHOLD) - 1.0,
+        "trafo": ((metrics["trafo_loading_max_percent"] or 0.0) / TRAFO_LOADING_THRESHOLD) - 1.0,
+    }
+    stresses = {key: max(0.0, value) for key, value in stresses.items()}
+    if max(stresses.values()) <= 0:
+        return {
+            "critical_element_type": "",
+            "critical_element_id": "",
+            "critical_element_source_class": "",
+            "critical_element_voltage_layer": "",
+            "critical_step": False,
+        }
+    kind = max(stresses, key=stresses.get)
+    if kind == "bus":
+        idx = pd.to_numeric(net.res_bus["vm_pu"], errors="coerce").idxmin()
+        bus = net.bus.loc[idx]
+        return {
+            "critical_element_type": "bus",
+            "critical_element_id": bus.get("electrical_node_id", bus.get("name", str(idx))),
+            "critical_element_source_class": bus.get("source_class", ""),
+            "critical_element_voltage_layer": "lv" if float(bus.get("vn_kv", 0.4)) <= 1.0 else "mv",
+            "critical_step": True,
+        }
+    if kind == "line":
+        idx = pd.to_numeric(net.res_line["loading_percent"], errors="coerce").idxmax()
+        line = net.line.loc[idx]
+        return {
+            "critical_element_type": "line",
+            "critical_element_id": line.get("electrical_edge_id", line.get("name", str(idx))),
+            "critical_element_source_class": line.get("source_class", ""),
+            "critical_element_voltage_layer": "lv",
+            "critical_step": True,
+        }
+    idx = pd.to_numeric(net.res_trafo["loading_percent"], errors="coerce").idxmax()
+    trafo = net.trafo.loc[idx]
+    return {
+        "critical_element_type": "trafo",
+        "critical_element_id": trafo.get("electrical_edge_id", trafo.get("name", str(idx))),
+        "critical_element_source_class": trafo.get("source_class", ""),
+        "critical_element_voltage_layer": "mv_lv",
+        "critical_step": True,
+    }
+
+
+def build_bus_rows(scenario: dict[str, Any], time_row: pd.Series, net: Any, metrics: dict[str, Any]) -> list[dict[str, Any]]:
+    rows = []
+    for idx, res in net.res_bus.iterrows():
+        bus = net.bus.loc[idx]
+        rows.append(
+            {
+                "scenario_batch_id": scenario["scenario_batch_id"],
+                "scenario_id": scenario["scenario_id"],
+                "topology_candidate_id": scenario["topology_candidate_id"],
+                "candidate_type": scenario["candidate_type"],
+                "secondary_area_id": scenario["secondary_area_id"],
+                "primary_class": scenario["primary_class"],
+                "scenario_family": scenario["scenario_family"],
+                "step": int(time_row["step"]),
+                "time_utc": time_row["time_utc"],
+                "native_time_resolution_minutes": 30,
+                "solver_time_resolution_minutes": 30,
+                "resampling_method": "none_native_configured_grid",
+                "step_hours": STEP_HOURS,
+                "repair_attempt_id": "base",
+                "bus_index": int(idx),
+                "bus_ref": bus.get("electrical_node_id", bus.get("name", str(idx))),
+                "bus_kind": bus.get("bus_role", ""),
+                "node_type": bus.get("source_class", ""),
+                "nominal_voltage_kv": to_float(bus.get("vn_kv")),
+                "vm_pu": to_float(res.get("vm_pu")),
+                "va_degree": to_float(res.get("va_degree")),
+                "converged": True,
+                "label_status": metrics["label_status"],
+                "label_valid": metrics["label_valid"],
+            }
+        )
+    return rows
+
+
+def build_line_rows(scenario: dict[str, Any], time_row: pd.Series, net: Any, metrics: dict[str, Any]) -> list[dict[str, Any]]:
+    rows = []
+    for idx, res in net.res_line.iterrows():
+        line = net.line.loc[idx]
+        max_i = to_float(line.get("max_i_ka")) or 0.0
+        i_from = abs(to_float(res.get("i_from_ka")) or to_float(res.get("i_ka")) or 0.0)
+        i_to = abs(to_float(res.get("i_to_ka")) or to_float(res.get("i_ka")) or 0.0)
+        i_ka = max(i_from, i_to)
+        formula_loading = i_ka / max_i * 100.0 if max_i > 0 else None
+        exported_loading = to_float(res.get("loading_percent"))
+        rows.append(
+            {
+                "scenario_batch_id": scenario["scenario_batch_id"],
+                "scenario_id": scenario["scenario_id"],
+                "topology_candidate_id": scenario["topology_candidate_id"],
+                "candidate_type": scenario["candidate_type"],
+                "secondary_area_id": scenario["secondary_area_id"],
+                "primary_class": scenario["primary_class"],
+                "scenario_family": scenario["scenario_family"],
+                "step": int(time_row["step"]),
+                "time_utc": time_row["time_utc"],
+                "native_time_resolution_minutes": 30,
+                "solver_time_resolution_minutes": 30,
+                "resampling_method": "none_native_configured_grid",
+                "step_hours": STEP_HOURS,
+                "repair_attempt_id": "base",
+                "line_index": int(idx),
+                "line_ref": line.get("electrical_edge_id", line.get("name", str(idx))),
+                "from_synthetic_bus_id": line.get("from_bus"),
+                "to_synthetic_bus_id": line.get("to_bus"),
+                "cable_role": line.get("element_type", ""),
+                "route_length_km": to_float(line.get("length_km")),
+                "i_from_ka": i_from,
+                "i_to_ka": i_to,
+                "i_ka": i_ka,
+                "max_i_ka": max_i,
+                "p_from_mw": to_float(res.get("p_from_mw")),
+                "q_from_mvar": to_float(res.get("q_from_mvar")),
+                "p_to_mw": to_float(res.get("p_to_mw")),
+                "q_to_mvar": to_float(res.get("q_to_mvar")),
+                "loading_percent": exported_loading,
+                "pandapower_loading_percent": exported_loading,
+                "loading_formula_percent": formula_loading,
+                "loading_formula_match": bool(
+                    formula_loading is not None
+                    and exported_loading is not None
+                    and abs(formula_loading - exported_loading) <= 1e-6
+                ),
+                "critical_element_source_class": line.get("source_class", ""),
+                "critical_element_voltage_layer": "lv",
+                "label_status": metrics["label_status"],
+                "label_valid": metrics["label_valid"],
+                "converged": True,
+            }
+        )
+    return rows
+
+
+def build_trafo_rows(scenario: dict[str, Any], time_row: pd.Series, net: Any, metrics: dict[str, Any]) -> list[dict[str, Any]]:
+    rows = []
+    for idx, res in net.res_trafo.iterrows():
+        trafo = net.trafo.loc[idx]
+        rows.append(
+            {
+                "scenario_batch_id": scenario["scenario_batch_id"],
+                "scenario_id": scenario["scenario_id"],
+                "topology_candidate_id": scenario["topology_candidate_id"],
+                "candidate_type": scenario["candidate_type"],
+                "secondary_area_id": scenario["secondary_area_id"],
+                "primary_class": scenario["primary_class"],
+                "scenario_family": scenario["scenario_family"],
+                "step": int(time_row["step"]),
+                "time_utc": time_row["time_utc"],
+                "native_time_resolution_minutes": 30,
+                "solver_time_resolution_minutes": 30,
+                "resampling_method": "none_native_configured_grid",
+                "step_hours": STEP_HOURS,
+                "repair_attempt_id": "base",
+                "trafo_index": int(idx),
+                "trafo_ref": trafo.get("electrical_edge_id", trafo.get("name", str(idx))),
+                "rated_power_mva": to_float(trafo.get("sn_mva")),
+                "loading_percent": to_float(res.get("loading_percent")),
+                "p_hv_mw": to_float(res.get("p_hv_mw")),
+                "q_hv_mvar": to_float(res.get("q_hv_mvar")),
+                "p_lv_mw": to_float(res.get("p_lv_mw")),
+                "q_lv_mvar": to_float(res.get("q_lv_mvar")),
+                "critical_element_source_class": trafo.get("source_class", ""),
+                "critical_element_voltage_layer": "mv_lv",
+                "label_status": metrics["label_status"],
+                "label_valid": metrics["label_valid"],
+                "converged": True,
+            }
+        )
+    return rows
+
+
+def build_nodal_rows(
+    scenario: dict[str, Any],
+    time_row: pd.Series,
+    net: Any,
+    applied_p: np.ndarray,
+    applied_q: np.ndarray,
+    is_public_ev: np.ndarray,
+) -> list[dict[str, Any]]:
+    rows = []
+    for pos, load in net.load.reset_index().iterrows():
+        p_kw = float(applied_p[pos] * 1000.0)
+        q_kvar = float(applied_q[pos] * 1000.0)
+        component = "public_ev_ambient" if bool(is_public_ev[pos]) else "baseline_load"
+        if abs(p_kw) <= 1e-12 and component == "public_ev_ambient":
+            continue
+        rows.append(
+            {
+                "scenario_batch_id": scenario["scenario_batch_id"],
+                "scenario_id": scenario["scenario_id"],
+                "topology_candidate_id": scenario["topology_candidate_id"],
+                "candidate_type": scenario["candidate_type"],
+                "secondary_area_id": scenario["secondary_area_id"],
+                "primary_class": scenario["primary_class"],
+                "scenario_family": scenario["scenario_family"],
+                "step": int(time_row["step"]),
+                "time_utc": time_row["time_utc"],
+                "native_time_resolution_minutes": 30,
+                "solver_time_resolution_minutes": 30,
+                "resampling_method": "none_native_configured_grid",
+                "step_hours": STEP_HOURS,
+                "demand_point_id": load.get("demand_point_id"),
+                "simbench_node_id": load.get("bus"),
+                "asset_type": load.get("demand_type"),
+                "component": component,
+                "p_kw": p_kw,
+                "q_kvar": q_kvar,
+                "energy_kwh": p_kw * STEP_HOURS,
+            }
+        )
+    return rows
+
+
+def build_injection_row(scenario: dict[str, Any], time_row: pd.Series, public_ev_kw: float, baseline_kw: float) -> dict[str, Any]:
+    total_kw = public_ev_kw + baseline_kw
+    return {
+        "scenario_batch_id": scenario["scenario_batch_id"],
+        "scenario_id": scenario["scenario_id"],
+        "topology_candidate_id": scenario["topology_candidate_id"],
+        "candidate_type": scenario["candidate_type"],
+        "secondary_area_id": scenario["secondary_area_id"],
+        "primary_class": scenario["primary_class"],
+        "scenario_family": scenario["scenario_family"],
+        "step": int(time_row["step"]),
+        "time_utc": time_row["time_utc"],
+        "native_time_resolution_minutes": 30,
+        "solver_time_resolution_minutes": 30,
+        "resampling_method": "none_native_configured_grid",
+        "baseline_multiplier": scenario["baseline_multiplier"],
+        "public_ev_multiplier": scenario["public_ev_multiplier"],
+        "depot_background_kw": 0.0,
+        "depot_ev_kw": 0.0,
+        "public_ev_kw": public_ev_kw,
+        "baseline_kw": baseline_kw,
+        "total_incremental_kw": total_kw,
+        "step_hours": STEP_HOURS,
+        "public_ev_energy_kwh": public_ev_kw * STEP_HOURS,
+        "baseline_energy_kwh": baseline_kw * STEP_HOURS,
+        "total_incremental_energy_kwh": total_kw * STEP_HOURS,
+    }
