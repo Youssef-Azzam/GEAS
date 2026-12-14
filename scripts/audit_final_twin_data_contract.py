@@ -681,3 +681,700 @@ def inventory_row(path: Path, is_dir: bool, st: os.stat_result, category: str) -
         "reason_if_skipped": reason,
         "risk_notes": "; ".join(risk_notes),
     }
+
+
+def pick_profile_files(inventory: list[dict[str, Any]]) -> list[Path]:
+    file_rows = [r for r in inventory if r["file_or_folder"] == "file" and r["should_profile"]]
+    picks: list[Path] = []
+
+    def add_if_exists(rel_path: str) -> None:
+        path = ROOT / rel_path
+        if path.exists() and path not in picks:
+            picks.append(path)
+
+    for base in [
+        "dashboard/public/data/final-twin-v3",
+        "dashboard/public/data/final-twin-v3-empirical-balanced",
+        "dashboard/dist/data/final-twin-v3",
+        "dashboard/dist/data/final-twin-v3-empirical-balanced",
+        "archive/dashboard_data/final-twin-v3_20260523T000047Z",
+    ]:
+        for name in ["manifest.json", "summary.json", "region_index.json", "scenario_index.json"]:
+            add_if_exists(f"{base}/{name}")
+
+    demo_regions = [
+        "phase3_9_secondary_area_LPN-S000000006019",
+        "phase3_9_secondary_area_LPN-S000000006016",
+        "phase3_9_secondary_area_LPN-S000000006001",
+    ]
+    table_names = [
+        "assets.json",
+        "assets.json.gz",
+        "nodes.json",
+        "nodes.json.gz",
+        "edges.json",
+        "edges.json.gz",
+        "cables.json",
+        "cables.json.gz",
+        "transformers.json",
+        "transformers.json.gz",
+        "loads.json",
+        "loads.json.gz",
+        "scenarios.json",
+        "scenarios.json.gz",
+        "validation.json",
+        "validation.json.gz",
+        "area-detail.json.gz",
+        "scenario-loads/README.json",
+    ]
+    for bundle in ["dashboard/public/data/final-twin-v3", "dashboard/public/data/final-twin-v3-empirical-balanced"]:
+        for region in demo_regions:
+            for name in table_names:
+                add_if_exists(f"{bundle}/regions/{region}/{name}")
+
+    keywords = [
+        "ev_session_library.parquet",
+        "station_session",
+        "session",
+        "canonical",
+        "station",
+        "injection",
+        "pf_node",
+        "pf_edge",
+        "pf_labels",
+        "opf_ac",
+        "opf_shift",
+        "latest_balanced_training_dataset.json",
+        "active_model_manifest.json",
+        "manifest",
+        "coverage",
+    ]
+    max_by_keyword = defaultdict(int)
+    for row in sorted(file_rows, key=lambda r: (r["size_bytes"], r["relative_path"])):
+        r = row["relative_path"].lower()
+        path = ROOT / row["relative_path"]
+        if not path.exists():
+            path = Path(row["path"])
+        if path in picks:
+            continue
+        for keyword in keywords:
+            if keyword in r and max_by_keyword[keyword] < 10:
+                if row["size_bytes"] <= 250_000_000:
+                    picks.append(path)
+                    max_by_keyword[keyword] += 1
+                break
+        if len(picks) >= 160:
+            break
+    return picks
+
+
+def semantic_type_for_column(col: str) -> str:
+    c = col.lower()
+    if c.endswith("_id") or c in {"id", "station_id", "scenario_id", "asset_id"}:
+        return "id"
+    if "name" in c or "label" in c or "address" in c:
+        return "display_name"
+    if c in {"latitude", "longitude", "x", "y"} or "geometry" in c:
+        return "geography" if c != "geometry" else "geometry"
+    if any(k in c for k in ["bus", "node", "edge", "cable", "topology", "transformer"]):
+        return "grid_topology"
+    if any(k in c for k in ["kv", "kva", "ohm", "rating", "max_i", "capacity"]):
+        return "electrical_rating"
+    if any(k in c for k in ["v_min", "v_max", "voltage", "loading", "pf_converged", "headroom"]):
+        return "electrical_result"
+    if any(k in c for k in ["p_kw", "q_kvar", "base", "load", "injection"]):
+        return "load_input"
+    if any(k in c for k in ["connector", "charger", "ev_capacity", "assigned_kw"]):
+        return "ev_capacity"
+    if "session" in c:
+        return "ev_session"
+    if any(k in c for k in ["scenario", "suite", "family", "tier", "class"]):
+        return "scenario_metadata"
+    if any(k in c for k in ["model", "prediction", "score", "uq", "ood"]):
+        return "model_output"
+    if any(k in c for k in ["verdict", "allowed", "recommend", "audit", "reason_code"]):
+        return "advisory_output"
+    if any(k in c for k in ["source", "truth", "provenance", "worker", "shard"]):
+        return "provenance"
+    if any(k in c for k in ["qa", "valid", "error", "warning"]):
+        return "QA"
+    if any(k in c for k in ["raw", "debug", "json"]):
+        return "raw_debug"
+    return "unknown"
+
+
+def label_for_column(col: str) -> str:
+    labels = {
+        "p_kw": "Active power",
+        "q_kvar": "Reactive power",
+        "p_ev_kw": "EV load",
+        "p_base_kw": "Base load",
+        "total_kw": "Total load",
+        "v_min_pu": "Minimum voltage",
+        "v_max_pu": "Maximum voltage",
+        "max_loading_percent": "Maximum loading",
+        "max_line_loading_percent": "Line loading",
+        "max_trafo_loading_percent": "Transformer loading",
+        "station_id": "Station ID",
+        "scenario_id": "Scenario",
+        "secondary_area_id": "Area",
+        "asset_pcc_synthetic_bus_id": "PCC bus",
+        "p_ev_capacity_kw": "EV capacity",
+        "assigned_kw": "Assigned station kW",
+    }
+    return labels.get(col, col.replace("_", " ").strip().title())
+
+
+def unit_for_column(col: str) -> str:
+    c = col.lower()
+    if c.endswith("_kw") or c in {"p_kw", "p_ev_kw", "total_kw"}:
+        return "kW"
+    if c.endswith("_kvar") or c == "q_kvar":
+        return "kvar"
+    if c.endswith("_kva"):
+        return "kVA"
+    if c.endswith("_kv") or c == "vn_kv":
+        return "kV"
+    if c.endswith("_pu") or "voltage" in c:
+        return "p.u."
+    if "percent" in c or c.endswith("_rate"):
+        return "%"
+    if "longitude" in c or "latitude" in c:
+        return "deg"
+    if "time_index" in c or c.endswith("_step"):
+        return "step"
+    return ""
+
+
+def role_visibility_for_column(col: str, sem: str) -> str:
+    c = col.lower()
+    if sem in {"raw_debug"} or c in {"geometry", "raw_sources", "connectors_json"}:
+        return "admin"
+    if sem in {"electrical_result", "grid_topology", "electrical_rating"}:
+        return "grid_operator;admin;ev_operator_advanced"
+    if sem in {"ev_capacity", "ev_session", "load_input", "advisory_output"}:
+        return "ev_operator;grid_operator;admin"
+    if sem in {"id", "provenance"}:
+        return "admin;default_if_shortened"
+    return "grid_operator;ev_operator;admin"
+
+
+def missing_policy_for_column(col: str, sem: str) -> str:
+    c = col.lower()
+    if "session" in c:
+        return "show partial/missing chip; do not fabricate rows"
+    if sem in {"electrical_result"}:
+        return "show unavailable when solved PF payload is absent"
+    if sem in {"raw_debug"}:
+        return "hide outside Admin"
+    return "hide if unimportant; explain if panel-critical"
+
+
+def zero_policy_for_column(col: str) -> str:
+    c = col.lower()
+    if c == "p_base_kw":
+        return "zero is valid for EV-only node; label as not modeled premises base load"
+    if c in {"p_kw", "q_kvar", "p_ev_kw", "active_session_count"}:
+        return "zero is valid at inactive time steps"
+    if "loading" in c or "voltage" in c:
+        return "zero suspicious unless explicitly not modeled"
+    return "zero allowed when domain permits"
+
+
+def profile_tables(paths: list[Path]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    registry: list[dict[str, Any]] = []
+    columns: list[dict[str, Any]] = []
+    for path in paths:
+        table_id = "tbl_" + hashlib.sha1(rel(path).encode()).hexdigest()[:12]
+        try:
+            df, row_count, mode = load_table_sample(path)
+            cols = list(df.columns)
+            entity = infer_entity_type(path, cols)
+            cat = infer_category(path)
+            gen = infer_generation(path)
+            registry.append({
+                "table_id": table_id,
+                "path": str(path),
+                "relative_path": rel(path),
+                "row_count": row_count if row_count is not None else len(df),
+                "sample_row_count": len(df),
+                "column_count": len(cols),
+                "file_size": path.stat().st_size,
+                "entity_type": entity,
+                "generation_version": gen,
+                "primary_keys_guess": guess_primary_keys(cols),
+                "foreign_keys_guess": guess_foreign_keys(cols),
+                "has_geometry": bool({"geometry", "latitude", "longitude"} & set(c.lower() for c in cols)),
+                "has_time_index": any(c.lower() == "time_index" for c in cols),
+                "has_scenario_id": any(c.lower() == "scenario_id" for c in cols),
+                "has_secondary_area_id": any(c.lower() in {"secondary_area_id", "area_id", "region_key"} for c in cols),
+                "has_station_id": any(c.lower() == "station_id" for c in cols),
+                "has_asset_id": any(c.lower() == "asset_id" for c in cols),
+                "has_electrical_node_id": any("electrical_node_id" == c.lower() for c in cols),
+                "has_pcc_bus": any("pcc" in c.lower() and "bus" in c.lower() for c in cols),
+                "has_pf_labels": any(c.lower() in {"v_min_pu", "v_max_pu", "max_loading_percent", "pf_converged"} for c in cols),
+                "has_session_ids": any("session_ids" in c.lower() for c in cols),
+                "has_ev_load_trace": any(c.lower() in {"p_ev_kw", "p_ev_capacity_kw", "assigned_kw"} or ("ev" in c.lower() and "kw" in c.lower()) for c in cols),
+                "has_base_load": any("base" in c.lower() and ("kw" in c.lower() or "kvar" in c.lower()) for c in cols),
+                "has_total_load": any("total" in c.lower() and "kw" in c.lower() for c in cols),
+                "has_voltage": any("voltage" in c.lower() or c.lower().startswith("v_") for c in cols),
+                "has_loading": any("loading" in c.lower() for c in cols),
+                "dashboard_usable_now": dashboard_usable_now(cat, cols, gen),
+                "notes": f"profile_mode={mode}; sampled={len(df)} rows; category={cat}",
+            })
+            columns.extend(profile_columns(table_id, df))
+        except Exception as exc:
+            registry.append({
+                "table_id": table_id,
+                "path": str(path),
+                "relative_path": rel(path),
+                "row_count": "",
+                "sample_row_count": 0,
+                "column_count": 0,
+                "file_size": path.stat().st_size if path.exists() else "",
+                "entity_type": infer_entity_type(path),
+                "generation_version": infer_generation(path),
+                "primary_keys_guess": "",
+                "foreign_keys_guess": "",
+                "has_geometry": False,
+                "has_time_index": False,
+                "has_scenario_id": False,
+                "has_secondary_area_id": False,
+                "has_station_id": False,
+                "has_asset_id": False,
+                "has_electrical_node_id": False,
+                "has_pcc_bus": False,
+                "has_pf_labels": False,
+                "has_session_ids": False,
+                "has_ev_load_trace": False,
+                "has_base_load": False,
+                "has_total_load": False,
+                "has_voltage": False,
+                "has_loading": False,
+                "dashboard_usable_now": "unknown",
+                "notes": f"profile_error={type(exc).__name__}: {exc}",
+            })
+    return registry, columns
+
+
+def guess_primary_keys(cols: list[str]) -> str:
+    priority = ["station_id", "asset_id", "scenario_id", "electrical_node_id", "electrical_edge_id", "synthetic_bus_id"]
+    return ";".join([c for c in priority if c in cols])
+
+
+def guess_foreign_keys(cols: list[str]) -> str:
+    keys = [c for c in cols if c.endswith("_id") or "bus_id" in c or c in {"region_key", "secondary_area_id", "scenario_id"}]
+    return ";".join(keys[:20])
+
+
+def dashboard_usable_now(category: str, cols: list[str], gen: str) -> str:
+    if gen in {"v1", "v2"}:
+        return "no"
+    if category in {"station_session_raw"}:
+        return "admin_only_raw"
+    if category in {"station_session_normalized"}:
+        return "partial" if not {"station_id", "scenario_id", "time_index"} <= set(cols) else "yes"
+    if category in {"opf_label_table", "opf_overlay"}:
+        return "partial_pending_validation"
+    if gen == "v3_empirical_balanced":
+        return "partial_training_context_not_default_truth"
+    return "yes"
+
+
+def profile_columns(table_id: str, df: pd.DataFrame) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    total = len(df)
+    for col in df.columns:
+        s = df[col]
+        non_null = int(s.notna().sum())
+        null_count = int(total - non_null)
+        sem = semantic_type_for_column(str(col))
+        numeric = pd.to_numeric(s, errors="coerce")
+        finite = numeric[~numeric.isna()]
+        is_num = len(finite) > 0 and len(finite) >= max(1, non_null * 0.5)
+        finite_num = finite.astype(float) if is_num else finite
+        zero_count = int((finite_num == 0).sum()) if is_num else int((s.astype(str).str.strip() == "0").sum()) if total else 0
+        examples = [safe_scalar(v) for v in s.dropna().head(5).tolist()]
+        try:
+            unique_count = int(s.nunique(dropna=True)) if total else 0
+        except TypeError:
+            unique_count = int(s.dropna().map(lambda value: json.dumps(value, default=str, sort_keys=True) if isinstance(value, (dict, list, tuple)) else str(value)).nunique()) if total else 0
+        row = {
+            "table_id": table_id,
+            "column_name": col,
+            "dtype": str(s.dtype),
+            "non_null_count": non_null,
+            "null_count": null_count,
+            "null_rate": round(null_count / total, 6) if total else "",
+            "zero_count": zero_count,
+            "zero_rate": round(zero_count / total, 6) if total else "",
+            "unique_count": unique_count,
+            "example_values": json.dumps(examples, ensure_ascii=False)[:1000],
+            "min": safe_number(finite_num.min()) if is_num and len(finite_num) else "",
+            "max": safe_number(finite_num.max()) if is_num and len(finite_num) else "",
+            "mean": safe_number(finite_num.mean()) if is_num and len(finite_num) else "",
+            "p05": safe_number(finite_num.quantile(0.05)) if is_num and len(finite_num) else "",
+            "p50": safe_number(finite_num.quantile(0.5)) if is_num and len(finite_num) else "",
+            "p95": safe_number(finite_num.quantile(0.95)) if is_num and len(finite_num) else "",
+            "semantic_type": sem,
+            "dashboard_label_candidate": label_for_column(str(col)),
+            "unit_candidate": unit_for_column(str(col)),
+            "role_visibility_candidate": role_visibility_for_column(str(col), sem),
+            "show_by_default_candidate": show_by_default(str(col), sem),
+            "missing_policy_candidate": missing_policy_for_column(str(col), sem),
+            "zero_policy_candidate": zero_policy_for_column(str(col)),
+            "quality_notes": quality_notes(str(col), total, null_count, zero_count, sem),
+        }
+        out.append(row)
+    return out
+
+
+def safe_scalar(value: Any) -> Any:
+    if hasattr(value, "item"):
+        try:
+            value = value.item()
+        except Exception:
+            pass
+    if isinstance(value, (pd.Timestamp,)):
+        return value.isoformat()
+    if isinstance(value, (dict, list, tuple)):
+        return json.dumps(value, ensure_ascii=False, default=str)[:160]
+    if isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
+        return None
+    text = str(value)
+    return text[:160] if len(text) > 160 else value
+
+
+def safe_number(value: Any) -> Any:
+    try:
+        if pd.isna(value):
+            return ""
+        return round(float(value), 6)
+    except Exception:
+        return ""
+
+
+def show_by_default(col: str, sem: str) -> bool:
+    c = col.lower()
+    if sem in {"raw_debug", "provenance", "id"}:
+        return c in {"station_id", "scenario_id"}  # shortened only
+    if c in {"geometry", "connectors_json", "session_ids_json"}:
+        return False
+    return sem in {"display_name", "geography", "electrical_result", "load_input", "ev_capacity", "advisory_output", "scenario_metadata"}
+
+
+def quality_notes(col: str, total: int, null_count: int, zero_count: int, sem: str) -> str:
+    notes = []
+    if total and null_count / total > 0.5:
+        notes.append("high null rate")
+    if total and zero_count / total > 0.95 and col.lower() not in {"p_base_kw", "q_base_kvar"}:
+        notes.append("mostly zero; verify semantic zero")
+    if sem == "id":
+        notes.append("shorten in UI; full value copyable")
+    if col.lower() == "p_base_kw":
+        notes.append("zero can be valid for public EV-only node")
+    return "; ".join(notes)
+
+
+def write_csv(path: Path, rows: list[dict[str, Any]], fieldnames: list[str] | None = None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if fieldnames is None:
+        fieldnames = list(rows[0].keys()) if rows else []
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fieldnames, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row)
+
+
+def write_md(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text.strip() + "\n", encoding="utf-8")
+
+
+def write_json(path: Path, obj: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def load_bundle_counts(bundle: Path) -> dict[str, Any]:
+    counts = {"exists": bundle.exists(), "path": rel(bundle)}
+    for name in ["summary.json", "manifest.json", "region_index.json", "scenario_index.json"]:
+        path = bundle / name
+        if not path.exists():
+            counts[name] = "missing"
+            continue
+        try:
+            obj = read_json_any(path)
+            if isinstance(obj, list):
+                counts[name] = len(obj)
+                if name == "scenario_index.json":
+                    classes = Counter(str(r.get("primary_class") or r.get("overall_tier") or "unknown") for r in obj if isinstance(r, dict))
+                    counts["scenario_classes"] = dict(classes)
+                if name == "region_index.json":
+                    counts["region_count"] = len(obj)
+            elif isinstance(obj, dict):
+                counts[name] = obj
+        except Exception as exc:
+            counts[name] = f"error: {exc}"
+    return counts
+
+
+def find_ev_docs() -> list[dict[str, Any]]:
+    rows = []
+    search_roots = [ROOT / "docs", EV_SIDE_DOC_ROOT, ROOT / "outputs"]
+    for name in EV_RL_DOC_NAMES:
+        found = []
+        for root in search_roots:
+            if not root.exists():
+                continue
+            for path in root.rglob(name):
+                found.append(path)
+                break
+        rows.append({
+            "name": name,
+            "status": "available" if found else "missing",
+            "paths": "; ".join(rel(p) for p in found[:3]),
+        })
+    return rows
+
+
+def doc_synthesis_md(facts: dict[str, Any], ev_docs: list[dict[str, Any]]) -> str:
+    rows = []
+    for name in DOCS_TO_SYNTHESIZE:
+        path = DOC_ROOT / name
+        text = read_text(path)
+        status = "available" if path.exists() else "missing"
+        proved = []
+        did_not = []
+        if "session ledger" in text.lower() or "session-level" in text.lower():
+            proved.append("station-session truth boundary is discussed")
+        if "opf" in text.lower():
+            proved.append("OPF availability/validation caveats are discussed")
+        if "build" in text.lower():
+            proved.append("build/runtime state is documented")
+        if "screenshot" in text.lower():
+            proved.append("visual evidence exists or is referenced")
+        if "fixture" in text.lower() or "advisory" in text.lower():
+            proved.append("advisory fixture/live distinction is addressed")
+        if status == "available":
+            did_not.append("does not provide a complete column-level contract or role-field matrix")
+            did_not.append("does not prove full observed station-session join")
+        rows.append((name, status, "; ".join(proved) or "project context only", "; ".join(did_not) or "n/a"))
+
+    table = "\n".join(f"| `{a}` | {b} | {c} | {d} |" for a, b, c, d in rows)
+    ev_table = "\n".join(f"| `{r['name']}` | {r['status']} | `{r['paths']}` |" for r in ev_docs)
+    return f"""
+# Final Twin Existing Data Docs Synthesis
+
+Generated: {NOW}
+
+## Bottom Line
+
+Previous reports prove that `/final-twin` has a usable role shell and a V3 physical dashboard bundle, but they do not prove a complete dashboard data contract. The repeated contradiction is that UI panels can look product-ready while the underlying source is sometimes static topology, fixture advisory output, sparse `session_ids_json`, or a station/PCC replay fallback rather than solved PF or observed station-session truth.
+
+## Prior Report Synthesis
+
+| Report | Status | What it already proved | What it did not prove |
+|---|---|---|---|
+{table}
+
+## EV-side/RL Context Docs
+
+| Document | Status | Paths |
+|---|---|---|
+{ev_table}
+
+## Available Sources
+
+- V3 physical dashboard bundle exists at `dashboard/public/data/final-twin-v3` and is the correct default static bundle for `/final-twin`.
+- V3 physical `dashboard/dist/data/final-twin-v3` exists and mirrors the production build output.
+- V3 empirical-balanced bundle exists at `dashboard/public/data/final-twin-v3-empirical-balanced`; it is valuable for training/diversity, not automatically solved dashboard truth.
+- Support API code exists in `scripts/serve_pf_surrogate_dashboard.py` and owns PF replay/object/detail endpoints.
+- Advisory runtime exists under `implementation_root/advisory_service` and owns proposal evaluation, policy gates, fixtures, model manifests, and audit behavior.
+- EV-side RL docs are available under `EV-side/.../docs` and support the explanation that EV-side chooses stations while DigitalTwin supplies grid risk.
+
+## Partial Sources
+
+- Station/PCC traces are partial because they depend on selected area/scenario PF support payloads and may fall back to area EV replay.
+- `session_ids_json` is sparse scenario evidence and not a normalized station session ledger.
+- OPF artifacts exist in several folders, but previous reports require validated overlays before dashboard use.
+- Advisory examples can run as fixtures or mock model responses; they are not measured operational approvals.
+
+## Missing Sources
+
+- A complete normalized station-session timeline keyed by station, connector, scenario, and 48-step `time_index` is not present.
+- A live EV-side RL recommendation API is not connected to `/final-twin`.
+- A station-specific persisted advisory result/audit link for arbitrary clicked stations is not proven.
+
+## Contradictions Found
+
+- Some screenshots can show static topology while labels imply PF/PCC detail; the source mode must be explicit on each chart.
+- The EV station Sessions tab may show PCC/area trace fallback, which is valid as scenario evidence but not as real charging-session replay.
+- Empirical-balanced bundle names can be mistaken for solved PF dashboard payloads; the audit keeps it separate from V3 physical dashboard truth.
+- Long synthetic IDs are needed for joins, but should stay shortened in normal role views and copyable only when needed.
+"""
+
+
+def version_lineage_rows() -> list[dict[str, Any]]:
+    return [
+        {
+            "version": "v1",
+            "paths": "historical project folders if present",
+            "exists_status": "unknown/legacy",
+            "dashboard_use": "ignore",
+            "training_use": "none",
+            "solved_pf_backed": "no",
+            "static_topology_only": "unknown",
+            "allowed_for_demo": "no",
+            "allowed_for_final_evidence": "no",
+            "notes": "Trial/failure lineage only.",
+        },
+        {
+            "version": "v2",
+            "paths": "paths containing pf_surrogate_v2 or surrogate_v2",
+            "exists_status": "present in lineage/path names",
+            "dashboard_use": "do not use as final truth",
+            "training_use": "dropped as final training source",
+            "solved_pf_backed": "partial historical",
+            "static_topology_only": "varies",
+            "allowed_for_demo": "no",
+            "allowed_for_final_evidence": "no",
+            "notes": "Started around scale 42 and is not detailed enough for final surrogate/dashboard claims.",
+        },
+        {
+            "version": "v3_physical_dashboard",
+            "paths": "dashboard/public/data/final-twin-v3; dashboard/dist/data/final-twin-v3; archive/dashboard_data/final-twin-v3_20260523T000047Z",
+            "exists_status": "available",
+            "dashboard_use": "default static bundle plus support API PF payloads",
+            "training_use": "older solved PF evidence where available",
+            "solved_pf_backed": "yes at scenario index level; detail payloads depend on support API/local files",
+            "static_topology_only": "some regions/panels can fall back to static topology",
+            "allowed_for_demo": "yes",
+            "allowed_for_final_evidence": "yes with source/status chips",
+            "notes": "Best default for /final-twin because it has the dashboard-ready shape.",
+        },
+        {
+            "version": "v3_empirical_balanced",
+            "paths": "dashboard/public/data/final-twin-v3-empirical-balanced; data/digital_twin_outputs/training_datasets/v3_empirical_balanced_plus_older_v3",
+            "exists_status": "available",
+            "dashboard_use": "secondary/training context, not default solved truth",
+            "training_use": "preferred for scenario class balance/diversity",
+            "solved_pf_backed": "not guaranteed locally for every dashboard payload",
+            "static_topology_only": "can be static/worker input locally",
+            "allowed_for_demo": "only when labeled as empirical-balanced/demo/training context",
+            "allowed_for_final_evidence": "yes for training distribution evidence, not station PF replay unless solved payload exists",
+            "notes": "Do not collapse into V3 physical dashboard readiness.",
+        },
+        {
+            "version": "evside",
+            "paths": "EV-side/...; outputs/evside_feeder_rl; outputs/evside_portable_context_exports",
+            "exists_status": "available/partial",
+            "dashboard_use": "context panel only until live API is connected",
+            "training_use": "EV recommendation/RL evidence",
+            "solved_pf_backed": "no; DigitalTwin supplies grid truth",
+            "static_topology_only": "not applicable",
+            "allowed_for_demo": "yes as offline/portable context",
+            "allowed_for_final_evidence": "yes for RL role boundary, not grid voltage predictions",
+            "notes": "RL chooses station/action; it does not solve power flow.",
+        },
+        {
+            "version": "advisory_runtime",
+            "paths": "implementation_root/advisory_service; outputs/advisory",
+            "exists_status": "available",
+            "dashboard_use": "advisory evaluate/counter-offer/status source",
+            "training_use": "runtime contract/policy evidence",
+            "solved_pf_backed": "uses model/snapshot/gates; not a substitute for support PF payloads",
+            "static_topology_only": "not applicable",
+            "allowed_for_demo": "yes with fixture/mock labels",
+            "allowed_for_final_evidence": "yes when source is live/audited; fixtures must be labeled",
+            "notes": "Separate from /final-twin support API.",
+        },
+    ]
+
+
+def version_lineage_md(rows: list[dict[str, Any]]) -> str:
+    body = "\n".join(
+        f"| {r['version']} | `{r['paths']}` | {r['dashboard_use']} | {r['training_use']} | {r['solved_pf_backed']} | {r['allowed_for_final_evidence']} |"
+        for r in rows
+    )
+    return f"""
+# Final Twin Data Version Lineage
+
+Generated: {NOW}
+
+## Bottom Line
+
+`/final-twin` should default to the V3 physical dashboard bundle and support API PF payloads. V3 empirical-balanced is important for training diversity, but it must not be treated as identical to solved V3 physical dashboard truth unless the specific solved PF payload exists.
+
+| Version | Paths | Dashboard use | Training use | Solved PF-backed | Final evidence |
+|---|---|---|---|---|---|
+{body}
+
+## Rules
+
+- Ignore V1 for dashboard truth.
+- Treat V2 as historical lineage only unless a report explicitly cites it as historical comparison.
+- Use V3 physical dashboard bundle for normal operator demos.
+- Use empirical-balanced for training/scenario diversity panels only when labeled.
+- Do not use canary OPF folders as final evidence until validated overlays are discovered and mapped.
+- Do not use EV-side RL outputs as voltage/PF truth; use them only for station recommendation context.
+"""
+
+
+def binding_matrix_rows() -> list[dict[str, Any]]:
+    rows = []
+
+    def add(role: str, workspace: str, panel: str, label: str, raw: str, source: str, endpoint: str, gen: str, status: str, fallback: str, rec: str, unit: str = "", notes: str = ""):
+        rows.append({
+            "route": "/final-twin",
+            "role": role,
+            "workspace": workspace,
+            "panel_name": panel,
+            "UI field label": label,
+            "raw field name": raw,
+            "source table/file": source,
+            "source endpoint": endpoint,
+            "source generation version": gen,
+            "required_or_optional": "required" if status in {"good", "wrong_source"} else "optional",
+            "current_status": status,
+            "current_fallback": fallback,
+            "recommended_source": rec,
+            "recommended_label": label,
+            "recommended_unit": unit,
+            "recommended_formatter": formatter_for(raw),
+            "recommended_missing_behavior": missing_policy_for_column(raw, semantic_type_for_column(raw)),
+            "recommended_zero_behavior": zero_policy_for_column(raw),
+            "should_show_to_grid_operator": role in {"Grid Operator", "Admin"} or "grid" in notes,
+            "should_show_to_ev_operator": role in {"EV Operator", "Admin"} or "ev" in notes,
+            "should_show_to_admin": True,
+            "should_show_to_researcher_future": "research" in notes or status in {"ambiguous", "partial"},
+            "notes": notes,
+        })
+
+    for role in ["Grid Operator", "Admin"]:
+        add(role, "Overview", "Scenario summary", "Scenario class", "primary_class", "scenario_index.json", "", "v3_physical", "good", "", "dashboard/public/data/final-twin-v3/scenario_index.json")
+        add(role, "Overview", "Voltage KPIs", "Minimum voltage", "v_min_pu", "scenario_index.json or support PF labels", "/api/pf-surrogate/areas/{region}/scenario-loads/{scenario}", "v3_physical/support_api", "partial", "show unavailable when payload absent", "support API solved PF labels", "p.u.")
+        add(role, "Overview", "Loading KPIs", "Maximum loading", "max_loading_percent", "scenario_index.json or support PF labels", "/api/pf-surrogate/areas/{region}/scenario-loads/{scenario}", "v3_physical/support_api", "partial", "show static topology mode", "support API solved PF labels", "%")
+        add(role, "Charts", "Scenario global injected load", "p_kw", "injection_timeseries", "/api/pf-surrogate/areas/{region}/scenario-loads/{scenario}", "support_api/v3_physical", "partial", "empty-state if injection rows missing", "support API injection_timeseries", "kW")
+        add(role, "Charts", "Line loading timeline", "loading_percent", "pf_edge rows", "/api/pf-surrogate/areas/{region}/scenario-loads/{scenario}/pf_edges", "support_api/v3_physical", "partial", "hide chart if no finite values", "support API PF edge rows", "%")
+        add(role, "Charts", "Transformer loading timeline", "max_trafo_loading_percent", "scenario PF labels", "/api/pf-surrogate/areas/{region}/scenario-loads/{scenario}", "support_api/v3_physical", "partial", "use scenario summary if detailed rows missing", "support API PF labels", "%")
+
+    for role in ["EV Operator", "Admin"]:
+        add(role, "Station", "Station summary", "Station ID", "station_id", "assets.json + canonical station metadata", "", "v3_physical/canonical", "good", "shortened station ID", "asset row joined to canonical metadata", "", "ev")
+        add(role, "Station", "Connector capacity", "EV capacity", "p_ev_capacity_kw", "assets.json", "", "v3_physical", "good", "", "placed station asset row", "kW", "ev")
+        add(role, "Station", "Premises base load", "Base load", "p_base_kw", "assets.json/nodes.json", "", "v3_physical", "good", "EV-only zero explanation", "asset/node row", "kW", "ev")
+        add(role, "Sessions", "Session source", "session_ids_json", "injection_timeseries/session rows", "/api/pf-surrogate/areas/{region}/stations/{station}/trace", "support_api/v3_physical", "partial", "scenario IDs only; no per-car rows", "station_session_timeline.parquet when generated", "", "ev research")
+        add(role, "Sessions", "48-step station/PCC trace", "p_ev_kw", "station trace endpoint", "/api/pf-surrogate/areas/{region}/stations/{station}/trace", "support_api/v3_physical", "partial", "PCC/area fallback with chip", "station ledger first, station/PCC trace second", "kW", "ev")
+        add(role, "Network Placement", "PCC bus", "asset_pcc_synthetic_bus_id", "assets.json", "", "v3_physical", "partial", "shorten and provide copy action", "asset row with compact display ID", "", "ev")
+        add(role, "Network Placement", "Electrical node", "electrical_node_id", "assets.json/nodes.json", "", "v3_physical", "partial", "hide n/a unless Admin", "asset row joined to node row", "", "ev")
+        add(role, "Advisory", "Verdict", "verdict", "advisory API/fixtures", "/v1/proposals/evaluate", "advisory", "fixture_only", "label fixture/mock/unavailable", "live advisory response with audit id", "", "ev")
+        add(role, "Advisory", "Allowed kW", "allowed_kw", "advisory API/fixtures", "/v1/proposals/evaluate", "advisory", "fixture_only", "label source", "live advisory response", "kW", "ev")
+        add(role, "RL Context", "Recommendation status", "rl_context_status", "EV-side docs/outputs", "", "evside", "partial", "offline/portable pending live integration", "future EV-side API", "", "ev research")
+
+    add("Admin", "Command Center", "Service health", "Support API health", "support_api_health", "support API", "/api/check-status?id=health", "support_api", "good", "", "support API health endpoint")
+    add("Admin", "Command Center", "Service health", "Advisory API health", "advisory_api_health", "advisory API", "/health", "advisory", "good", "", "advisory /health")
+    add("Admin", "Command Center", "Overlay status", "OPF overlay status", "opf_controls_enabled", "support API", "/api/pf-surrogate/opf/status", "support_api/opf", "partial", "disabled until overlays validated", "validated OPF overlay registry")
+    add("Admin", "Raw", "Raw records", "Raw records", "raw_records", "support API object detail", "/api/pf-surrogate/areas/{region}/objects/{type}/{id}", "support_api", "good", "admin-only", "server role-filtered raw records")
+    add("Admin", "API Tester", "Predefined advisory request", "SAFE fixture", "demo_fixture", "advisoryResponseFixtures.js", "/v1/proposals/evaluate", "advisory", "fixture_only", "fixture chip", "fixture or live request clearly labeled")
+    return rows
