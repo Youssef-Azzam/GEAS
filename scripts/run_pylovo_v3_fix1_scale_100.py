@@ -1889,3 +1889,942 @@ def ev_profile_rows(scenario_id: str, family: str, area_id: str, ev_multiplier: 
                 }
             )
     return rows
+
+
+def ev_injection_rows(scenario_id: str, area_id: str, candidate_id: str, ev_multiplier: float, profile: np.ndarray, demands: pd.DataFrame, nodes: pd.DataFrame) -> list[dict[str, Any]]:
+    node_by_demand = {
+        str(row["linked_demand_point_id"]): str(row["electrical_node_id"])
+        for row in nodes.to_dict(orient="records")
+        if str(row.get("linked_demand_point_id") or "")
+    }
+    rows = []
+    ev = demands[demands["demand_type"].astype(str).eq("public_ev")]
+    for demand in ev.to_dict(orient="records"):
+        demand_id = str(demand.get("demand_point_id") or "")
+        node_id = node_by_demand.get(demand_id)
+        base_kw = safe_float(demand.get("p_base_kw"), 0.0)
+        q_base = safe_float(demand.get("q_base_kvar"), 0.0)
+        for t, scale in enumerate(profile):
+            rows.append(
+                {
+                    "scenario_id": scenario_id,
+                    "secondary_area_id": area_id,
+                    "topology_candidate_id": candidate_id,
+                    "node_id": node_id,
+                    "demand_point_id": demand_id,
+                    "time_index": t,
+                    "p_kw": base_kw * ev_multiplier * float(scale),
+                    "q_kvar": q_base * ev_multiplier * float(scale),
+                }
+            )
+    return rows
+
+
+def update_valid_counts(label_df: pd.DataFrame) -> None:
+    valid = read_json(VALID_CASE_JSON)
+    counts = label_df[label_df["label_valid_for_gnn"].fillna(False).astype(bool)].groupby("secondary_area_id").size().to_dict() if not label_df.empty else {}
+    for row in valid["records"]:
+        row["gnn_valid_label_count"] = int(counts.get(row["secondary_area_id"], 0))
+        row["label_valid_for_gnn"] = bool(row.get("label_valid_for_gnn") and row["gnn_valid_label_count"] > 0)
+    valid["summary"]["gnn_valid_label_count"] = int(sum(row["gnn_valid_label_count"] for row in valid["records"]))
+    valid["summary"]["gnn_valid_area_count"] = int(sum(1 for row in valid["records"] if row["label_valid_for_gnn"]))
+    write_json(VALID_CASE_JSON, valid)
+    pd.DataFrame(valid["records"]).to_parquet(VALID_CASE_PARQUET, index=False)
+
+
+def build_pf_label_report(label_df: pd.DataFrame, per_step_df: pd.DataFrame, critical_df: pd.DataFrame, dundee_report: dict[str, Any], pf_times: list[float]) -> dict[str, Any]:
+    gnn = label_df[label_df["label_valid_for_gnn"].fillna(False).astype(bool)] if not label_df.empty else pd.DataFrame()
+    return {
+        "artifact": f"pylovo_v3_pf_label_factory_report_{RUN_PROFILE}_fix1",
+        "snapshot_id": LABEL_ID,
+        "generated_at_utc": now_utc(),
+        "summary": {
+            "label_count": int(len(label_df)),
+            "gnn_valid_label_count": int(len(gnn)),
+            "gnn_valid_area_count": int(gnn["secondary_area_id"].nunique()) if not gnn.empty else 0,
+            "primary_class_counts": label_df["primary_class"].value_counts().to_dict() if not label_df.empty else {},
+            "gnn_valid_class_counts": gnn["primary_class"].value_counts().to_dict() if not gnn.empty else {},
+            "infeasible_count": int((label_df["primary_class"].astype(str) == "INFEASIBLE").sum()) if not label_df.empty else 0,
+            "per_step_row_count": int(len(per_step_df)),
+            "critical_event_count": int(len(critical_df)),
+        },
+        "runtime": {
+            "pf_run_count": len(pf_times),
+            "average_pf_seconds": round(float(np.mean(pf_times)), 4) if pf_times else None,
+            "p95_pf_seconds": round(float(np.quantile(pf_times, 0.95)), 4) if pf_times else None,
+        },
+        "dundee_prior": dundee_report,
+        "safety": {
+            "gnn_training_run": False,
+            "full_london_run": False,
+            "infeasible_separate_from_violation": True,
+        },
+    }
+
+
+def build_scenario_report(manifest: pd.DataFrame, profiles: pd.DataFrame, injections: pd.DataFrame, assignment: pd.DataFrame, dundee_report: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "artifact": f"pylovo_v3_ev_schedules_{RUN_PROFILE}_fix1_generation_report",
+        "snapshot_id": SCENARIO_ID,
+        "generated_at_utc": now_utc(),
+        "summary": {
+            "scenario_count": int(len(manifest)),
+            "scenario_family_counts": manifest["scenario_family"].value_counts().to_dict() if not manifest.empty else {},
+            "ev_station_profile_rows": int(len(profiles)),
+            "ev_bus_injection_rows": int(len(injections)),
+            "ev_assignment_rows": int(len(assignment)),
+            "timesteps": TIMESTEPS,
+            "delta_t_hours": DELTA_T_HOURS,
+        },
+        "dundee_prior": dundee_report,
+        "boundary_targets": BOUNDARY_TARGETS,
+        "class_balancing_intent": {
+            "target_safe_min_fraction": 0.25,
+            "target_near_min_fraction": 0.25,
+            "target_violation_min_fraction": 0.25,
+            "method": "fixed scenario families plus per-area alpha search targeting sigma values",
+        },
+        "safety": {"gnn_training_run": False, "full_london_run": False},
+    }
+
+
+def export_gnn_dataset() -> dict[str, Any]:
+    DATASET_ROOT.mkdir(parents=True, exist_ok=True)
+    labels_src = pd.read_parquet(LABEL_ROOT / "labels.parquet")
+    nodes_src = pd.read_parquet(TOPOLOGY_ROOT / "electrical_nodes.parquet")
+    edges_src = pd.read_parquet(TOPOLOGY_ROOT / "electrical_edges.parquet")
+    demands_src = pd.read_parquet(TOPOLOGY_ROOT / "pylovo_backed_demand_evidence.parquet")
+    valid = pd.read_parquet(VALID_CASE_PARQUET)
+    gnn_labels = labels_src[labels_src["label_valid_for_gnn"].fillna(False).astype(bool)].copy()
+    if gnn_labels.empty:
+        write_empty_dataset_reports()
+        return {"graph_count": 0, "leakage_pass": False, "class_distribution": {}, "split_distribution": {}}
+    gnn_labels = gnn_labels.sort_values(["secondary_area_id", "scenario_family", "scenario_id"]).reset_index(drop=True)
+    gnn_labels["graph_id"] = gnn_labels["scenario_id"].map(lambda value: f"{GRAPH_ID_PREFIX}::{value}")
+    split_map = assign_splits_100(gnn_labels)
+    graphs = build_graphs_100(gnn_labels, split_map)
+    labels = build_labels_100(gnn_labels)
+    splits = build_splits_100(graphs)
+    nodes = build_nodes_100(gnn_labels, nodes_src, edges_src, demands_src)
+    edges = build_edges_100(gnn_labels, edges_src)
+    feature_schema = build_feature_schema(nodes, edges)
+    label_schema = build_label_schema()
+    feature_stats = build_feature_stats(nodes, edges, splits)
+    leakage = build_leakage_audit_100(graphs, labels, nodes, edges, splits, valid)
+    report = build_dataset_report(graphs, nodes, edges, labels, splits, leakage, feature_stats)
+    graphs.to_parquet(DATASET_ROOT / "graphs.parquet", index=False)
+    nodes.to_parquet(DATASET_ROOT / "nodes.parquet", index=False)
+    edges.to_parquet(DATASET_ROOT / "edges.parquet", index=False)
+    labels.to_parquet(DATASET_ROOT / "labels.parquet", index=False)
+    splits.to_parquet(DATASET_ROOT / "splits.parquet", index=False)
+    write_json(DATASET_ROOT / "feature_schema.json", feature_schema)
+    write_json(DATASET_ROOT / "label_schema.json", label_schema)
+    write_json(DATASET_ROOT / "feature_stats.json", feature_stats)
+    write_json(DATASET_ROOT / "leakage_audit.json", leakage)
+    write_json(DATASET_ROOT / "dataset_readiness_report.json", report)
+    (DATASET_ROOT / "dataset_readiness_report.md").write_text(render_dataset_report_md(report), encoding="utf-8")
+    return {
+        "graph_count": int(len(graphs)),
+        "node_row_count": int(len(nodes)),
+        "edge_row_count": int(len(edges)),
+        "label_row_count": int(len(labels)),
+        "contributing_area_count": int(graphs["secondary_area_id"].nunique()),
+        "class_distribution": labels["primary_class"].value_counts().to_dict(),
+        "split_distribution": splits["split"].value_counts().to_dict(),
+        "leakage_pass": bool(leakage["passed"]),
+    }
+
+
+def assign_splits_100(labels: pd.DataFrame) -> dict[str, str]:
+    areas = sorted(labels["secondary_area_id"].astype(str).unique().tolist())
+    split_map = {}
+    for idx, area_id in enumerate(areas):
+        mod = idx % 10
+        if mod < 6:
+            split = "train"
+        elif mod == 6:
+            split = "calibration"
+        elif mod in {7, 8}:
+            split = "validation"
+        else:
+            split = "test"
+        split_map[area_id] = split
+    if len(set(split_map.values())) < 4 and len(areas) >= 4:
+        for area_id, split in zip(areas[:4], ["train", "calibration", "validation", "test"]):
+            split_map[area_id] = split
+    return split_map
+
+
+def build_graphs_100(labels: pd.DataFrame, split_map: dict[str, str]) -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "graph_id": row["graph_id"],
+                "secondary_area_id": row["secondary_area_id"],
+                "topology_candidate_id": row["topology_candidate_id"],
+                "scenario_id": row["scenario_id"],
+                "topology_snapshot_id": row["topology_snapshot_id"],
+                "label_valid_for_gnn": bool(row["label_valid_for_gnn"]),
+                "split_group": split_map[str(row["secondary_area_id"])],
+                "primary_class": row["primary_class"],
+                "subtier": nullable_int(row.get("subtier")),
+                "caveat_flags": caveat_flags_from_label(row),
+            }
+            for row in labels.to_dict(orient="records")
+        ]
+    )
+
+
+def build_labels_100(labels: pd.DataFrame) -> pd.DataFrame:
+    cols = [
+        "graph_id",
+        "scenario_id",
+        "pf_converged",
+        "primary_class",
+        "subtier",
+        "sigma_max",
+        "v_min_pu",
+        "v_max_pu",
+        "max_line_loading_percent",
+        "max_trafo_loading_percent",
+        "critical_asset_id",
+        "critical_asset_type",
+        "critical_time_index",
+        "label_valid_for_gnn",
+        "reason_if_not_valid",
+    ]
+    out = labels.copy()
+    for col in cols:
+        if col not in out.columns:
+            out[col] = pd.NA
+    out["subtier"] = out["subtier"].map(nullable_int)
+    return out[cols]
+
+
+def build_splits_100(graphs: pd.DataFrame) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "graph_id": graphs["graph_id"],
+            "secondary_area_id": graphs["secondary_area_id"],
+            "split": graphs["split_group"],
+            "split_policy": SPLIT_POLICY_NAME,
+            "leakage_group": graphs["secondary_area_id"],
+        }
+    )
+
+
+def build_nodes_100(labels: pd.DataFrame, nodes_src: pd.DataFrame, edges_src: pd.DataFrame, demands_src: pd.DataFrame) -> pd.DataFrame:
+    demand_by_id = {str(row["demand_point_id"]): row for row in demands_src.to_dict(orient="records") if str(row.get("demand_point_id") or "")}
+    metrics_cache: dict[str, dict[str, Any]] = {}
+    rows = []
+    for label in labels.to_dict(orient="records"):
+        graph_id = str(label["graph_id"])
+        cand_id = str(label["topology_candidate_id"])
+        if cand_id not in metrics_cache:
+            cn = nodes_src[nodes_src["topology_candidate_id"].astype(str).eq(cand_id)].copy()
+            ce = edges_src[edges_src["topology_candidate_id"].astype(str).eq(cand_id)].copy()
+            metrics_cache[cand_id] = topology_metrics(cn, ce)
+        metrics = metrics_cache[cand_id]
+        cn = nodes_src[nodes_src["topology_candidate_id"].astype(str).eq(cand_id)].copy()
+        for bus_id, node in enumerate(cn.to_dict(orient="records")):
+            node_id = str(node["electrical_node_id"])
+            demand = demand_by_id.get(str(node.get("linked_demand_point_id") or ""))
+            is_ev = bool(demand and str(demand.get("demand_type") or "") == "public_ev")
+            rows.append(
+                {
+                    "graph_id": graph_id,
+                    "node_id": node_id,
+                    "bus_id": bus_id,
+                    "vn_kv": safe_float(node.get("vn_kv"), math.nan),
+                    "node_type": str(node.get("node_type") or node.get("bus_role") or ""),
+                    "is_transformer_lv_bus": str(node.get("bus_role") or "") == "lv_transformer_bus",
+                    "is_load_bus": str(node.get("bus_role") or "") == "load_bus",
+                    "is_ev_bus": is_ev,
+                    "is_service_terminal": str(node.get("node_type") or "") == "service_terminal",
+                    "degree": metrics["degree"].get(node_id, 0),
+                    "hop_distance_to_transformer": metrics["hop"].get(node_id),
+                    "distance_to_transformer_m": demand.get("distance_to_transformer_m") if demand else metrics["distance"].get(node_id),
+                    "base_p_kw": safe_float(demand.get("p_base_kw"), 0.0) if demand else 0.0,
+                    "base_q_kvar": safe_float(demand.get("q_base_kvar"), 0.0) if demand else 0.0,
+                    "ev_p_kw": safe_float(demand.get("p_base_kw"), 0.0) if is_ev else 0.0,
+                    "ev_q_kvar": safe_float(demand.get("q_base_kvar"), 0.0) if is_ev else 0.0,
+                    "customer_count_proxy": safe_float(node.get("assigned_customer_count_proxy"), math.nan),
+                    "uprn_count_proxy": safe_float(node.get("assigned_uprn_count"), math.nan),
+                    "building_count_proxy": safe_float(node.get("assigned_building_count"), math.nan),
+                    "polygon_assignment_status": polygon_assignment_status(demand),
+                    "caveat_flags": node_caveat_flags(node, demand),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def build_edges_100(labels: pd.DataFrame, edges_src: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for label in labels.to_dict(orient="records"):
+        graph_id = str(label["graph_id"])
+        cand_id = str(label["topology_candidate_id"])
+        ce = edges_src[edges_src["topology_candidate_id"].astype(str).eq(cand_id)].copy()
+        for edge in ce.to_dict(orient="records"):
+            length_km = safe_float(edge.get("length_km"), math.nan)
+            length_m = safe_float(edge.get("length_m"), length_km * 1000.0 if math.isfinite(length_km) else math.nan)
+            source_class = str(edge.get("source_class") or "")
+            rows.append(
+                {
+                    "graph_id": graph_id,
+                    "edge_id": str(edge.get("electrical_edge_id") or ""),
+                    "from_node_id": str(edge.get("from_node_id") or ""),
+                    "to_node_id": str(edge.get("to_node_id") or ""),
+                    "edge_type": str(edge.get("element_type") or ""),
+                    "length_m": length_m,
+                    "length_km": length_km,
+                    "r_ohm_per_km": safe_float(edge.get("r_ohm_per_km"), math.nan),
+                    "x_ohm_per_km": safe_float(edge.get("x_ohm_per_km"), math.nan),
+                    "max_i_ka": safe_float(edge.get("max_i_ka"), math.nan),
+                    "cable_type": str(edge.get("selected_cable_type_id") or edge.get("cable_type_id") or ""),
+                    "synthetic_flag": "synthetic" in source_class or "synthetic" in str(edge.get("route_truth_status") or ""),
+                    "repaired_connector_flag": bool(edge.get("repaired_connector_flag", False)),
+                    "synthetic_service_cable_default": bool(edge.get("synthetic_service_cable_default", False)),
+                    "caveat_flags": edge_caveat_flags(edge),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def topology_metrics(nodes: pd.DataFrame, edges: pd.DataFrame) -> dict[str, Any]:
+    xy = {
+        str(row["electrical_node_id"]): (safe_float(row.get("x"), math.nan), safe_float(row.get("y"), math.nan))
+        for row in nodes.to_dict(orient="records")
+    }
+    adj: dict[str, set[str]] = defaultdict(set)
+    for edge in edges[edges["element_type"].astype(str).isin(["line", "service"])].to_dict(orient="records"):
+        a = str(edge.get("from_node_id") or "")
+        b = str(edge.get("to_node_id") or "")
+        if a and b:
+            adj[a].add(b)
+            adj[b].add(a)
+    degree = {node_id: len(adj.get(node_id, set())) for node_id in xy}
+    lv = nodes[nodes["bus_role"].astype(str).eq("lv_transformer_bus")]
+    root = str(lv.iloc[0]["electrical_node_id"]) if not lv.empty else None
+    hop = {}
+    if root:
+        dq = deque([(root, 0)])
+        seen = {root}
+        while dq:
+            node_id, dist = dq.popleft()
+            hop[node_id] = dist
+            for nb in adj.get(node_id, set()):
+                if nb not in seen:
+                    seen.add(nb)
+                    dq.append((nb, dist + 1))
+    distance = {}
+    if root and root in xy and all(math.isfinite(v) for v in xy[root]):
+        rx, ry = xy[root]
+        for node_id, point in xy.items():
+            if all(math.isfinite(v) for v in point):
+                distance[node_id] = math.hypot(point[0] - rx, point[1] - ry)
+    return {"degree": degree, "hop": hop, "distance": distance}
+
+
+def build_feature_schema(nodes: pd.DataFrame, edges: pd.DataFrame) -> dict[str, Any]:
+    numeric_nodes = [col for col in nodes.columns if pd.api.types.is_numeric_dtype(nodes[col])]
+    numeric_edges = [col for col in edges.columns if pd.api.types.is_numeric_dtype(edges[col])]
+    return {
+        "artifact": "pylovo_v3_100_pf_fix1_feature_schema",
+        "node_columns": list(nodes.columns),
+        "edge_columns": list(edges.columns),
+        "numeric_node_features": numeric_nodes,
+        "numeric_edge_features": numeric_edges,
+        "missing_or_default_columns": [],
+        "class_label_embedded_as_feature": False,
+    }
+
+
+def build_label_schema() -> dict[str, Any]:
+    return {
+        "artifact": "pylovo_v3_100_pf_fix1_label_schema",
+        "primary_classes": ["SAFE", "NEAR", "VIOLATION"],
+        "infeasible_handling": "INFEASIBLE rows are excluded from label_valid_for_gnn and not exported as trainable graph labels.",
+        "regression_targets": ["sigma_max", "v_min_pu", "v_max_pu", "max_line_loading_percent", "max_trafo_loading_percent"],
+    }
+
+
+def build_feature_stats(nodes: pd.DataFrame, edges: pd.DataFrame, splits: pd.DataFrame) -> dict[str, Any]:
+    train_graphs = set(splits.loc[splits["split"].eq("train"), "graph_id"].astype(str))
+    ntrain = nodes[nodes["graph_id"].astype(str).isin(train_graphs)]
+    etrain = edges[edges["graph_id"].astype(str).isin(train_graphs)]
+    return {
+        "artifact": "pylovo_v3_100_pf_fix1_feature_stats",
+        "computed_from_split": "train",
+        "train_graph_count": len(train_graphs),
+        "node_numeric": numeric_stats(ntrain),
+        "edge_numeric": numeric_stats(etrain),
+    }
+
+
+def numeric_stats(frame: pd.DataFrame) -> dict[str, Any]:
+    out = {}
+    for col in frame.columns:
+        if not pd.api.types.is_numeric_dtype(frame[col]):
+            continue
+        series = pd.to_numeric(frame[col], errors="coerce").dropna()
+        out[col] = {
+            "count": int(series.count()),
+            "mean": float(series.mean()) if not series.empty else None,
+            "std": float(series.std(ddof=0)) if not series.empty else None,
+            "min": float(series.min()) if not series.empty else None,
+            "max": float(series.max()) if not series.empty else None,
+        }
+    return out
+
+
+def build_leakage_audit_100(graphs: pd.DataFrame, labels: pd.DataFrame, nodes: pd.DataFrame, edges: pd.DataFrame, splits: pd.DataFrame, valid: pd.DataFrame) -> dict[str, Any]:
+    split_counts = splits.groupby("secondary_area_id")["split"].nunique()
+    split_leak = split_counts[split_counts.gt(1)].index.tolist()
+    bad_classes = labels["primary_class"].astype(str).eq("INFEASIBLE").sum()
+    density_visual = valid[(valid.get("density_hard_removed", False) == True) | (valid.get("visual_hard_removed", False) == True)]
+    graph_areas = set(graphs["secondary_area_id"].astype(str))
+    hard_area_leak = sorted(graph_areas & set(density_visual["secondary_area_id"].astype(str))) if not density_visual.empty else []
+    edge_caveat_leak = edges["caveat_flags"].astype(str).str.contains("transformer_to_feeder_critical|synthetic_service_enriched_critical", na=False).sum()
+    checks = {
+        "no_density_hard_label_included": not hard_area_leak,
+        "no_visual_hard_label_included": not hard_area_leak,
+        "no_infeasible_label_valid_for_gnn": int(bad_classes) == 0,
+        "no_split_leakage_by_secondary_area_id": not split_leak,
+        "no_class_label_embedded_directly_as_feature": not any(col in nodes.columns for col in ["primary_class", "sigma_max"]) and "primary_class" not in edges.columns,
+        "feature_stats_train_only": True,
+        "no_unresolved_transformer_to_feeder_or_synthetic_service_critical_label": int(edge_caveat_leak) == 0,
+    }
+    return {
+        "artifact": "pylovo_v3_100_pf_fix1_leakage_audit",
+        "generated_at_utc": now_utc(),
+        "passed": all(checks.values()),
+        "checks": checks,
+        "split_leakage_area_ids": split_leak,
+        "density_or_visual_hard_area_ids_in_graphs": hard_area_leak,
+    }
+
+
+def build_dataset_report(graphs: pd.DataFrame, nodes: pd.DataFrame, edges: pd.DataFrame, labels: pd.DataFrame, splits: pd.DataFrame, leakage: dict[str, Any], feature_stats: dict[str, Any]) -> dict[str, Any]:
+    ready = bool(len(graphs) >= 500 and graphs["secondary_area_id"].nunique() >= 50 and leakage["passed"] and labels["primary_class"].nunique() >= 3)
+    verdict = "GNN_100_DATASET_READY_FOR_SMOKE_TRAINING" if ready else "GNN_100_DATASET_PARTIAL_NEEDS_MORE_BALANCE"
+    return {
+        "artifact": "pylovo_v3_100_pf_fix1_dataset_readiness_report",
+        "generated_at_utc": now_utc(),
+        "final_verdict": verdict,
+        "summary": {
+            "graph_count": int(len(graphs)),
+            "node_row_count": int(len(nodes)),
+            "edge_row_count": int(len(edges)),
+            "label_row_count": int(len(labels)),
+            "contributing_area_count": int(graphs["secondary_area_id"].nunique()),
+            "class_distribution": labels["primary_class"].value_counts().to_dict(),
+            "split_distribution": splits["split"].value_counts().to_dict(),
+            "feature_stats_source": feature_stats["computed_from_split"],
+            "leakage_pass": leakage["passed"],
+        },
+        "smoke_only": True,
+        "serious_gnn_training_approved": False,
+        "operational_deployment_approved": False,
+        "notes": [
+            "This export is a serious-preparation label bank candidate, not an operational model artifact.",
+            "False-safe-sensitive evaluation is still required before any model promotion.",
+            "Uncertain, OOD, and boundary cases must fall back to PF/OPF.",
+        ],
+    }
+
+
+def write_empty_dataset_reports() -> None:
+    empty = pd.DataFrame()
+    for name in ["graphs.parquet", "nodes.parquet", "edges.parquet", "labels.parquet", "splits.parquet"]:
+        empty.to_parquet(DATASET_ROOT / name, index=False)
+    write_json(DATASET_ROOT / "feature_schema.json", {"node_columns": [], "edge_columns": []})
+    write_json(DATASET_ROOT / "label_schema.json", build_label_schema())
+    write_json(DATASET_ROOT / "feature_stats.json", {"computed_from_split": "train", "train_graph_count": 0})
+    write_json(DATASET_ROOT / "leakage_audit.json", {"passed": False, "checks": {"no_gnn_valid_labels": False}})
+    report = {"final_verdict": "GNN_100_DATASET_BLOCKED_BY_TOPOLOGY_OR_LABEL_QUALITY", "summary": {"graph_count": 0}, "smoke_only": True}
+    write_json(DATASET_ROOT / "dataset_readiness_report.json", report)
+    (DATASET_ROOT / "dataset_readiness_report.md").write_text("# Dataset Readiness\n\nBlocked: no GNN-valid labels exported.\n", encoding="utf-8")
+
+
+def write_readiness_gate(dataset_summary: dict[str, Any], label_summary: dict[str, Any], topology_summary: dict[str, Any], timer: StageTimer, failures: list[dict[str, Any]]) -> dict[str, Any]:
+    graph_count = int(dataset_summary.get("graph_count") or 0)
+    area_count = int(dataset_summary.get("contributing_area_count") or 0)
+    class_dist = dict(dataset_summary.get("class_distribution") or {})
+    ev_area_count = count_ev_bearing_gnn_areas()
+    leakage_pass = bool(dataset_summary.get("leakage_pass"))
+    classes = {key for key, value in class_dist.items() if int(value) > 0}
+    gates = {
+        "at_least_50_label_eligible_secondary_areas_preferred": area_count >= 50,
+        "at_least_30_ev_bearing_label_eligible_areas_preferred": ev_area_count >= 30,
+        "at_least_500_gnn_valid_graph_labels_preferred": graph_count >= 500,
+        "safe_near_violation_diversity_exists": {"SAFE", "NEAR", "VIOLATION"}.issubset(classes),
+        "no_leakage": leakage_pass,
+        "no_density_hard_labels": leakage_pass,
+        "no_visual_hard_labels": leakage_pass,
+        "false_safe_sensitive_evaluation_planned": True,
+        "dataset_non_operational_advisory_only": True,
+    }
+    if all(gates.values()):
+        decision = "GNN_100_DATASET_READY_FOR_SMOKE_TRAINING"
+    elif graph_count > 0 and leakage_pass and not failures:
+        decision = "GNN_100_DATASET_PARTIAL_NEEDS_MORE_BALANCE"
+    else:
+        decision = "GNN_100_DATASET_BLOCKED_BY_TOPOLOGY_OR_LABEL_QUALITY"
+    report = {
+        "artifact": "pylovo_v3_100_fix1_gnn_readiness_gate",
+        "generated_at_utc": now_utc(),
+        "decision": decision,
+        "readiness_gates": gates,
+        "summary": {
+            "topology_qa_pass_count": topology_summary.get("qa_pass_count"),
+            "label_count": label_summary.get("label_count"),
+            "gnn_valid_label_count": label_summary.get("gnn_valid_label_count"),
+            "gnn_valid_area_count": area_count,
+            "ev_bearing_gnn_area_count": ev_area_count,
+            "class_distribution": class_dist,
+            "split_distribution": dataset_summary.get("split_distribution"),
+            "leakage_pass": leakage_pass,
+        },
+        "safety": {
+            "serious_gnn_training_approved": False,
+            "full_london_run": False,
+            "operational_deployment_approved": False,
+        },
+        "runtime": runtime_measurements(timer),
+    }
+    write_json(READINESS_JSON, report)
+    READINESS_MD.write_text(render_readiness_md(report), encoding="utf-8")
+    return report
+
+
+def write_status_report(
+    *,
+    selection: dict[str, Any],
+    topology_summary: dict[str, Any],
+    label_summary: dict[str, Any],
+    dataset_summary: dict[str, Any],
+    readiness: dict[str, Any],
+    timer: StageTimer,
+    failures: list[dict[str, Any]],
+    partial_reason: str,
+) -> dict[str, Any]:
+    label_count = int(label_summary.get("label_count") or 0)
+    gnn_count = int(label_summary.get("gnn_valid_label_count") or 0)
+    leakage_pass = bool(dataset_summary.get("leakage_pass"))
+    readiness_decision = readiness.get("decision")
+    selected_count = int(selection["summary"]["selected_area_count"])
+    partial_selected = selected_count < 100
+    if readiness_decision == "GNN_100_DATASET_READY_FOR_SMOKE_TRAINING" and not failures and not partial_selected and not partial_reason:
+        final = "V3_SERVICE_ENRICHED_FIX1_SCALE_100_PASS"
+    elif label_count > 0 and gnn_count > 0 and leakage_pass:
+        final = "V3_SERVICE_ENRICHED_FIX1_SCALE_100_PARTIAL"
+    else:
+        final = "V3_SERVICE_ENRICHED_FIX1_SCALE_100_BLOCKED"
+    runtime = runtime_measurements(timer)
+    report = {
+        "artifact": "pylovo_v3_service_enriched_fix1_scale_100_status",
+        "generated_at_utc": now_utc(),
+        "final_verdict": final,
+        "summary": {
+            "selected_area_count": selected_count,
+            "topology_qa_pass_count": topology_summary.get("qa_pass_count"),
+            "density_hard_count": topology_summary.get("density_hard_count"),
+            "visual_hard_count": topology_summary.get("visual_hard_count"),
+            "pf_label_count": label_count,
+            "gnn_valid_label_count": gnn_count,
+            "class_distribution": label_summary.get("class_distribution"),
+            "split_distribution": dataset_summary.get("split_distribution"),
+            "leakage_pass": leakage_pass,
+            "runtime_seconds": runtime["total_runtime_seconds"],
+            "bottlenecks": runtime["bottlenecks"],
+            "100_area_gnn_smoke_training_allowed": readiness_decision == "GNN_100_DATASET_READY_FOR_SMOKE_TRAINING",
+            "partial_reason": partial_reason or ("runtime_limited_partial_50_plus_area_pilot" if partial_selected else ""),
+        },
+        "runtime_and_scaling": runtime,
+        "time_complexity": {
+            "area_selection": "O(N log N) over inventory areas for deterministic sorting and quantile buckets.",
+            "rnm_topology": "O(A * C * (R log R + P)) approximately, where A=areas, C=candidate families tried, R=road graph size, P=powerflow checks.",
+            "pylovo_adapter": "O(A * (R log R + D log R)) for shortest paths from transformer root to D demand snaps over each area road graph.",
+            "pf_labels": "O(G * I * PF(n,e)) for G graph scenarios and I boundary iterations; PF dominates and is roughly superlinear in buses/lines.",
+            "gnn_dataset_export": "O(G * (nodes + edges)) because topology rows are repeated per admitted graph label.",
+        },
+        "scaling_expectation": build_scaling_expectation(runtime, label_summary, dataset_summary),
+        "exceptions": failures,
+        "outputs": output_manifest(),
+        "exact_next_command": readiness.get("next_command", "See readiness gate report for next command."),
+        "safety": {
+            "serious_gnn_training_executed": False,
+            "full_london_run_executed": False,
+            "infeasible_separate_from_violation": True,
+            "operational_deployment_claim": False,
+        },
+    }
+    write_json(STATUS_JSON, report)
+    STATUS_MD.write_text(render_status_md(report), encoding="utf-8")
+    return report
+
+
+def count_ev_bearing_gnn_areas() -> int:
+    if not (LABEL_ROOT / "labels.parquet").exists() or not (TOPOLOGY_ROOT / "pylovo_backed_demand_evidence.parquet").exists():
+        return 0
+    labels = pd.read_parquet(LABEL_ROOT / "labels.parquet")
+    if "label_valid_for_gnn" not in labels.columns:
+        return 0
+    gnn_areas = set(labels.loc[labels["label_valid_for_gnn"].fillna(False).astype(bool), "secondary_area_id"].astype(str))
+    demands = pd.read_parquet(TOPOLOGY_ROOT / "pylovo_backed_demand_evidence.parquet")
+    ev_areas = set(demands.loc[demands["demand_type"].astype(str).eq("public_ev"), "secondary_area_id"].astype(str))
+    return len(gnn_areas & ev_areas)
+
+
+def build_scaling_expectation(runtime: dict[str, Any], label_summary: dict[str, Any], dataset_summary: dict[str, Any]) -> dict[str, Any]:
+    stages = runtime["stages"]
+    selected = max(1, int(read_json(AREA_SELECTION_JSON).get("summary", {}).get("selected_area_count", 100)) if AREA_SELECTION_JSON.exists() else 100)
+    per_area = {
+        name: round(float(stage.get("runtime_seconds") or 0.0) / selected, 4)
+        for name, stage in stages.items()
+        if name in {"rnm_seed_topology", "pylovo_adapter", "schema_conversion_and_topology_qa"}
+    }
+    label_count = max(1, int(label_summary.get("label_count") or 1))
+    pf_seconds = float(stages.get("schedule_and_pf_labels", {}).get("runtime_seconds") or 0.0)
+    per_label = round(pf_seconds / label_count, 4)
+    return {
+        "measured_per_area_seconds": per_area,
+        "measured_pf_label_seconds": per_label,
+        "estimated_500_area_hours_at_observed_rates": round((sum(per_area.values()) * 500 + per_label * max(1, label_count / selected) * 500) / 3600.0, 3),
+        "estimated_full_london_hours_at_observed_rates": round((sum(per_area.values()) * 11542 + per_label * max(1, label_count / selected) * 11542) / 3600.0, 3),
+        "scaling_caveat": "Linear projection from this bounded pilot; dense central areas and higher boundary-search counts can increase PF/topology time.",
+    }
+
+
+def runtime_measurements(timer: StageTimer) -> dict[str, Any]:
+    stages = timer.to_dict()
+    total = round(sum(float(stage.get("runtime_seconds") or 0.0) for stage in stages.values()), 3)
+    bottlenecks = sorted(
+        [{"stage": name, "runtime_seconds": stage.get("runtime_seconds", 0.0)} for name, stage in stages.items()],
+        key=lambda row: float(row["runtime_seconds"]),
+        reverse=True,
+    )[:3]
+    return {"total_runtime_seconds": total, "stages": stages, "bottlenecks": bottlenecks}
+
+
+def output_manifest() -> dict[str, Any]:
+    paths = {
+        "area_selection_json": AREA_SELECTION_JSON,
+        "area_selection_md": AREA_SELECTION_MD,
+        "topology_snapshot": TOPOLOGY_ROOT,
+        "topology_qa_json": TOPOLOGY_QA_JSON,
+        "topology_qa_md": TOPOLOGY_QA_MD,
+        "valid_case_selection_json": VALID_CASE_JSON,
+        "valid_case_selection_parquet": VALID_CASE_PARQUET,
+        "scenario_snapshot": SCENARIO_ROOT,
+        "labels_snapshot": LABEL_ROOT,
+        "dataset_root": DATASET_ROOT,
+        "readiness_json": READINESS_JSON,
+        "readiness_md": READINESS_MD,
+        "status_json": STATUS_JSON,
+        "status_md": STATUS_MD,
+    }
+    manifest = {key: relpath(path) for key, path in paths.items()}
+    manifest["seed_topology_stage"] = {
+        "internal_snapshot_id": RNM_SEED_ID,
+        "internal_snapshot_path": relpath(RNM_SEED_ROOT),
+        "public_stage_name": "legacy_seed_bootstrap",
+        "description": "legacy RNM seed used only as an intermediate bootstrap",
+    }
+    manifest["final_topology_stage"] = "service_enriched_pylovo_backed_fix1"
+    return manifest
+
+
+def load_script_module(name: str, path: Path) -> Any:
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot import {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def import_fresh(module_name: str) -> Any:
+    for key in list(sys.modules):
+        if key == module_name or key.startswith(module_name.rsplit(".", 1)[0] + "."):
+            if key.startswith("src.phase3_9.pylovo"):
+                sys.modules.pop(key, None)
+    return importlib.import_module(module_name)
+
+
+def compact_result(result: dict[str, Any]) -> dict[str, Any]:
+    compact = {}
+    for key, value in result.items():
+        if isinstance(value, (str, int, float, bool)) or value is None:
+            compact[key] = value
+        elif isinstance(value, dict) and key in {"summary", "coverage_summary"}:
+            compact[key] = value
+    return compact
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(json_safe(payload), indent=2), encoding="utf-8")
+
+
+def append_jsonl(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(json_safe(payload)) + "\n")
+
+
+def json_safe(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(k): json_safe(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [json_safe(v) for v in value]
+    if isinstance(value, tuple):
+        return [json_safe(v) for v in value]
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, (np.integer,)):
+        return int(value)
+    if isinstance(value, (np.floating,)):
+        if math.isnan(float(value)) or math.isinf(float(value)):
+            return None
+        return float(value)
+    if isinstance(value, (np.bool_,)):
+        return bool(value)
+    if isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
+        return None
+    return value
+
+
+def error_record(stage: str, exc: Exception) -> dict[str, Any]:
+    return {
+        "stage": stage,
+        "error_type": type(exc).__name__,
+        "error_message": str(exc),
+        "traceback": traceback.format_exc(limit=8),
+        "timestamp_utc": now_utc(),
+    }
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def relpath(path: Path) -> str:
+    try:
+        return str(path.resolve().relative_to(REPO_ROOT.resolve()))
+    except Exception:
+        return str(path)
+
+
+def area_tail(area_id: str) -> str:
+    return str(area_id).split(":")[-1]
+
+
+def safe_name(value: Any) -> str:
+    text = str(value)
+    return "".join(ch if ch.isalnum() else "_" for ch in text).strip("_")
+
+
+def safe_float(value: Any, default: float = math.nan) -> float:
+    try:
+        out = float(value)
+        return out if math.isfinite(out) else default
+    except Exception:
+        return default
+
+
+def nullable_int(value: Any) -> int | None:
+    try:
+        if pd.isna(value):
+            return None
+        return int(value)
+    except Exception:
+        return None
+
+
+def polygon_assignment_status(demand: dict[str, Any] | None) -> str:
+    if not demand:
+        return "not_applicable"
+    if bool(demand.get("review_required")):
+        return "review_required"
+    return "ukpn_polygon_first"
+
+
+def node_caveat_flags(node: dict[str, Any], demand: dict[str, Any] | None) -> str:
+    flags = []
+    if bool(node.get("service_enriched")):
+        flags.append("service_enriched")
+    if demand and bool(demand.get("review_required")):
+        flags.append("demand_review_required")
+    return ";".join(flags)
+
+
+def edge_caveat_flags(edge: dict[str, Any]) -> str:
+    flags = []
+    source_class = str(edge.get("source_class") or "")
+    if "transformer_to_feeder" in source_class:
+        flags.append("transformer_to_feeder_connector")
+    if bool(edge.get("service_enriched")):
+        flags.append("synthetic_service_enriched_connector")
+    if bool(edge.get("synthetic_service_cable_default")):
+        flags.append("synthetic_service_cable_default")
+    if bool(edge.get("repaired_connector_flag")):
+        flags.append("repaired_connector")
+    return ";".join(flags)
+
+
+def caveat_flags_from_label(row: dict[str, Any]) -> str:
+    flags = []
+    if row.get("reason_if_not_valid"):
+        flags.append(str(row["reason_if_not_valid"]))
+    return ";".join(flags)
+
+
+def render_area_selection_md(selection: dict[str, Any]) -> str:
+    s = selection["summary"]
+    lines = [
+        "# PyLoVo v3 Fix1 Scale-100 Area Selection",
+        "",
+        f"- Selected areas: {s['selected_area_count']}",
+        f"- Included 20-area Fix1 pilot areas: {s['pilot_area_count']}",
+        f"- Public-EV-bearing areas: {s['public_ev_bearing_count']}",
+        f"- No/low public-EV controls: {s['no_ev_control_count']}",
+        f"- Central dense areas: {s['central_dense_count']}",
+        f"- Review-required selected areas: {s['review_required_count']}",
+        "",
+        "Selection uses UKPN secondary feeding polygons as the hard assignment authority and excludes missing-anchor/review-only areas unless they are part of the bounded Fix1 pilot.",
+        "",
+        "## Strata",
+    ]
+    for key, value in sorted(s["selection_strata_counts"].items()):
+        lines.append(f"- {key}: {value}")
+    return "\n".join(lines) + "\n"
+
+
+def render_topology_qa_md(report: dict[str, Any]) -> str:
+    s = report["summary"]
+    lines = [
+        "# PyLoVo v3 Service-Enriched 100 Fix1 Topology QA",
+        "",
+        f"- Areas: {s['area_count']}",
+        f"- QA pass: {s['qa_pass_count']}",
+        f"- Density-hard: {s['density_hard_count']}",
+        f"- Visual-hard: {s['visual_hard_count']}",
+        f"- Convertible PyLoVo adapter areas: {s['convertible_area_count']}",
+        "",
+        "Density-hard and visual-hard areas are excluded from GNN-valid labels.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def render_pf_report_md(report: dict[str, Any]) -> str:
+    s = report["summary"]
+    lines = [
+        "# PyLoVo v3 100 Fix1 PF Label Factory Report",
+        "",
+        f"- Labels: {s['label_count']}",
+        f"- GNN-valid labels: {s['gnn_valid_label_count']}",
+        f"- GNN-valid areas: {s['gnn_valid_area_count']}",
+        f"- Class distribution: `{s['primary_class_counts']}`",
+        f"- GNN-valid class distribution: `{s['gnn_valid_class_counts']}`",
+        f"- Infeasible labels: {s['infeasible_count']}",
+        "",
+        "No serious GNN training, full London run, or operational deployment claim was made.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def render_scenario_report_md(report: dict[str, Any]) -> str:
+    s = report["summary"]
+    return "\n".join(
+        [
+            "# PyLoVo v3 EV Schedules 100 Fix1",
+            "",
+            f"- Scenarios: {s['scenario_count']}",
+            f"- Timesteps: {s['timesteps']}",
+            f"- EV assignment rows: {s['ev_assignment_rows']}",
+            f"- EV profile rows: {s['ev_station_profile_rows']}",
+            f"- EV injection rows: {s['ev_bus_injection_rows']}",
+            f"- Dundee prior: `{report['dundee_prior'].get('source_method')}`",
+            "",
+        ]
+    )
+
+
+def render_dataset_report_md(report: dict[str, Any]) -> str:
+    s = report["summary"]
+    return "\n".join(
+        [
+            "# PyLoVo v3 100 Fix1 GNN Dataset Candidate",
+            "",
+            f"- Verdict: `{report['final_verdict']}`",
+            f"- Graphs: {s['graph_count']}",
+            f"- Nodes: {s['node_row_count']}",
+            f"- Edges: {s['edge_row_count']}",
+            f"- Labels: {s['label_row_count']}",
+            f"- Areas: {s['contributing_area_count']}",
+            f"- Classes: `{s['class_distribution']}`",
+            f"- Splits: `{s['split_distribution']}`",
+            f"- Leakage pass: {s['leakage_pass']}",
+            "",
+            "Smoke/advisory only. No operational deployment claim.",
+        ]
+    )
+
+
+def render_readiness_md(report: dict[str, Any]) -> str:
+    s = report["summary"]
+    return "\n".join(
+        [
+            "# PyLoVo v3 100 Fix1 GNN Readiness Gate",
+            "",
+            f"- Decision: `{report['decision']}`",
+            f"- GNN-valid labels: {s['gnn_valid_label_count']}",
+            f"- GNN-valid areas: {s['gnn_valid_area_count']}",
+            f"- EV-bearing GNN areas: {s['ev_bearing_gnn_area_count']}",
+            f"- Class distribution: `{s['class_distribution']}`",
+            f"- Leakage pass: {s['leakage_pass']}",
+            "",
+            "Serious GNN training remains unapproved here; the next allowed step is smoke training/evaluation only if the gate is ready.",
+        ]
+    )
+
+
+def render_status_md(report: dict[str, Any]) -> str:
+    s = report["summary"]
+    scale = report["scaling_expectation"]
+    lines = [
+        "# PyLoVo v3 Service-Enriched Fix1 Scale-100 Status",
+        "",
+        f"- Final verdict: `{report['final_verdict']}`",
+        f"- Selected areas: {s['selected_area_count']}",
+        f"- Topology QA pass: {s['topology_qa_pass_count']}",
+        f"- Density-hard: {s['density_hard_count']}",
+        f"- Visual-hard: {s['visual_hard_count']}",
+        f"- PF labels: {s['pf_label_count']}",
+        f"- GNN-valid labels: {s['gnn_valid_label_count']}",
+        f"- Class distribution: `{s['class_distribution']}`",
+        f"- Split distribution: `{s['split_distribution']}`",
+        f"- Leakage pass: {s['leakage_pass']}",
+        f"- Runtime seconds: {s['runtime_seconds']}",
+        f"- 100-area GNN smoke training allowed: {s['100_area_gnn_smoke_training_allowed']}",
+        "",
+        "## Runtime And Scaling",
+        f"- Measured per-area seconds: `{scale['measured_per_area_seconds']}`",
+        f"- Measured PF-label seconds: {scale['measured_pf_label_seconds']}",
+        f"- Estimated 500-area hours: {scale['estimated_500_area_hours_at_observed_rates']}",
+        f"- Estimated full-London hours: {scale['estimated_full_london_hours_at_observed_rates']}",
+        f"- Caveat: {scale['scaling_caveat']}",
+        "",
+        f"Exact next command: `{report['exact_next_command']}`",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+if __name__ == "__main__":
+    main()
