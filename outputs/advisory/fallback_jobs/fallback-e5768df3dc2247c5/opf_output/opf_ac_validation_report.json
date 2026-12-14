@@ -1,0 +1,101 @@
+{
+  "artifact": "opf_ac_ev_contract_validation",
+  "contract_version": "opf_ac_ev_all48_v1_2026_06_11",
+  "generated_at_utc": "2026-06-19T08:49:11Z",
+  "output_root": "/workspace/outputs/advisory/fallback_jobs/fallback-e5768df3dc2247c5/opf_output",
+  "pass": true,
+  "files": [
+    {
+      "file": "opf_ac_schedule_labels.parquet",
+      "path": "/workspace/outputs/advisory/fallback_jobs/fallback-e5768df3dc2247c5/opf_output/opf_ac_schedule_labels.parquet",
+      "exists": true,
+      "row_count": 1,
+      "missing_columns": [],
+      "pass": true
+    },
+    {
+      "file": "opf_ac_terminal_labels.parquet",
+      "path": "/workspace/outputs/advisory/fallback_jobs/fallback-e5768df3dc2247c5/opf_output/opf_ac_terminal_labels.parquet",
+      "exists": true,
+      "row_count": 48,
+      "missing_columns": [],
+      "pass": true
+    },
+    {
+      "file": "opf_ac_constraint_labels.parquet",
+      "path": "/workspace/outputs/advisory/fallback_jobs/fallback-e5768df3dc2247c5/opf_output/opf_ac_constraint_labels.parquet",
+      "exists": true,
+      "row_count": 48,
+      "missing_columns": [],
+      "pass": true
+    },
+    {
+      "file": "opf_ac_objective_labels.parquet",
+      "path": "/workspace/outputs/advisory/fallback_jobs/fallback-e5768df3dc2247c5/opf_output/opf_ac_objective_labels.parquet",
+      "exists": true,
+      "row_count": 1,
+      "missing_columns": [],
+      "pass": true
+    },
+    {
+      "file": "opf_ac_solver_status.parquet",
+      "path": "/workspace/outputs/advisory/fallback_jobs/fallback-e5768df3dc2247c5/opf_output/opf_ac_solver_status.parquet",
+      "exists": true,
+      "row_count": 1,
+      "missing_columns": [],
+      "pass": true
+    },
+    {
+      "file": "opf_ac_post_pf_node_labels.parquet",
+      "path": "/workspace/outputs/advisory/fallback_jobs/fallback-e5768df3dc2247c5/opf_output/opf_ac_post_pf_node_labels.parquet",
+      "exists": true,
+      "row_count": 1536,
+      "missing_columns": [],
+      "pass": true
+    },
+    {
+      "file": "opf_ac_post_pf_edge_labels.parquet",
+      "path": "/workspace/outputs/advisory/fallback_jobs/fallback-e5768df3dc2247c5/opf_output/opf_ac_post_pf_edge_labels.parquet",
+      "exists": true,
+      "row_count": 1584,
+      "missing_columns": [],
+      "pass": true
+    }
+  ],
+  "failed_scenarios": {
+    "file": "failed_scenarios.csv",
+    "exists": true,
+    "row_count": 0,
+    "missing_columns": [],
+    "pass": true
+  },
+  "completed_scenarios": {
+    "exists": true,
+    "row_count": 1,
+    "pass": true
+  },
+  "energy": {
+    "pass": true,
+    "energy_tolerance_kwh": 0.001,
+    "schedule_bad_count": 0,
+    "terminal_bad_count": 0,
+    "max_schedule_error_kwh": 6.0765905800508335e-06
+  },
+  "summary": {
+    "artifact": "opf_ac_ev_contract_summary",
+    "contract_version": "opf_ac_ev_all48_v1_2026_06_11",
+    "generated_at_utc": "2026-06-19T08:49:11Z",
+    "row_count": 1,
+    "valid_for_regression_count": 0,
+    "valid_for_policy_training_count": 0,
+    "status_distribution": {
+      "post_pf_infeasible": 1
+    },
+    "post_class_distribution": {
+      "VIOLATION": 1
+    },
+    "formulation_distribution": {
+      "all48_radial_branch_flow_socp": 1
+    }
+  }
+}
