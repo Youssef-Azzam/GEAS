@@ -499,3 +499,638 @@ def discover_overlay_cases(
         score += 20 if len(constraints) == 48 else 0
         cases.append(ExtractedCase(frame, metadata, warnings, score, "validated_overlay", path))
     return cases
+
+
+def unavailable_case(
+    workspace: Path, scenario_id: str | None, station_id: str | None
+) -> ExtractedCase:
+    frame = pd.DataFrame({"step": range(48)})
+    metadata = {
+        "scenario_id": scenario_id,
+        "station_id": station_id,
+        "feeder_id": None,
+        "source_files": [],
+        "original_verdict": None,
+        "after_verdict": None,
+        "final_verdict": "UNAVAILABLE",
+        "rejection_reason": "No exact fallback job or validated OPF overlay matched the request.",
+        "SOCP_completion": None,
+        "ACPF_validation_completion": None,
+        "runtime_seconds": None,
+        "data_state": "unavailable",
+        "evidence_kind": None,
+        "source_kind": "none",
+        "candidate_label": "candidate repair",
+        "truth_boundary": "No values were fabricated.",
+    }
+    return ExtractedCase(
+        frame,
+        metadata,
+        ["No matching direct artifact was found. See REGENERATION_PLAN.md."],
+        0,
+        "none",
+        workspace,
+    )
+
+
+def normalize_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    result = frame.copy()
+    if "step" not in result:
+        result["step"] = range(len(result))
+    for column in NORMALIZED_COLUMNS:
+        if column not in result:
+            result[column] = np.nan
+    result = result[NORMALIZED_COLUMNS].copy()
+    result["step"] = pd.to_numeric(result["step"], errors="coerce").astype("Int64")
+    for column in NORMALIZED_COLUMNS[1:]:
+        result[column] = pd.to_numeric(result[column], errors="coerce")
+    result = result.sort_values("step").drop_duplicates("step", keep="first")
+    result = pd.DataFrame({"step": pd.Series(range(48), dtype="Int64")}).merge(
+        result, on="step", how="left"
+    )
+    return result[NORMALIZED_COLUMNS]
+
+
+def enrich_metadata(
+    metadata: dict[str, Any],
+    frame: pd.DataFrame,
+    selected: ExtractedCase,
+    workspace: Path,
+    warnings: list[str],
+) -> dict[str, Any]:
+    result = dict(metadata)
+    complete_columns = {
+        column: bool(frame[column].notna().all()) for column in NORMALIZED_COLUMNS[1:]
+    }
+    full_data = len(frame) == 48 and all(complete_columns.values())
+    if full_data:
+        result["data_state"] = "full_48_step_before_after"
+    elif frame[NORMALIZED_COLUMNS[1:]].notna().any().any():
+        result["data_state"] = result.get("data_state") or "partial"
+    else:
+        result["data_state"] = "unavailable"
+    result["required_field_completeness"] = complete_columns
+    result["row_count"] = int(len(frame))
+    result["unique_step_count"] = int(frame["step"].nunique())
+    result["selected_source"] = relative_or_absolute(selected.source_path, workspace)
+    result["selection_score"] = selected.score
+    result["warnings"] = list(dict.fromkeys(warnings))
+
+    result["original_energy_kwh"] = energy_from_kw(frame["original_ev_kw"])
+    result["candidate_energy_kwh"] = energy_from_kw(frame["advisory_or_candidate_ev_kw"])
+    if result["original_energy_kwh"] is not None and result["candidate_energy_kwh"] is not None:
+        result["curtailed_or_unserved_energy_kwh"] = max(
+            result["original_energy_kwh"] - result["candidate_energy_kwh"], 0.0
+        )
+    else:
+        result["curtailed_or_unserved_energy_kwh"] = None
+    result["original_min_voltage_pu"] = series_min(frame["min_voltage_original_pu"])
+    result["after_min_voltage_pu"] = series_min(frame["min_voltage_after_pu"])
+    result["original_max_line_loading_pct"] = series_max(
+        frame["max_line_loading_original_pct"]
+    )
+    result["after_max_line_loading_pct"] = series_max(frame["max_line_loading_after_pct"])
+    result["original_max_transformer_loading_pct"] = series_max(
+        frame["max_transformer_loading_original_pct"]
+    )
+    result["after_max_transformer_loading_pct"] = series_max(
+        frame["max_transformer_loading_after_pct"]
+    )
+    result["limits_used_for_figures"] = {
+        "voltage_min_pu": VOLTAGE_MIN_LIMIT_PU,
+        "line_loading_pct": LINE_LOADING_LIMIT_PCT,
+        "transformer_loading_pct": TRANSFORMER_LOADING_LIMIT_PCT,
+        "source": (
+            "implementation_root/solver/run_pylovo_backbone_uprn_simbench_opf_ac_ev_labels.py"
+        ),
+        "scope": "OPF hard operational constraints, not a replacement for statutory reporting.",
+    }
+    return result
+
+
+def generate_figures(
+    frame: pd.DataFrame,
+    metadata: dict[str, Any],
+    workspace: Path,
+    output_dir: Path,
+) -> tuple[list[str], dict[str, str]]:
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib.patches import FancyBboxPatch
+    except Exception as exc:
+        return [], {"all": f"Matplotlib unavailable: {type(exc).__name__}: {exc}"}
+
+    generated: list[str] = []
+    skipped: dict[str, str] = {}
+    palette = {
+        "bg": "#07131f",
+        "panel": "#0d1d2a",
+        "grid": "#294253",
+        "text": "#f4f8fb",
+        "muted": "#9bb1bf",
+        "original": "#52d6ff",
+        "candidate": "#ff9f43",
+        "danger": "#ff5c6c",
+        "ok": "#51d88a",
+        "warning": "#ffd166",
+    }
+
+    def style_axis(ax: Any) -> None:
+        ax.set_facecolor(palette["panel"])
+        ax.tick_params(colors=palette["muted"], labelsize=10)
+        ax.xaxis.label.set_color(palette["muted"])
+        ax.yaxis.label.set_color(palette["muted"])
+        ax.title.set_color(palette["text"])
+        for spine in ax.spines.values():
+            spine.set_color(palette["grid"])
+        ax.grid(True, color=palette["grid"], linewidth=0.7, alpha=0.55)
+
+    required_figure_1 = NORMALIZED_COLUMNS[1:]
+    if frame[required_figure_1].notna().all().all():
+        fig, axes = plt.subplots(4, 1, figsize=(13.5, 13.5), sharex=True)
+        fig.patch.set_facecolor(palette["bg"])
+        x = frame["step"].astype(int)
+        candidate_label = metadata.get("candidate_label") or "candidate repair"
+
+        axes[0].plot(
+            x,
+            frame["original_ev_kw"],
+            color=palette["original"],
+            linewidth=2.4,
+            label="Original EV schedule",
+        )
+        axes[0].plot(
+            x,
+            frame["advisory_or_candidate_ev_kw"],
+            color=palette["candidate"],
+            linewidth=2.4,
+            label=candidate_label.title(),
+        )
+        axes[0].fill_between(
+            x,
+            frame["advisory_or_candidate_ev_kw"],
+            frame["original_ev_kw"],
+            color=palette["candidate"],
+            alpha=0.13,
+        )
+        axes[0].set_ylabel("EV power (kW)")
+        axes[0].set_title("Schedule")
+
+        axes[1].plot(
+            x,
+            frame["min_voltage_original_pu"],
+            color=palette["original"],
+            linewidth=2.2,
+            label="Original AC-PF",
+        )
+        axes[1].plot(
+            x,
+            frame["min_voltage_after_pu"],
+            color=palette["candidate"],
+            linewidth=2.2,
+            label="Post-control AC-PF",
+        )
+        axes[1].axhline(
+            VOLTAGE_MIN_LIMIT_PU,
+            color=palette["danger"],
+            linewidth=1.4,
+            linestyle="--",
+            label="OPF minimum 0.95 p.u.",
+        )
+        axes[1].set_ylabel("Minimum voltage (p.u.)")
+        axes[1].set_title("Feeder voltage")
+
+        axes[2].plot(
+            x,
+            frame["max_line_loading_original_pct"],
+            color=palette["original"],
+            linewidth=2.2,
+            label="Original AC-PF",
+        )
+        axes[2].plot(
+            x,
+            frame["max_line_loading_after_pct"],
+            color=palette["candidate"],
+            linewidth=2.2,
+            label="Post-control AC-PF",
+        )
+        axes[2].axhline(
+            LINE_LOADING_LIMIT_PCT,
+            color=palette["danger"],
+            linewidth=1.4,
+            linestyle="--",
+            label="100% thermal limit",
+        )
+        axes[2].set_ylabel("Maximum line loading (%)")
+        axes[2].set_title("Line loading")
+
+        axes[3].plot(
+            x,
+            frame["max_transformer_loading_original_pct"],
+            color=palette["original"],
+            linewidth=2.2,
+            label="Original AC-PF",
+        )
+        axes[3].plot(
+            x,
+            frame["max_transformer_loading_after_pct"],
+            color=palette["candidate"],
+            linewidth=2.2,
+            label="Post-control AC-PF",
+        )
+        axes[3].axhline(
+            TRANSFORMER_LOADING_LIMIT_PCT,
+            color=palette["danger"],
+            linewidth=1.4,
+            linestyle="--",
+            label="100% thermal limit",
+        )
+        axes[3].set_ylabel("Maximum transformer loading (%)")
+        axes[3].set_xlabel("Half-hour step")
+        axes[3].set_title("Transformer loading")
+
+        for ax in axes:
+            style_axis(ax)
+            legend = ax.legend(
+                loc="upper left",
+                ncol=3,
+                frameon=False,
+                fontsize=9,
+            )
+            for text in legend.get_texts():
+                text.set_color(palette["text"])
+
+        verdict = metadata.get("final_verdict") or "UNKNOWN"
+        fig.suptitle(
+            "Exact 48-step feeder impact — rejected candidate repair"
+            if verdict != "OK"
+            else "Exact 48-step feeder impact — accepted advisory response",
+            color=palette["text"],
+            fontsize=22,
+            fontweight="bold",
+            y=0.985,
+        )
+        fig.text(
+            0.5,
+            0.953,
+            (
+                f"Station {metadata.get('station_id')} · Feeder {metadata.get('feeder_id')} · "
+                f"Final verdict: {verdict}"
+            ),
+            ha="center",
+            color=palette["warning"] if verdict != "OK" else palette["ok"],
+            fontsize=11,
+        )
+        fig.text(
+            0.5,
+            0.012,
+            (
+                "SOCP completion is not physical feasibility. Post-control traces are nonlinear "
+                "AC-PF evidence; the candidate remains rejected because the acceptance contract failed."
+            ),
+            ha="center",
+            color=palette["muted"],
+            fontsize=9,
+        )
+        fig.tight_layout(rect=(0.03, 0.035, 0.98, 0.94), h_pad=1.25)
+        generated.extend(
+            save_figure(fig, output_dir, "figure_1_feeder_level_impact", plt)
+        )
+    else:
+        skipped["figure_1_feeder_level_impact"] = (
+            "Requires complete original and after schedule, voltage, line-loading, "
+            "and transformer-loading fields."
+        )
+
+    if metadata.get("SOCP_completion") or metadata.get("ACPF_validation_completion"):
+        fig, ax = plt.subplots(figsize=(13.5, 3.8))
+        fig.patch.set_facecolor(palette["bg"])
+        ax.set_facecolor(palette["bg"])
+        ax.axis("off")
+        stages = [
+            ("1", "Exact proposal", bool(metadata.get("exact_proposal_match")), "hash matched"),
+            (
+                "2",
+                "SOCP schedule",
+                metadata.get("socp_steps_solved") == 48,
+                metadata.get("SOCP_completion") or "unavailable",
+            ),
+            (
+                "3",
+                "Nonlinear AC-PF",
+                metadata.get("acpf_steps_converged") == 48,
+                f"{metadata.get('acpf_steps_converged') or 0}/48 converged",
+            ),
+            (
+                "4",
+                "Physical constraints",
+                bool(metadata.get("physical_constraints_passed")),
+                "passed" if metadata.get("physical_constraints_passed") else "thermal failure",
+            ),
+            (
+                "5",
+                "Policy verdict",
+                metadata.get("final_verdict") == "OK",
+                str(metadata.get("final_verdict") or "UNKNOWN"),
+            ),
+        ]
+        box_w = 0.17
+        gap = 0.025
+        start = 0.03
+        for index, (number, title, passed, detail) in enumerate(stages):
+            x = start + index * (box_w + gap)
+            color = palette["ok"] if passed else palette["danger"]
+            box = FancyBboxPatch(
+                (x, 0.23),
+                box_w,
+                0.57,
+                boxstyle="round,pad=0.012,rounding_size=0.025",
+                linewidth=1.5,
+                edgecolor=color,
+                facecolor=palette["panel"],
+                transform=ax.transAxes,
+            )
+            ax.add_patch(box)
+            ax.text(
+                x + 0.018,
+                0.69,
+                number,
+                transform=ax.transAxes,
+                color=color,
+                fontsize=13,
+                fontweight="bold",
+            )
+            ax.text(
+                x + box_w / 2,
+                0.54,
+                title,
+                transform=ax.transAxes,
+                ha="center",
+                color=palette["text"],
+                fontsize=11,
+                fontweight="bold",
+            )
+            ax.text(
+                x + box_w / 2,
+                0.36,
+                str(detail),
+                transform=ax.transAxes,
+                ha="center",
+                color=color,
+                fontsize=9,
+                wrap=True,
+            )
+            if index < len(stages) - 1:
+                ax.annotate(
+                    "",
+                    xy=(x + box_w + gap - 0.006, 0.515),
+                    xytext=(x + box_w + 0.006, 0.515),
+                    xycoords=ax.transAxes,
+                    arrowprops={"arrowstyle": "->", "color": palette["muted"], "lw": 1.4},
+                )
+        ax.text(
+            0.03,
+            0.94,
+            "Decision evidence strip",
+            transform=ax.transAxes,
+            color=palette["text"],
+            fontsize=20,
+            fontweight="bold",
+        )
+        ax.text(
+            0.03,
+            0.08,
+            "Convergence and completion are intermediate checks; the final decision follows physical and policy gates.",
+            transform=ax.transAxes,
+            color=palette["muted"],
+            fontsize=10,
+        )
+        fig.tight_layout()
+        generated.extend(save_figure(fig, output_dir, "figure_2_decision_strip", plt))
+    else:
+        skipped["figure_2_decision_strip"] = "No solver lifecycle metadata was available."
+
+    noop_path = workspace / "model_evidence" / "08_metrics_opf" / "opf_noop_comparison.csv"
+    if noop_path.exists() and metadata.get("socp_steps_solved") is not None:
+        try:
+            noop = pd.read_csv(noop_path)
+            required = {
+                "run_label",
+                "optimized_ev_p_kw_mae",
+                "noop_baseline_mae",
+            }
+            if not required.issubset(noop.columns):
+                raise ValueError(f"missing columns: {sorted(required - set(noop.columns))}")
+            fig, axes = plt.subplots(1, 2, figsize=(13.5, 5.4))
+            fig.patch.set_facecolor(palette["bg"])
+            completion_labels = ["SOCP\nsolved", "AC-PF\nconverged", "Energy\naccounting", "Constraints\npassed"]
+            completion = [
+                100.0 * float(metadata.get("socp_steps_solved") or 0) / 48.0,
+                100.0 * float(metadata.get("acpf_steps_converged") or 0) / 48.0,
+                100.0 if metadata.get("energy_conservation_passed") else 0.0,
+                100.0 if metadata.get("physical_constraints_passed") else 0.0,
+            ]
+            colors = [
+                palette["ok"] if value >= 100.0 else palette["danger"] for value in completion
+            ]
+            axes[0].bar(completion_labels, completion, color=colors, width=0.66)
+            axes[0].set_ylim(0, 112)
+            axes[0].set_ylabel("Completion / pass (%)")
+            axes[0].set_title("Exact fallback acceptance contract")
+            for idx, value in enumerate(completion):
+                axes[0].text(
+                    idx,
+                    value + 3,
+                    f"{value:.0f}%",
+                    ha="center",
+                    color=palette["text"],
+                    fontweight="bold",
+                )
+            style_axis(axes[0])
+
+            positions = np.arange(len(noop))
+            width = 0.34
+            axes[1].bar(
+                positions - width / 2,
+                noop["optimized_ev_p_kw_mae"],
+                width,
+                color=palette["candidate"],
+                label="OPF surrogate MAE",
+            )
+            axes[1].bar(
+                positions + width / 2,
+                noop["noop_baseline_mae"],
+                width,
+                color=palette["original"],
+                label="No-op MAE",
+            )
+            axes[1].set_xticks(positions, [str(value) for value in noop["run_label"]])
+            axes[1].set_yscale("log")
+            axes[1].set_ylabel("Optimized EV power MAE (log scale)")
+            axes[1].set_title("Separate OPF-surrogate baseline evidence")
+            style_axis(axes[1])
+            legend = axes[1].legend(frameon=False, fontsize=9)
+            for text in legend.get_texts():
+                text.set_color(palette["text"])
+            for idx, row in noop.reset_index(drop=True).iterrows():
+                model_value = float(row["optimized_ev_p_kw_mae"])
+                noop_value = float(row["noop_baseline_mae"])
+                axes[1].text(
+                    idx - width / 2,
+                    model_value * 1.08,
+                    f"{model_value:.3f}",
+                    ha="center",
+                    color=palette["candidate"],
+                    fontsize=8,
+                    fontweight="bold",
+                )
+                axes[1].text(
+                    idx + width / 2,
+                    noop_value * 1.08,
+                    f"{noop_value:.3f}",
+                    ha="center",
+                    color=palette["original"],
+                    fontsize=8,
+                    fontweight="bold",
+                )
+            fig.suptitle(
+                "Exact fallback metrics and no-op context",
+                color=palette["text"],
+                fontsize=20,
+                fontweight="bold",
+            )
+            fig.text(
+                0.5,
+                0.026,
+                "no-op = leave schedule unchanged",
+                ha="center",
+                color=palette["warning"],
+                fontsize=9,
+                fontweight="bold",
+            )
+            fig.text(
+                0.5,
+                0.008,
+                (
+                    "The right panel evaluates OPF surrogate checkpoints and is not the exact physics "
+                    "result shown on the left."
+                ),
+                ha="center",
+                color=palette["muted"],
+                fontsize=9,
+            )
+            fig.tight_layout(rect=(0.02, 0.075, 0.98, 0.92))
+            generated.extend(
+                save_figure(fig, output_dir, "figure_3_opf_exact_fallback_metrics", plt)
+            )
+        except Exception as exc:
+            skipped["figure_3_opf_exact_fallback_metrics"] = (
+                f"No-op file could not be normalized: {type(exc).__name__}: {exc}"
+            )
+    else:
+        skipped["figure_3_opf_exact_fallback_metrics"] = (
+            "Requires exact fallback completion metadata and OPF/no-op comparison evidence."
+        )
+
+    kpis = [
+        ("Original energy", format_number(metadata.get("original_energy_kwh"), " kWh")),
+        ("Candidate served", format_number(metadata.get("candidate_energy_kwh"), " kWh")),
+        (
+            "Curtailed / unserved",
+            format_number(metadata.get("curtailed_or_unserved_energy_kwh"), " kWh"),
+        ),
+        ("Runtime", format_number(metadata.get("runtime_seconds"), " s", decimals=1)),
+        (
+            "Original max trafo",
+            format_number(metadata.get("original_max_transformer_loading_pct"), "%", decimals=1),
+        ),
+        (
+            "After max trafo",
+            format_number(metadata.get("after_max_transformer_loading_pct"), "%", decimals=1),
+        ),
+    ]
+    if any(value != "NA" for _, value in kpis):
+        fig, ax = plt.subplots(figsize=(13.5, 5.2))
+        fig.patch.set_facecolor(palette["bg"])
+        ax.set_facecolor(palette["bg"])
+        ax.axis("off")
+        for idx, (label, value) in enumerate(kpis):
+            row, col = divmod(idx, 3)
+            x = 0.025 + col * 0.325
+            y = 0.52 - row * 0.41
+            box = FancyBboxPatch(
+                (x, y),
+                0.295,
+                0.31,
+                boxstyle="round,pad=0.014,rounding_size=0.025",
+                linewidth=1.2,
+                edgecolor=palette["grid"],
+                facecolor=palette["panel"],
+                transform=ax.transAxes,
+            )
+            ax.add_patch(box)
+            ax.text(
+                x + 0.022,
+                y + 0.21,
+                label.upper(),
+                transform=ax.transAxes,
+                color=palette["muted"],
+                fontsize=9,
+                fontweight="bold",
+            )
+            color = (
+                palette["danger"]
+                if label == "After max trafo"
+                and number_or_none(metadata.get("after_max_transformer_loading_pct"))
+                and float(metadata["after_max_transformer_loading_pct"]) > 100.0
+                else palette["text"]
+            )
+            ax.text(
+                x + 0.022,
+                y + 0.085,
+                value,
+                transform=ax.transAxes,
+                color=color,
+                fontsize=23,
+                fontweight="bold",
+            )
+        ax.text(
+            0.025,
+            0.92,
+            "Fallback case KPI evidence",
+            transform=ax.transAxes,
+            color=palette["text"],
+            fontsize=21,
+            fontweight="bold",
+        )
+        ax.text(
+            0.975,
+            0.92,
+            f"FINAL: {metadata.get('final_verdict')}",
+            transform=ax.transAxes,
+            ha="right",
+            color=(
+                palette["ok"]
+                if metadata.get("final_verdict") == "OK"
+                else palette["danger"]
+            ),
+            fontsize=15,
+            fontweight="bold",
+        )
+        ax.text(
+            0.025,
+            0.025,
+            "Candidate repair remains rejected; these cards do not claim an accepted operational schedule.",
+            transform=ax.transAxes,
+            color=palette["muted"],
+            fontsize=9,
+        )
+        fig.tight_layout()
+        generated.extend(save_figure(fig, output_dir, "figure_4_kpi_cards", plt))
+    else:
+        skipped["figure_4_kpi_cards"] = "No numeric KPI evidence was available."
+
+    return generated, skipped
