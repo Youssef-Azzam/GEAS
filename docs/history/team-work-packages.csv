@@ -1,0 +1,17 @@
+work_package,task,owner,start_week,end_week
+WP1,Repository and reproducible environment,Raya + Youssef,1,2
+WP2,Feeder set preparation and SimBench sanity checks,Raya + Youssef,1,3
+WP3,EV trace preprocessing,Youssef,1,3
+WP4,Scenario builder,Youssef,2,4
+WP5,AC power flow labeling pipeline,Raya,3,5
+WP6,Dataset packaging and splits,Raya + Youssef,4,5
+WP7,GNN surrogate baseline training and evaluation,Youssef,4,6
+WP8,Ensemble and calibration,Raya + Youssef,5,7
+WP9,OOD and safety verdict policy,Youssef,6,8
+WP10,Minimal physics check prototype,Youssef,7,8
+WP11,Advisory API skeleton,Youssef,7,9
+WP12,Monitoring and audit logging,Raya,8,10
+WP13,UI prototype integration,Raya,8,10
+WP14,Offline test plan execution,Raya,9,12
+WP15,Thesis writing,Raya + Youssef,1,12
+WP16,Final packaging and proofreading,Raya + Youssef,12,12
