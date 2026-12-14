@@ -1,0 +1,17 @@
+\section{June 24 Current State: Deployment, EV-\allowbreak{}Side, and Evidence Boundaries}
+This section synchronizes the report with the June 20--24 documentation release. Earlier generated sections remain useful for architecture and model lineage, but several operational claims changed after the June 19 cutoff. The current documented public surface is a curated presentation deployment at \url{https://geas.live/final-twin}. The public deployment is intentionally smaller than the research data lake: 663 regions, 716 scenarios, zero zero-EV regions, and about 0.518 GiB of static dashboard payload. Reported container memory after the optimization was about 0.8 GiB idle and about 1.1 GiB after one real temporal-model inference; the OPF worker is stopped by default on the 8 GB host.
+
+\input{tables/june24_deployment_modes.tex}
+
+The EV-company schedule intake route accepts an external 48-step JSON schedule and submits it through the normal advisory gates. The June 20 smoke request returned HTTP 200 with audit \texttt{audit-7483e2351e7e4aec}, verdict \texttt{CAUTIOUS}, provisional temporal PF surrogate metadata, and the no-confident-OK rule. This is correct safety behavior: external schedules do not bypass UQ, OOD, physics gates, persistence, or fallback routing.
+
+The EV-side closed-loop integration is research/demo-ready, not broad production RL approval. EV-side RL recommends stations or schedules; DigitalTwin supplies grid advisory truth. The critical mapping blocker remains that only 4 of 73 EV-side actions are deterministically mapped to dashboard stations.
+
+\input{tables/june24_evside_scenario_usability.tex}
+\input{tables/june24_current_gap_matrix.tex}
+\input{tables/june24_future_roadmap.tex}
+\input{tables/june24_latest_sources.tex}
+
+\subsection{Presentation do-not-claim list}
+
+Do not claim that the provisional PF surrogate can independently approve OK; that an accepted exact OPF fallback OK case is proven; that station-level per-car observed sessions exist; that EV-side RL solves PF or OPF; that dashboard screenshots prove utility approval; or that scenario-summary OPF evidence is a station-level schedule.

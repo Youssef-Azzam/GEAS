@@ -1,0 +1,22 @@
+\section{Data Balancing and Sequence Construction}
+The accepted strict dataset uses perfect primary balance for SAFE, NEAR, and VIOLATION in both static and temporal views where possible. This prevents the training and evaluation loops from being dominated by SAFE rows. Subclasses remain important for interpretation, but primary-class balance is the enforced MVP gate because some subclasses are physically scarce in the available data.
+
+In temporal context, a sequence is a full 48-step example. It includes static topology, edge features, node features, injection summaries, and time-indexed graph targets. If a timestep is missing or a root cannot join required labels, that sequence is not eligible. The sequence cache uses fixed feature widths and validates cached tensors so interrupted writes cannot silently corrupt training.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/primary_class_balance.pdf}
+\caption{Primary class distribution before and after strict balancing.}
+\end{figure}
+\input{tables/subclass_distribution.tex}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/temporal_subclass_distribution.pdf}
+\caption{Subclass coverage in the accepted temporal manifest.}
+\end{figure}
+\input{tables/source_selection.tex}
+\input{tables/cache_reuse.tex}
+\input{tables/split_class_distribution.tex}
+\input{tables/source_group_distribution.tex}
+\input{tables/scenario_family_distribution.tex}
+\input{tables/recovery_worker_summary.tex}

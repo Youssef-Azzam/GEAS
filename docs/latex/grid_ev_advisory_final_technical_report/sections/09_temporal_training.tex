@@ -1,0 +1,10 @@
+\section{Temporal Surrogate Training: Notebook 36}
+Notebook 36 is the central temporal surrogate benchmark. Its primary mode is surrogate 48-to-48: given a proposed 48-step load/EV schedule, predict the 48-step physical response. This is different from forecasting, which infers future load from past observations. The advisory service receives proposed schedules, so the thesis core is schedule evaluation rather than standalone demand forecasting.
+
+The temporal benchmark includes statistical baselines, non-graph neural baselines, graph recurrent baselines, and EdgeTemporalPFNet. Measured runs include persistence, time-index mean, ridge, histogram gradient boosting, GConvGRU/T-GCN, and EdgeTemporalPFNet artifacts. The measured table should be interpreted with safety caution: some baselines have high ordinary accuracy but false-safe rate of 1.0, meaning they are unusable for approval despite superficially good accuracy.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/temporal_training_pipeline.pdf}
+\caption{Temporal sequence construction, area-held-out splitting, sequence cache, model training, and safety metrics.}
+\end{figure}

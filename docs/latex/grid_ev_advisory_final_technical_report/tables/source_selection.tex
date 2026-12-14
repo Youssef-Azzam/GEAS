@@ -1,0 +1,20 @@
+\begingroup
+\setlength{\tabcolsep}{2pt}
+\scriptsize
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.10\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.10\linewidth}>{\raggedright\arraybackslash}p{0.10\linewidth}>{\raggedright\arraybackslash}p{0.10\linewidth}>{\raggedright\arraybackslash}p{0.10\linewidth}>{\raggedright\arraybackslash}p{0.10\linewidth}>{\raggedright\arraybackslash}p{0.28\linewidth}@{}}
+\caption{Strict balance source-\allowbreak{}selection accounting}\label{tab:source_selection}\\
+\toprule
+\textbf{Class} & \textbf{Target} & \textbf{Older V3} & \textbf{Recovery} & \textbf{Cached old} & \textbf{Uncached old} & \textbf{Target met} & \textbf{Interpretation}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Class} & \textbf{Target} & \textbf{Older V3} & \textbf{Recovery} & \textbf{Cached old} & \textbf{Uncached old} & \textbf{Target met} & \textbf{Interpretation}\\
+\midrule
+\endhead
+SAFE & 20942 & 20942 & 0 & 20942 & 0 & yes & Met from existing cached V3 pool.\\
+NEAR & 20942 & 18585 & 2357 & 18386 & 199 & yes & NEAR required recovery sequences; this is the dataset bottleneck.\\
+VIOLATION & 20942 & 20942 & 0 & 20942 & 0 & yes & Met from existing cached V3 pool.\\
+\bottomrule
+\end{longtable}
+\normalsize
+\endgroup

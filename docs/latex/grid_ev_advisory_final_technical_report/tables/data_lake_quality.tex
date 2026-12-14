@@ -1,0 +1,24 @@
+\begingroup
+\setlength{\tabcolsep}{2pt}
+\scriptsize
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.19\linewidth}>{\raggedright\arraybackslash}p{0.12\linewidth}>{\raggedright\arraybackslash}p{0.12\linewidth}>{\raggedright\arraybackslash}p{0.43\linewidth}>{\raggedright\arraybackslash}p{0.10\linewidth}@{}}
+\caption{Processed data-\allowbreak{}lake readiness and quality summary}\label{tab:data_lake_quality}\\
+\toprule
+\textbf{Metric} & \textbf{Raw empirical} & \textbf{Clean/\allowbreak{}balanced} & \textbf{Interpretation} & \textbf{Status}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Metric} & \textbf{Raw empirical} & \textbf{Clean/\allowbreak{}balanced} & \textbf{Interpretation} & \textbf{Status}\\
+\midrule
+\endhead
+Discovered empirical roots & 742 & 382 & Root discovery worked; roughly half of discovered roots met the empirical/\allowbreak{}all48 eligibility criteria. & measured\_\allowbreak{}smoke\\
+PF label rows & 53410 & 49620 & Cleaning removed infeasible/\allowbreak{}non-\allowbreak{}regression rows before class balancing. & measured\_\allowbreak{}smoke\\
+Clean areas &  & 3677 & Area coverage is broad enough for area-\allowbreak{}held-\allowbreak{}out splits, but split leakage checks remain mandatory. & measured\_\allowbreak{}smoke\\
+Temporal-\allowbreak{}ready roots &  & 382 & These roots expose the required all48 PF files for Notebook 36 sequence construction. & measured\_\allowbreak{}smoke\\
+OPF proxy-\allowbreak{}ready roots &  & 369 & Proxy availability is lower than PF availability; final OPF overlays are generated separately. & measured\_\allowbreak{}smoke\\
+Accepted temporal sequences &  & 62826 & The strict balanced manifest is the training-\allowbreak{}facing temporal dataset. & measured\\
+Classification manifest rows &  & 113540 & Classification-\allowbreak{}only rows preserve status evidence that is not safe for regression labels. & measured\\
+\bottomrule
+\end{longtable}
+\normalsize
+\endgroup

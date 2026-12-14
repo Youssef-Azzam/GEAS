@@ -1,0 +1,11 @@
+\section{Model Architecture Comparison}
+The model architecture comparison is grounded in spatio-temporal GNN literature. DCRNN motivates diffusion/recurrent propagation; STGCN motivates temporal convolution plus graph convolution; Graph WaveNet motivates adaptive graph temporal modeling; AGCRN and MTGNN motivate adaptive dependency discovery; ASTGCN and GMAN motivate attention over graph/time. The project uses these as research baselines while prioritizing tractable models that can run under the available hardware and deadline.
+
+The final engineering preference is an edge-aware temporal GNN that can predict node voltage, edge loading, and graph stress together. Edge features matter because line and transformer loading are not node-only quantities. However, model acceptance is empirical: any candidate must pass the false-safe, violation recall, calibration, and OOD gates before it can be promoted.
+
+\input{tables/model_safety_ranking.tex}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/temporal_model_safety_scatter.pdf}
+\caption{Measured temporal model safety trade-off: lower false-safe rate and higher violation recall are preferred.}
+\end{figure}

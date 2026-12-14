@@ -1,0 +1,20 @@
+\begingroup
+\setlength{\tabcolsep}{2pt}
+\scriptsize
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.19\linewidth}>{\raggedright\arraybackslash}p{0.27\linewidth}>{\raggedright\arraybackslash}p{0.25\linewidth}>{\raggedright\arraybackslash}p{0.13\linewidth}>{\raggedright\arraybackslash}p{0.11\linewidth}@{}}
+\caption{OOD groups and expected runtime behavior}\label{tab:ood_groups}\\
+\toprule
+\textbf{OOD group} & \textbf{Trigger} & \textbf{Expected action} & \textbf{Evidence} & \textbf{Status}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{OOD group} & \textbf{Trigger} & \textbf{Expected action} & \textbf{Evidence} & \textbf{Status}\\
+\midrule
+\endhead
+High EV /\allowbreak{} public EV concentration & EV kW, charger count, or public-\allowbreak{}EV topology exceeds training support & CAUTIOUS or REJECT; route to solver if severe & acceptance target & acceptance\_\allowbreak{}target\\
+Topology/\allowbreak{}area family outside training support & graph size, feeder depth, transformer/\allowbreak{}edge statistics outside training support & CAUTIOUS/\allowbreak{}REJECT and no confident OK & acceptance target & acceptance\_\allowbreak{}target\\
+Extreme thermal stress & predicted or minimal-\allowbreak{}physics loading near hard limit & Reject or require OPF repair/\allowbreak{}post-\allowbreak{}PF validation & projected final & projected\_\allowbreak{}final\\
+\bottomrule
+\end{longtable}
+\normalsize
+\endgroup

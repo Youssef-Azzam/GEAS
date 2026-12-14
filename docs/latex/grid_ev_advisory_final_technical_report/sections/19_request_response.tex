@@ -1,0 +1,27 @@
+\section{Five Real Request/\allowbreak{}Response Examples}
+The following examples use the runtime API shape. Where final accepted neural checkpoint responses are not yet promoted, the example is labeled as a projected final API example. The important point is the contract: request metadata, 48-step schedule summary, model metadata, prediction summary, UQ/OOD gates, policy verdict, counter-offer or rejection reason, audit id, and response status.
+
+\subsection{SAFE Example}
+\begin{lstlisting}
+{"status":"projected final API example","request":{"snapshot_id":"runtime_area_001","schedule_steps":48,"ev_energy_kwh":420.0},"response":{"verdict":"OK","model_status":"checkpoint_accepted","prediction":{"class":"SAFE","v_min_pu":0.982,"max_loading_percent":72.4},"uq":{"empirical_coverage_target":0.90,"high_uncertainty":false},"ood":{"flag":false,"group":"in_support"},"counter_offer":null,"audit_id":"audit_safe_001"}}
+\end{lstlisting}
+
+\subsection{NEAR Example}
+\begin{lstlisting}
+{"status":"projected final API example","request":{"snapshot_id":"runtime_area_002","schedule_steps":48,"ev_energy_kwh":610.0},"response":{"verdict":"CAUTIOUS","prediction":{"class":"NEAR","v_min_pu":0.966,"max_loading_percent":89.7},"uq":{"high_uncertainty":false},"ood":{"flag":false},"constraints":["keep evening EV cap below feeder envelope"],"audit_id":"audit_near_001"}}
+\end{lstlisting}
+
+\subsection{VIOLATION Repaired Example}
+\begin{lstlisting}
+{"status":"projected final API example","request":{"snapshot_id":"runtime_area_003","schedule_steps":48,"ev_energy_kwh":760.0},"response":{"verdict":"CAUTIOUS","prediction":{"pre_class":"VIOLATION","post_class":"NEAR"},"counter_offer":{"served_kwh":744.0,"deferred_kwh":16.0,"requires_reevaluation":true},"opf_repair":{"post_ac_pf_feasible":true,"solver_status":"solved"},"audit_id":"audit_repaired_001"}}
+\end{lstlisting}
+
+\subsection{VIOLATION Unrepaired or Infeasible Example}
+\begin{lstlisting}
+{"status":"projected final API example","request":{"snapshot_id":"runtime_area_004","schedule_steps":48,"ev_energy_kwh":980.0},"response":{"verdict":"REJECT","prediction":{"class":"VIOLATION","v_min_pu":0.931,"max_loading_percent":132.0},"opf_repair":{"post_ac_pf_feasible":false,"solver_status":"post_pf_infeasible"},"reason_codes":["THERMAL_LIMIT_EXCEEDED","NO_FEASIBLE_REPAIR_FOUND"],"audit_id":"audit_reject_001"}}
+\end{lstlisting}
+
+\subsection{OOD / High-Uncertainty Example}
+\begin{lstlisting}
+{"status":"projected final API example","request":{"snapshot_id":"runtime_area_ood","schedule_steps":48,"ev_energy_kwh":1200.0},"response":{"verdict":"REJECT","model_status":"checkpoint_accepted","prediction":{"class":"NEAR"},"uq":{"high_uncertainty":true,"reason":"wide interval overlaps violation band"},"ood":{"flag":true,"group":"high_ev_public_concentration"},"reason_codes":["OOD_INPUT","HIGH_UNCERTAINTY"],"audit_id":"audit_ood_001"}}
+\end{lstlisting}

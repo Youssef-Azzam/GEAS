@@ -1,0 +1,4 @@
+\section{Limitations, Risks, and Final Project Roadmap}
+The main remaining risks are model acceptance, final calibration, OPF label coverage, and production deployment hardening. The measured temporal models are research-useful but not yet all deployment-accepted. The OPF AC-EV workflow is Kaggle-ready under a staged canary gate, but full fleet label aggregation must still be monitored for duplicate assignments, solver warnings, topology deferrals, and validation-failure rates.
+
+The final roadmap is to complete distributed OPF labeling, aggregate OPF overlays, retrain or fine-tune the temporal surrogate with accepted OPF targets where useful, run final calibration, promote one accepted temporal checkpoint, wire real neural deserialization into the runtime adapter, produce final Docker images, and run end-to-end request/response demonstrations through the dashboard and EV-side client.

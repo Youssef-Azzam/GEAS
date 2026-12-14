@@ -1,0 +1,16 @@
+\section{End-\allowbreak{}to-\allowbreak{}End System Architecture}
+The end-to-end architecture has four layers. The offline layer constructs scenarios, runs AC-PF labels, generates OPF repair labels, builds balanced manifests, and trains models. The model layer stores static and temporal checkpoints plus model cards and output manifests. The runtime layer exposes the advisory API, feature builder, model registry, UQ/OOD gates, policy engine, counter-offer engine, and audit logging. The dashboard and EV-side integration layer consumes the API and presents verdicts, constraints, and monitoring evidence.
+
+The architecture deliberately keeps solved PF and OPF labels out of runtime inputs. Labels are supervision and evaluation evidence, not features. This separation is reinforced by fixed-width feature schemas, leakage checks, and runtime snapshot discovery that rejects solved label fields. This is a core scientific control because target leakage would make the model look artificially strong and would invalidate the thesis claim.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/offline_labeling_workflow.pdf}
+\caption{Offline scenario generation, physics labeling, balanced data-lake construction, and model training workflow.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/runtime_advisory_architecture.pdf}
+\caption{Runtime advisory service architecture with model, gate, counter-offer, dashboard, and audit components.}
+\end{figure}

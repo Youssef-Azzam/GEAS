@@ -1,0 +1,23 @@
+\begingroup
+\setlength{\tabcolsep}{2pt}
+\scriptsize
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.18\linewidth}>{\raggedright\arraybackslash}p{0.76\linewidth}@{}}
+\caption{June 24 future roadmap grouped by project track}\label{tab:june24_future_roadmap}\\
+\toprule
+\textbf{Track} & \textbf{Next work}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Track} & \textbf{Next work}\\
+\midrule
+\endhead
+model & Run uncapped PF evaluation, independent calibration, OOD benchmark, ablations, and final approval gate.\\
+data & Expand deterministic EV-\allowbreak{}side station mapping and create a proven observed station-\allowbreak{}session ledger.\\
+deployment & Move support API to production WSGI, keep OPF worker off by default on 8 GB hosts, and live-\allowbreak{}verify geas.live per release.\\
+dashboard & Keep deployment view curated; expose broader PF data only through on-\allowbreak{}demand support APIs.\\
+EV-\allowbreak{}side & Train from replay first, then runtime HTTP smoke on 635 EV-\allowbreak{}equipped live-\allowbreak{}advisory-\allowbreak{}ready scenarios.\\
+solver fallback & Publish exact proposal-\allowbreak{}hash OPF/\allowbreak{}AC-\allowbreak{}PF success cases before claiming physics fallback approvals.\\
+\bottomrule
+\end{longtable}
+\normalsize
+\endgroup
