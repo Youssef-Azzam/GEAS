@@ -1,0 +1,140 @@
+# Merge with the candidate's rules; review git status before staging.
+# Keep dependency locks, migrations, tests, source notebooks and safe manifests.
+
+# Credentials and local overrides
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+token.json
+secrets/
+docker-compose.local-data.yml
+config/kaggle_accounts.local.json
+
+# Local agent, editor and review state
+.agents/
+.claude/
+.codex/
+.tools/
+.vscode/
+.idea/
+docs/publication_review/
+docs/archive_upload/
+
+# Python and JavaScript environments/builds
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.uv-cache/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+node_modules/
+dist/
+build/
+coverage/
+.ipynb_checkpoints/
+
+# Browser and runtime state
+**/chrome*profile*/
+**/browser*profile*/
+**/playwright/.auth/
+**/storage-state*.json
+**/storageState*.json
+**/Cookies
+**/Cookies-journal
+**/Login Data
+**/History
+*.log
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+logs/
+tmp/
+
+# Archives, model binaries and generated scientific data
+*.rar
+*.rar.part*
+*.zip
+*.7z
+*.tar
+*.tar.gz
+*.tgz
+*.vhdx
+*.parquet
+*.feather
+*.arrow
+*.h5
+*.hdf5
+*.npy
+*.npz
+*.pt
+*.pth
+*.ckpt
+*.joblib
+*.pkl
+*.pickle
+
+# Runtime data is restored from safe versioned manifests.
+/data/*
+!/data/README.md
+!/data/remote_artifacts.manifest.json
+!/data/manifests/
+!/data/manifests/**
+/canonical/
+/implementation_root/canonical/
+/outputs/
+/implementation_root/reports/
+/implementation_root/scenario_factory/snapshot=*/
+/implementation_root/solver/snapshot=*/
+/implementation_root/solver/latest_snapshot.json
+/deploy/runtime/
+/dashboard/public/data/
+/apps/dashboard/public/data/
+
+# Small, immutable exact-fallback fixture used by the public extraction tests.
+# All other generated outputs remain excluded.
+!/outputs/
+/outputs/*
+!/outputs/advisory/
+/outputs/advisory/*
+!/outputs/advisory/fallback_jobs/
+/outputs/advisory/fallback_jobs/*
+!/outputs/advisory/fallback_jobs/fallback-e5768df3dc2247c5/
+!/outputs/advisory/fallback_jobs/fallback-e5768df3dc2247c5/**
+!/outputs/advisory/model_registry/
+/outputs/advisory/model_registry/*
+!/outputs/advisory/model_registry/active_model_manifest.json
+!/outputs/advisory/model_registry/edge_temporal_pfnet_20260604_provisional/
+!/outputs/advisory/model_registry/edge_temporal_pfnet_20260604_provisional/**
+!/outputs/advisory/model_registry/edge_temporal_opfnet_20260618_repair_candidate/
+!/outputs/advisory/model_registry/edge_temporal_opfnet_20260618_repair_candidate/**
+
+# Publication boundary: these are byte-identical migration copies of the
+# canonical runtime modules. Keep them in the local archive, but do not publish
+# duplicate executable sources.
+/apps/advisory_api/advisory_service/
+/apps/evside_bridge/evside_advisory_bridge/
+/apps/final_twin_support/serve_pf_surrogate_dashboard.py
+/apps/dashboard/**
+!/apps/dashboard/README.md
+/packages/grid_advisory/advisory_runtime/
+/packages/grid_advisory/legacy_package/
+/packages/surrogate_runtime/**
+!/packages/surrogate_runtime/README.md
+
+# Desktop files
+Thumbs.db
+Desktop.ini
+.DS_Store
