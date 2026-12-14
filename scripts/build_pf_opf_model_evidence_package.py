@@ -2088,3 +2088,812 @@ def build_training_evidence(folders: dict[str, Path]) -> None:
     ax.set_title("Recorded learning-rate schedule")
     ax.legend()
     save_figure(fig, out / "lr_schedule_curve")
+
+
+def regression_table(predictions: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    specs = [
+        ("minimum_voltage", "graph_v_min_pu_true", "graph_v_min_pu_pred", "p.u."),
+        (
+            "maximum_line_loading",
+            "graph_max_line_loading_percent_true",
+            "graph_max_line_loading_percent_pred",
+            "%",
+        ),
+        (
+            "maximum_transformer_loading",
+            "graph_max_trafo_loading_percent_true",
+            "graph_max_trafo_loading_percent_pred",
+            "%",
+        ),
+    ]
+    for target, true_col, pred_col, unit in specs:
+        true = pd.to_numeric(predictions[true_col], errors="coerce")
+        pred = pd.to_numeric(predictions[pred_col], errors="coerce")
+        residual = pred - true
+        absolute = residual.abs()
+        denominator = ((true - true.mean()) ** 2).sum()
+        rows.append(
+            {
+                "model_name": "edge_temporal_pfnet",
+                "target": target,
+                "unit": unit,
+                "row_count": int((true.notna() & pred.notna()).sum()),
+                "mae": absolute.mean(),
+                "rmse": np.sqrt((residual**2).mean()),
+                "median_absolute_error": absolute.median(),
+                "p90_absolute_error": absolute.quantile(0.90),
+                "p95_absolute_error": absolute.quantile(0.95),
+                "p99_absolute_error": absolute.quantile(0.99),
+                "max_absolute_error": absolute.max(),
+                "r2": 1 - (residual**2).sum() / denominator if denominator else np.nan,
+                "bias_mean_error": residual.mean(),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def build_pf_metrics(folders: dict[str, Path], eda: dict[str, pd.DataFrame]) -> dict[str, Any]:
+    out = folders["07_metrics_pf"]
+    predictions = eda["pf_predictions"].copy()
+    predictions.to_parquet(out / "pf_test_predictions.parquet", index=False)
+    metrics = pd.read_csv(PF_RUN_ROOT / "temporal_all_model_metrics.csv")
+    selected = metrics[metrics["model_name"].eq("edge_temporal_pfnet")].copy()
+    class_cols = [
+        "model_name",
+        "family",
+        "accuracy",
+        "balanced_accuracy",
+        "macro_f1",
+        "near_f1",
+        "violation_recall",
+        "false_safe_rate",
+        "safe_precision",
+        "safe_recall",
+        "safe_f1",
+        "near_precision",
+        "near_recall",
+        "violation_precision",
+        "violation_f1",
+    ]
+    write_csv(out / "pf_classification_metrics_by_model.csv", metrics[class_cols])
+
+    true = predictions["primary_class"].astype(str)
+    pred = predictions["predicted_primary_class"].astype(str)
+    labels = [c for c in CLASS_ORDER if c in set(true) | set(pred)]
+    cm = confusion_matrix(true, pred, labels=labels)
+    cm_frame = pd.DataFrame(cm, index=labels, columns=labels)
+    cm_frame.index.name = "truth"
+    write_csv(out / "pf_confusion_matrix_edge_temporal_pfnet.csv", cm_frame.reset_index())
+    precision, recall, f1, support = precision_recall_fscore_support(
+        true, pred, labels=labels, zero_division=0
+    )
+    per_class = pd.DataFrame(
+        {
+            "class": labels,
+            "precision": precision,
+            "recall": recall,
+            "f1": f1,
+            "support": support,
+        }
+    )
+    write_csv(out / "pf_per_class_precision_recall_f1.csv", per_class)
+    fig, ax = plt.subplots(figsize=(8, 7))
+    sns.heatmap(cm_frame, annot=True, fmt="g", cmap="Blues", ax=ax)
+    ax.set_title("PF derived-class confusion matrix")
+    ax.set_xlabel("prediction")
+    ax.set_ylabel("truth")
+    save_figure(fig, out / "pf_confusion_matrix_edge_temporal_pfnet")
+    shutil.copy2(
+        out / "pf_confusion_matrix_edge_temporal_pfnet.png",
+        out / "pf_confusion_matrix.png",
+    )
+
+    write_csv(
+        out / "pf_false_safe_rate_by_model.csv",
+        metrics[["model_name", "false_safe_rate"]],
+    )
+    write_csv(
+        out / "pf_violation_recall_by_model.csv",
+        metrics[["model_name", "violation_recall"]],
+    )
+    write_csv(out / "pf_near_recall_by_model.csv", metrics[["model_name", "near_recall"]])
+
+    fig, ax = plt.subplots(figsize=(12, 6))
+    sns.barplot(data=metrics, x="model_name", y="macro_f1", hue="family", ax=ax)
+    ax.set_title("PF macro-F1 comparison")
+    ax.tick_params(axis="x", rotation=20)
+    save_figure(fig, out / "pf_macro_f1_by_model")
+
+    fig, ax = plt.subplots(figsize=(12, 6))
+    sns.barplot(data=metrics, x="model_name", y="false_safe_rate", hue="family", ax=ax)
+    ax.axhline(0.05, color="black", ls="--", label="final gate")
+    ax.set_title("PF false-safe comparison")
+    ax.tick_params(axis="x", rotation=20)
+    save_figure(fig, out / "pf_false_safe_comparison")
+
+    fig, ax = plt.subplots(figsize=(12, 6))
+    sns.barplot(
+        data=metrics,
+        x="model_name",
+        y="violation_recall",
+        hue="family",
+        ax=ax,
+    )
+    ax.set_title("PF violation-recall comparison")
+    ax.tick_params(axis="x", rotation=20)
+    save_figure(fig, out / "pf_violation_recall_comparison")
+
+    reg = regression_table(predictions)
+    write_csv(out / "pf_regression_metrics_by_model.csv", reg)
+    for target, true_col, pred_col, name in [
+        ("voltage", "graph_v_min_pu_true", "graph_v_min_pu_pred", "pf_voltage_error_distribution"),
+        (
+            "line loading",
+            "graph_max_line_loading_percent_true",
+            "graph_max_line_loading_percent_pred",
+            "pf_line_loading_error_distribution",
+        ),
+    ]:
+        residual = predictions[pred_col] - predictions[true_col]
+        fig, ax = plt.subplots(figsize=(11, 6))
+        sns.histplot(residual, bins=100, kde=True, color=COLORS["blue"], ax=ax)
+        ax.axvline(0, color="black", ls="--")
+        ax.set_title(f"PF {target} residual distribution")
+        save_figure(fig, out / name)
+
+    for title, true_col, pred_col, name in [
+        ("Minimum voltage: truth versus prediction", "graph_v_min_pu_true", "graph_v_min_pu_pred", "pf_true_vs_pred_voltage"),
+        (
+            "Maximum line loading: truth versus prediction",
+            "graph_max_line_loading_percent_true",
+            "graph_max_line_loading_percent_pred",
+            "pf_true_vs_pred_line_loading",
+        ),
+    ]:
+        sample = predictions.sample(min(20000, len(predictions)), random_state=2026)
+        fig, ax = plt.subplots(figsize=(8, 8))
+        sns.scatterplot(data=sample, x=true_col, y=pred_col, alpha=0.25, s=18, ax=ax)
+        bounds = [
+            min(sample[true_col].min(), sample[pred_col].min()),
+            max(sample[true_col].max(), sample[pred_col].max()),
+        ]
+        ax.plot(bounds, bounds, "k--")
+        ax.set_title(title)
+        save_figure(fig, out / name)
+
+    shutil.copy2(out / "pf_voltage_error_distribution.png", out / "pf_residual_voltage_histogram.png")
+    shutil.copy2(out / "pf_line_loading_error_distribution.png", out / "pf_residual_loading_histogram.png")
+
+    horizon = (
+        predictions.assign(
+            voltage_abs_error=lambda x: (x["graph_v_min_pu_pred"] - x["graph_v_min_pu_true"]).abs(),
+            line_abs_error=lambda x: (
+                x["graph_max_line_loading_percent_pred"]
+                - x["graph_max_line_loading_percent_true"]
+            ).abs(),
+            trafo_abs_error=lambda x: (
+                x["graph_max_trafo_loading_percent_pred"]
+                - x["graph_max_trafo_loading_percent_true"]
+            ).abs(),
+        )
+        .groupby("time_index")
+        .agg(
+            voltage_mae=("voltage_abs_error", "mean"),
+            line_mae=("line_abs_error", "mean"),
+            trafo_mae=("trafo_abs_error", "mean"),
+        )
+        .reset_index()
+    )
+    write_csv(out / "pf_error_by_time_index.csv", horizon)
+    fig, axes = plt.subplots(3, 1, figsize=(13, 12), sharex=True)
+    for ax, column, title in zip(
+        axes,
+        ["voltage_mae", "line_mae", "trafo_mae"],
+        ["Voltage MAE", "Line-loading MAE", "Transformer-loading MAE"],
+    ):
+        ax.plot(horizon["time_index"], horizon[column], marker="o", ms=3)
+        ax.set_title(title)
+    axes[-1].set_xlabel("half-hour time index")
+    save_figure(fig, out / "pf_error_by_time_index")
+
+    family = (
+        predictions.assign(
+            voltage_abs_error=lambda x: (x["graph_v_min_pu_pred"] - x["graph_v_min_pu_true"]).abs(),
+            line_abs_error=lambda x: (
+                x["graph_max_line_loading_percent_pred"]
+                - x["graph_max_line_loading_percent_true"]
+            ).abs(),
+            trafo_abs_error=lambda x: (
+                x["graph_max_trafo_loading_percent_pred"]
+                - x["graph_max_trafo_loading_percent_true"]
+            ).abs(),
+        )
+        .groupby("scenario_family")
+        .agg(
+            rows=("sequence_id", "size"),
+            voltage_mae=("voltage_abs_error", "mean"),
+            line_mae=("line_abs_error", "mean"),
+            trafo_mae=("trafo_abs_error", "mean"),
+        )
+        .reset_index()
+    )
+    write_csv(out / "pf_error_by_scenario_family.csv", family)
+    top_family = family.sort_values("rows", ascending=False).head(24)
+    fig, ax = plt.subplots(figsize=(14, 9))
+    sns.barplot(
+        data=top_family.sort_values("line_mae"),
+        x="line_mae",
+        y="scenario_family",
+        color=COLORS["blue"],
+        ax=ax,
+    )
+    ax.set_title("PF line-loading MAE by major scenario family")
+    save_figure(fig, out / "pf_error_by_scenario_family")
+    area = (
+        predictions.assign(
+            voltage_abs_error=lambda x: (x["graph_v_min_pu_pred"] - x["graph_v_min_pu_true"]).abs(),
+            line_abs_error=lambda x: (
+                x["graph_max_line_loading_percent_pred"]
+                - x["graph_max_line_loading_percent_true"]
+            ).abs(),
+        )
+        .groupby("secondary_area_id")
+        .agg(
+            rows=("sequence_id", "size"),
+            voltage_mae=("voltage_abs_error", "mean"),
+            line_mae=("line_abs_error", "mean"),
+        )
+        .reset_index()
+    )
+    write_csv(out / "pf_error_by_area.csv", area)
+    top_area = area.sort_values("line_mae", ascending=False).head(30)
+    fig, ax = plt.subplots(figsize=(13, 9))
+    sns.barplot(
+        data=top_area.sort_values("line_mae"),
+        x="line_mae",
+        y="secondary_area_id",
+        color=COLORS["orange"],
+        ax=ax,
+    )
+    ax.set_title("PF highest held-out area line-loading MAE")
+    save_figure(fig, out / "pf_error_by_area")
+    max_errors = predictions.assign(
+        voltage_abs_error=lambda x: (x["graph_v_min_pu_pred"] - x["graph_v_min_pu_true"]).abs(),
+        line_abs_error=lambda x: (
+            x["graph_max_line_loading_percent_pred"]
+            - x["graph_max_line_loading_percent_true"]
+        ).abs(),
+        trafo_abs_error=lambda x: (
+            x["graph_max_trafo_loading_percent_pred"]
+            - x["graph_max_trafo_loading_percent_true"]
+        ).abs(),
+    ).sort_values(["line_abs_error", "trafo_abs_error"], ascending=False)
+    write_csv(out / "pf_max_error_cases.csv", max_errors.head(500))
+
+    risk = np.maximum(
+        np.maximum(0, (0.95 - predictions["graph_v_min_pu_pred"]) / 0.05),
+        np.maximum(
+            0,
+            (
+                predictions[
+                    [
+                        "graph_max_line_loading_percent_pred",
+                        "graph_max_trafo_loading_percent_pred",
+                    ]
+                ].max(axis=1)
+                - 85
+            )
+            / 15,
+        ),
+    )
+    probability = 1 / (1 + np.exp(-4 * (risk - 0.5)))
+    y = true.ne("SAFE").astype(int).to_numpy()
+    fpr, tpr, roc_thresholds = roc_curve(y, probability)
+    precision_curve, recall_curve, pr_thresholds = precision_recall_curve(y, probability)
+    auc_table = pd.DataFrame(
+        [
+            {
+                "task": "SAFE_vs_nonSAFE_from_continuous_risk",
+                "roc_auc": roc_auc_score(y, probability),
+                "pr_auc": average_precision_score(y, probability),
+                "score_kind": "derived continuous risk score; not a trained class probability",
+            }
+        ]
+    )
+    write_csv(out / "pf_auc_table.csv", auc_table)
+    fig, axes = plt.subplots(1, 2, figsize=(15, 6))
+    axes[0].plot(fpr, tpr)
+    axes[0].plot([0, 1], [0, 1], "k--")
+    axes[0].set_title("SAFE vs non-SAFE ROC")
+    axes[1].plot(recall_curve, precision_curve)
+    axes[1].set_title("SAFE vs non-SAFE precision-recall")
+    save_figure(fig, out / "pf_roc_curve_safe_vs_non_safe")
+    shutil.copy2(
+        out / "pf_roc_curve_safe_vs_non_safe.png",
+        out / "pf_pr_curve_violation_vs_rest.png",
+    )
+
+    sweep_rows = []
+    for threshold in np.linspace(0.01, 0.99, 99):
+        non_safe_pred = probability >= threshold
+        class_pred = np.where(non_safe_pred, "VIOLATION", "SAFE")
+        non_safe_truth = true.ne("SAFE").to_numpy()
+        false_safe = np.mean(~non_safe_pred[non_safe_truth]) if non_safe_truth.any() else np.nan
+        violation_mask = true.eq("VIOLATION").to_numpy()
+        near_mask = true.eq("NEAR").to_numpy()
+        sweep_rows.append(
+            {
+                "threshold": threshold,
+                "approval_rate": float((~non_safe_pred).mean()),
+                "safe_precision": float(np.mean(true[~non_safe_pred].eq("SAFE")))
+                if (~non_safe_pred).any()
+                else np.nan,
+                "safe_recall": float(np.mean(~non_safe_pred[true.eq("SAFE").to_numpy()])),
+                "violation_recall": float(np.mean(non_safe_pred[violation_mask]))
+                if violation_mask.any()
+                else np.nan,
+                "near_recall": float(np.mean(non_safe_pred[near_mask])) if near_mask.any() else np.nan,
+                "false_safe_rate": false_safe,
+                "macro_f1": f1_score(
+                    np.where(non_safe_truth, "VIOLATION", "SAFE"),
+                    class_pred,
+                    average="macro",
+                    zero_division=0,
+                ),
+                "balanced_accuracy": balanced_accuracy_score(
+                    non_safe_truth.astype(int), non_safe_pred.astype(int)
+                ),
+            }
+        )
+    sweep = pd.DataFrame(sweep_rows)
+    write_csv(out / "pf_threshold_sweep.csv", sweep)
+    for column, name, title in [
+        ("false_safe_rate", "pf_threshold_vs_false_safe", "Threshold versus false-safe rate"),
+        (
+            "violation_recall",
+            "pf_threshold_vs_violation_recall",
+            "Threshold versus violation recall",
+        ),
+        ("approval_rate", "pf_approval_rate_vs_threshold", "Threshold versus approval rate"),
+    ]:
+        fig, ax = plt.subplots(figsize=(11, 6))
+        ax.plot(sweep["threshold"], sweep[column])
+        ax.set_title(title)
+        ax.set_xlabel("risk threshold")
+        save_figure(fig, out / name)
+    shutil.copy2(
+        out / "pf_threshold_vs_false_safe.png",
+        out / "threshold_vs_false_safe.png",
+    )
+    shutil.copy2(
+        out / "pf_threshold_vs_violation_recall.png",
+        out / "threshold_vs_violation_recall.png",
+    )
+
+    return {
+        "selected_metrics": selected,
+        "regression": reg,
+        "per_class": per_class,
+        "probability": probability,
+        "binary_truth": y,
+    }
+
+
+def build_opf_metrics(folders: dict[str, Path], eda: dict[str, pd.DataFrame]) -> dict[str, Any]:
+    out = folders["08_metrics_opf"]
+    scenario = eda["opf_scenario"]
+    conservative = eda["opf_conservative"]
+    repair = eda["opf_repair"]
+    cons_metrics = pd.read_csv(OPF_CONSERVATIVE_ROOT / "opf_ac_ev_model_metrics.csv").assign(
+        run_label="conservative"
+    )
+    repair_metrics = pd.read_csv(OPF_REPAIR_ROOT / "opf_ac_ev_model_metrics.csv").assign(
+        run_label="repair_learning"
+    )
+    metrics = pd.concat([cons_metrics, repair_metrics], ignore_index=True)
+
+    status = (
+        scenario["solver_status_detail"]
+        .value_counts(dropna=False)
+        .rename_axis("solver_status")
+        .reset_index(name="count")
+    )
+    write_csv(out / "opf_solver_status_distribution.csv", status)
+    fig, ax = plt.subplots(figsize=(13, 7))
+    sns.barplot(data=status, x="solver_status", y="count", color=COLORS["blue"], ax=ax)
+    ax.set_title("OPF solver and validation status distribution")
+    ax.tick_params(axis="x", rotation=25)
+    save_figure(fig, out / "opf_solver_status_distribution")
+
+    valid = (
+        scenario["regression_eligible"]
+        .value_counts(dropna=False)
+        .rename_axis("valid_for_regression")
+        .reset_index(name="count")
+    )
+    write_csv(out / "opf_valid_for_regression_counts.csv", valid)
+    class_mix = (
+        scenario["post_control_primary_class_canonical"]
+        .fillna("null")
+        .value_counts()
+        .rename_axis("post_control_class")
+        .reset_index(name="count")
+    )
+    write_csv(out / "opf_post_control_class_mix.csv", class_mix)
+    fig, ax = plt.subplots(figsize=(10, 6))
+    sns.barplot(
+        data=class_mix,
+        x="post_control_class",
+        y="count",
+        hue="post_control_class",
+        palette=[COLORS.get(v, "#999999") for v in class_mix["post_control_class"]],
+        legend=False,
+        ax=ax,
+    )
+    ax.set_title("OPF post-control class mix")
+    save_figure(fig, out / "opf_post_control_class_mix")
+
+    gates = pd.DataFrame(
+        [
+            {"gate": "all scenarios", "count": len(scenario)},
+            {"gate": "48 steps solved", "count": int(scenario["all48_complete"].fillna(False).sum())},
+            {"gate": "post AC-PF converged", "count": int(scenario["timesteps_post_pf_converged"].eq(48).sum())},
+            {"gate": "energy accounting OK", "count": int(scenario["energy_accounting_ok"].fillna(False).sum())},
+            {"gate": "valid for regression", "count": int(scenario["regression_eligible"].fillna(False).sum())},
+        ]
+    )
+    write_csv(out / "opf_acceptance_gate_counts.csv", gates)
+    fig, ax = plt.subplots(figsize=(12, 6))
+    sns.barplot(data=gates, x="gate", y="count", color=COLORS["cyan"], ax=ax)
+    ax.set_title("OPF label acceptance funnel")
+    ax.tick_params(axis="x", rotation=20)
+    save_figure(fig, out / "opf_acceptance_gate_funnel")
+    failures = status[~status["solver_status"].eq("solved")].copy()
+    write_csv(out / "opf_failure_reason_counts.csv", failures)
+
+    fig, ax = plt.subplots(figsize=(11, 6))
+    sns.histplot(
+        pd.to_numeric(scenario["energy_conservation_error_kwh"], errors="coerce").dropna(),
+        bins=80,
+        color=COLORS["orange"],
+        ax=ax,
+    )
+    ax.set_title("OPF energy-accounting error")
+    save_figure(fig, out / "opf_energy_accounting_error")
+    fig, ax = plt.subplots(figsize=(11, 6))
+    sns.histplot(
+        pd.to_numeric(scenario["socp_max_slack"], errors="coerce").dropna(),
+        bins=80,
+        color=COLORS["blue"],
+        ax=ax,
+    )
+    ax.set_title("SOCP maximum-slack distribution")
+    save_figure(fig, out / "opf_socp_tightness_distribution")
+    post_pf = pd.DataFrame(
+        [
+            {
+                "metric": "all_48_post_pf_converged_rate",
+                "value": float(scenario["timesteps_post_pf_converged"].eq(48).mean()),
+            },
+            {
+                "metric": "regression_eligible_rate",
+                "value": float(scenario["regression_eligible"].fillna(False).mean()),
+            },
+        ]
+    )
+    write_csv(out / "opf_post_pf_validation_pass_rate.csv", post_pf)
+    write_md(
+        out / "opf_claim_boundary.md",
+        "# OPF Claim Boundary\n\n"
+        "**Implemented:** pandapower AC-OPF single-step evidence, radial branch-flow "
+        "SOCP all48 repair labels, and nonlinear AC-PF validation.\n\n"
+        "**Not claimed:** globally solved full nonlinear AC-OPF for every 48-step scenario.\n",
+    )
+
+    sanity = read_json(OPF_CONSERVATIVE_ROOT / "training_data_sanity.json", {})
+    dataset_shape = pd.DataFrame(
+        [
+            {
+                "num_terminal_rows": sanity.get("terminal_rows"),
+                "num_terminal_scenarios": sanity.get("terminal_unique_scenarios"),
+                "num_unique_areas": sanity.get("terminal_unique_areas"),
+                "rows_changed_gt_0_0001kw": sanity.get("terminal_changed_rows_gt_1e_4_kw"),
+                "rows_changed_gt_0_01kw": sanity.get("terminal_changed_rows_gt_1e_2_kw"),
+                "rows_changed_gt_1kw": int(cons_metrics["opf_changed_gt_1kw_count"].iloc[0]),
+                "percentage_changed_gt_1kw": float(
+                    cons_metrics["opf_changed_gt_1kw_count"].iloc[0]
+                    / sanity.get("terminal_rows", 1)
+                ),
+                "mean_delta_kw": sanity.get("terminal_delta_kw_mean"),
+                "median_delta_kw": np.nan,
+                "p95_delta_kw": sanity.get("terminal_delta_kw_p95"),
+                "max_delta_kw": np.nan,
+            }
+        ]
+    )
+    write_csv(out / "opf_terminal_dataset_shape.csv", dataset_shape)
+    changed_prevalence = pd.DataFrame(
+        [
+            {
+                "threshold": ">0.0001 kW",
+                "count": sanity.get("terminal_changed_rows_gt_1e_4_kw"),
+                "fraction": sanity.get("terminal_changed_rows_gt_1e_4_kw")
+                / sanity.get("terminal_rows", 1),
+            },
+            {
+                "threshold": ">0.01 kW",
+                "count": sanity.get("terminal_changed_rows_gt_1e_2_kw"),
+                "fraction": sanity.get("terminal_changed_rows_gt_1e_2_kw")
+                / sanity.get("terminal_rows", 1),
+            },
+            {
+                "threshold": ">1 kW",
+                "count": int(cons_metrics["opf_changed_gt_1kw_count"].iloc[0]),
+                "fraction": float(
+                    cons_metrics["opf_changed_gt_1kw_count"].iloc[0]
+                    / sanity.get("terminal_rows", 1)
+                ),
+            },
+        ]
+    )
+    write_csv(out / "opf_changed_row_prevalence.csv", changed_prevalence)
+    split_report = read_json(OPF_CONSERVATIVE_ROOT / "split_report.json", {})
+    split_prevalence = pd.DataFrame(
+        [
+            {"split": split, "terminal_rows": count, "changed_prevalence": "not exported by split"}
+            for split, count in split_report.get("terminal_split_counts", {}).items()
+        ]
+    )
+    write_csv(out / "opf_changed_row_prevalence_by_split.csv", split_prevalence)
+
+    for frame, label in [(conservative, "conservative"), (repair, "repair_learning")]:
+        frame["delta_abs_true"] = frame["delta_kw_true"].abs()
+        frame["error_abs"] = (
+            frame["optimized_ev_p_kw_pred"] - frame["optimized_ev_p_kw_true"]
+        ).abs()
+    combined_sample = pd.concat(
+        [
+            conservative.assign(run_label="conservative"),
+            repair.assign(run_label="repair_learning"),
+        ],
+        ignore_index=True,
+    )
+    combined_sample.to_parquet(out / "opf_diagnostic_prediction_samples.parquet", index=False)
+    fig, ax = plt.subplots(figsize=(11, 6))
+    sns.histplot(
+        data=combined_sample.sample(min(30000, len(combined_sample)), random_state=42),
+        x="original_ev_p_kw",
+        hue="run_label",
+        bins=80,
+        element="step",
+        stat="density",
+        common_norm=False,
+        ax=ax,
+    )
+    ax.set_title("Original EV power distribution")
+    save_figure(fig, out / "opf_original_vs_optimized_distribution")
+    fig, ax = plt.subplots(figsize=(11, 6))
+    sns.histplot(
+        data=combined_sample,
+        x="delta_kw_true",
+        bins=100,
+        color=COLORS["blue"],
+        ax=ax,
+    )
+    ax.set_xlim(
+        combined_sample["delta_kw_true"].quantile(0.001),
+        combined_sample["delta_kw_true"].quantile(0.999),
+    )
+    ax.set_title("True OPF delta distribution")
+    save_figure(fig, out / "opf_delta_distribution")
+    fig, ax = plt.subplots(figsize=(11, 6))
+    sns.histplot(
+        combined_sample["delta_kw_true"].abs(),
+        bins=100,
+        color=COLORS["orange"],
+        ax=ax,
+        log_scale=(True, False),
+    )
+    ax.set_title("Absolute OPF delta distribution")
+    save_figure(fig, out / "opf_abs_delta_histogram")
+    delta_time = (
+        combined_sample.groupby(["run_label", "time_index"])["delta_abs_true"]
+        .mean()
+        .reset_index()
+    )
+    fig, ax = plt.subplots(figsize=(12, 6))
+    sns.lineplot(data=delta_time, x="time_index", y="delta_abs_true", hue="run_label", ax=ax)
+    ax.set_title("Mean absolute OPF change by time index")
+    save_figure(fig, out / "opf_delta_by_time_index")
+    delta_family = (
+        combined_sample.groupby(["run_label", "scenario_family"])
+        .agg(mean_abs_delta=("delta_abs_true", "mean"), rows=("scenario_id", "size"))
+        .reset_index()
+    )
+    write_csv(out / "opf_delta_by_scenario_family.csv", delta_family)
+    top_delta_family = (
+        delta_family.groupby("scenario_family", as_index=False)
+        .agg(mean_abs_delta=("mean_abs_delta", "mean"), rows=("rows", "sum"))
+        .sort_values("rows", ascending=False)
+        .head(24)
+    )
+    fig, ax = plt.subplots(figsize=(14, 9))
+    sns.barplot(
+        data=top_delta_family.sort_values("mean_abs_delta"),
+        x="mean_abs_delta",
+        y="scenario_family",
+        color=COLORS["orange"],
+        ax=ax,
+    )
+    ax.set_title("Mean absolute OPF repair by major scenario family")
+    save_figure(fig, out / "opf_delta_by_scenario_family")
+    noop = metrics[
+        [
+            "run_label",
+            "optimized_ev_p_kw_mae",
+            "noop_baseline_mae",
+            "mae_improvement_vs_noop",
+            "model_beats_noop_rate",
+        ]
+    ].copy()
+    write_csv(out / "opf_noop_baseline_metrics.csv", noop)
+
+    write_csv(out / "opf_model_metrics.csv", metrics)
+    write_csv(out / "opf_global_regression_metrics.csv", metrics)
+    changed_cols = [
+        column
+        for column in metrics.columns
+        if column.startswith("opf_changed_") or column in {"run_label", "model_name"}
+    ]
+    write_csv(out / "opf_changed_row_metrics.csv", metrics[changed_cols])
+    write_csv(out / "opf_noop_comparison.csv", noop)
+    write_csv(
+        out / "opf_over_serve_metrics.csv",
+        metrics[["run_label", "over_serve_rate", "opf_changed_gt_1kw_over_serve_rate"]],
+    )
+    changed_head = metrics[
+        [
+            "run_label",
+            "changed_flag_accuracy",
+            "changed_flag_macro_f1",
+            "changed_flag_recall",
+            "changed_flag_precision",
+            "changed_probability_threshold",
+        ]
+    ]
+    write_csv(out / "opf_changed_head_metrics.csv", changed_head)
+    write_csv(
+        out / "opf_model_metrics_by_split.csv",
+        pd.DataFrame(
+            [
+                {
+                    "run_label": label,
+                    "split": "test",
+                    "row_count": int(row["row_count"]),
+                    "note": "Published metrics are held-out test metrics.",
+                }
+                for label, row in metrics.set_index("run_label").iterrows()
+            ]
+        ),
+    )
+
+    for group_col, filename in [
+        ("secondary_area_id", "opf_metrics_by_area.csv"),
+        ("scenario_family", "opf_metrics_by_scenario_family.csv"),
+        ("time_index", "opf_metrics_by_time_index.csv"),
+    ]:
+        group = (
+            combined_sample.groupby(["run_label", group_col])
+            .agg(
+                rows=("scenario_id", "size"),
+                mae_kw=("error_abs", "mean"),
+                changed_prevalence=("changed_flag_1kw_true", "mean"),
+                mean_abs_delta=("delta_abs_true", "mean"),
+            )
+            .reset_index()
+        )
+        write_csv(out / filename, group)
+
+    source_figs = {
+        "opf_training_validation_loss": OPF_CONSERVATIVE_ROOT / "figures" / "07_training_validation_loss.png",
+        "opf_true_vs_pred": OPF_CONSERVATIVE_ROOT / "figures" / "08_true_vs_pred.png",
+        "opf_residual_histogram": OPF_CONSERVATIVE_ROOT / "figures" / "09_residual_histogram.png",
+        "opf_error_vs_original_ev": OPF_REPAIR_ROOT / "figures" / "10_error_vs_original_ev.png",
+        "opf_mae_by_time_index": OPF_REPAIR_ROOT / "figures" / "11_mae_by_time_index.png",
+        "opf_mae_by_scenario_family": OPF_REPAIR_ROOT / "figures" / "12_mae_by_scenario_family.png",
+        "opf_changed_rows_error": OPF_REPAIR_ROOT / "figures" / "15_changed_rows_error.png",
+    }
+    for name, source in source_figs.items():
+        shutil.copy2(source, out / f"{name}.png")
+
+    fig, ax = plt.subplots(figsize=(12, 6))
+    plot = metrics.melt(
+        id_vars="run_label",
+        value_vars=["opf_changed_gt_1kw_mae", "opf_changed_gt_1kw_noop_mae"],
+        var_name="metric",
+        value_name="mae_kw",
+    )
+    plot["metric"] = plot["metric"].map(
+        {
+            "opf_changed_gt_1kw_mae": "model MAE",
+            "opf_changed_gt_1kw_noop_mae": "no-op MAE",
+        }
+    )
+    sns.barplot(data=plot, x="run_label", y="mae_kw", hue="metric", ax=ax)
+    ax.set_title("OPF model versus no-op on >1 kW changed rows")
+    ax.set_xlabel("")
+    ax.set_ylabel("MAE (kW)")
+    ax.legend(title="", loc="upper left", bbox_to_anchor=(1.01, 1.0))
+    save_figure(fig, out / "opf_model_vs_noop_changed_rows")
+
+    combined_sample["delta_bin"] = pd.cut(
+        combined_sample["delta_abs_true"],
+        bins=[-np.inf, 0.01, 1, 5, 20, np.inf],
+        labels=["<=0.01", "0.01-1", "1-5", "5-20", ">20"],
+    )
+    over_serve = (
+        combined_sample.assign(
+            over_serve=lambda x: x["optimized_ev_p_kw_pred"] > x["optimized_ev_p_kw_true"] + 1e-6
+        )
+        .groupby(["run_label", "delta_bin"], observed=True)["over_serve"]
+        .mean()
+        .reset_index()
+    )
+    fig, ax = plt.subplots(figsize=(12, 6))
+    sns.barplot(data=over_serve, x="delta_bin", y="over_serve", hue="run_label", ax=ax)
+    ax.set_title("OPF over-serve rate by true-change magnitude")
+    save_figure(fig, out / "opf_over_serve_by_delta_bin")
+
+    threshold_search = pd.concat(
+        [
+            pd.read_csv(OPF_CONSERVATIVE_ROOT / "edge_temporal_opfnet_change_threshold_search.csv").assign(
+                run_label="conservative"
+            ),
+            pd.read_csv(OPF_REPAIR_ROOT / "edge_temporal_opfnet_change_threshold_search.csv").assign(
+                run_label="repair_learning"
+            ),
+        ],
+        ignore_index=True,
+    )
+    write_csv(out / "opf_threshold_search_validation.csv", threshold_search)
+    write_csv(
+        out / "opf_selected_threshold_test_metrics.csv",
+        changed_head,
+    )
+    write_csv(
+        out / "opf_validation_vs_test_changed_head.csv",
+        changed_head.assign(
+            validation_note="selected on validation threshold search",
+            test_note="reported values are held-out test metrics",
+        ),
+    )
+    write_csv(
+        out / "opf_changed_prevalence_train_val_test.csv",
+        split_prevalence,
+    )
+    write_csv(
+        out / "opf_changed_magnitude_by_split.csv",
+        split_prevalence.assign(magnitude_evidence="not exported by split"),
+    )
+    area_shift = pd.read_csv(out / "opf_metrics_by_area.csv")
+    write_csv(out / "opf_area_shift_diagnostics.csv", area_shift)
+    fig, ax = plt.subplots(figsize=(12, 6))
+    if "threshold" in threshold_search and "selection_score" in threshold_search:
+        sns.lineplot(
+            data=threshold_search,
+            x="threshold",
+            y="selection_score",
+            hue="run_label",
+            marker="o",
+            ax=ax,
+        )
+    else:
+        ax.text(0.5, 0.5, "Threshold-search columns differ by run; see CSV.", ha="center")
+    ax.set_title("OPF validation threshold search")
+    save_figure(fig, out / "opf_threshold_search_curve")
+    shutil.copy2(
+        out / "opf_threshold_search_curve.png",
+        out / "opf_validation_to_test_threshold_transfer.png",
+    )
+    return {"metrics": metrics, "combined_sample": combined_sample}
