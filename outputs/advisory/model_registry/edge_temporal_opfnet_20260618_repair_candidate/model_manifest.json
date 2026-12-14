@@ -1,0 +1,48 @@
+{
+  "acceptance_status": "unaccepted",
+  "adapter_kind": "temporal_checkpoint",
+  "artifact_hash": "sha256:8e820ba2554f59c8087de92cdaee8e3fafd040e607bbf1b3153329381ff433ec",
+  "artifact_uri": "edge_temporal_opfnet_20260618_repair_candidate/edge_temporal_opfnet.pt",
+  "data_manifest_id": "opf_ac_ev_surrogate_full_20260618T060252Z",
+  "feature_schema_hash": "0e853ecbe08311d2",
+  "generated_at_utc": "2026-06-18T06:21:54.158540+00:00",
+  "limitations": [
+    "Repair-model candidate only; not an active primary PF advisory model.",
+    "Meaningful-change slices do not yet reliably outperform the no-op baseline.",
+    "Scenario-level repair research must not be presented as a station-level schedule."
+  ],
+  "metrics": {
+    "dataset_root": "data/digital_twin_outputs/training_datasets/opf_ac_ev_surrogate/full_20260616T031533Z",
+    "diagnostic_figure_count": 15,
+    "metric_rows": 1,
+    "run_mode": "full",
+    "run_root": "data/digital_twin_outputs/surrogate_outputs/opf_ac_ev/runs/opf_ac_ev_surrogate_full_20260618T060252Z",
+    "scenario_rows": 132800,
+    "selected_models": [
+      "edge_temporal_opfnet"
+    ],
+    "skipped": [],
+    "tensorboard_log_dir": "data/digital_twin_outputs/surrogate_outputs/opf_ac_ev/runs/opf_ac_ev_surrogate_full_20260618T060252Z/tensorboard",
+    "terminal_rows": 4667284,
+    "train_model_suite": "selected"
+  },
+  "model_id": "edge_temporal_opfnet_20260618_repair_candidate",
+  "model_role": "repair_candidate",
+  "model_tier": "proof",
+  "promotion_status": "candidate",
+  "source_kind": "surrogate",
+  "split_integrity": {
+    "area_count": 3765,
+    "leakage_free": true,
+    "split_counts": {
+      "test": 20220,
+      "train": 93092,
+      "validation": 19488
+    },
+    "terminal_split_counts": {
+      "test": 737538,
+      "train": 3166557,
+      "validation": 763189
+    }
+  }
+}
