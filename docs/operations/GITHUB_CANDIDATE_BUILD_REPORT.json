@@ -1,0 +1,160 @@
+{
+  "created_at_utc": "2026-08-06T17:42:37.459930+00:00",
+  "source_root": "<local source workspace>",
+  "target_root": ".",
+  "copied": [
+    ".dockerignore",
+    ".gitignore",
+    "pyproject.toml",
+    "package.json",
+    "package-lock.json",
+    "docker-compose.advisory.yml",
+    "docker-compose.digitalocean.yml",
+    ".env.example",
+    {
+      "tree": "docker",
+      "to": "docker",
+      "files": 10,
+      "skipped": 0
+    },
+    {
+      "tree": "dashboard",
+      "to": "dashboard",
+      "files": 90,
+      "skipped": 96508
+    },
+    {
+      "tree": "scripts",
+      "to": "scripts",
+      "files": 154,
+      "skipped": 200
+    },
+    {
+      "tree": "src",
+      "to": "src",
+      "files": 109,
+      "skipped": 448
+    },
+    {
+      "tree": "tests",
+      "to": "tests",
+      "files": 85,
+      "skipped": 195
+    },
+    {
+      "tree": "config",
+      "to": "config",
+      "files": 4,
+      "skipped": 0
+    },
+    {
+      "tree": "configs",
+      "to": "configs",
+      "files": 1,
+      "skipped": 0
+    },
+    {
+      "tree": "canonicalization_lib",
+      "to": "canonicalization_lib",
+      "files": 2,
+      "skipped": 2
+    },
+    {
+      "tree": "rootbox",
+      "to": "rootbox",
+      "files": 12,
+      "skipped": 4
+    },
+    {
+      "tree": "schema",
+      "to": "schema",
+      "files": 2,
+      "skipped": 0
+    },
+    {
+      "tree": "specs",
+      "to": "specs",
+      "files": 2,
+      "skipped": 0
+    },
+    {
+      "tree": "tools",
+      "to": "tools",
+      "files": 17,
+      "skipped": 4
+    },
+    {
+      "tree": "apps",
+      "to": "apps",
+      "files": 1,
+      "skipped": 0
+    },
+    {
+      "tree": "packages",
+      "to": "packages",
+      "files": 1,
+      "skipped": 0
+    },
+    {
+      "tree": "pipelines",
+      "to": "pipelines",
+      "files": 1,
+      "skipped": 0
+    },
+    {
+      "tree": "implementation_root/advisory_service",
+      "files": 37,
+      "skipped": 66
+    },
+    {
+      "tree": "implementation_root/config",
+      "files": 2,
+      "skipped": 0
+    },
+    {
+      "tree": "implementation_root/label_bank",
+      "files": 8,
+      "skipped": 0
+    },
+    {
+      "tree": "implementation_root/model_validation",
+      "files": 2,
+      "skipped": 2
+    },
+    {
+      "tree": "implementation_root/opf",
+      "files": 4,
+      "skipped": 3
+    },
+    {
+      "tree": "implementation_root/scenario_factory",
+      "files": 47,
+      "skipped": 234
+    },
+    {
+      "tree": "implementation_root/solver",
+      "files": 51,
+      "skipped": 142
+    },
+    {
+      "tree": "implementation_root/surrogate",
+      "files": 52,
+      "skipped": 889
+    },
+    {
+      "tree": "implementation_root/tools",
+      "files": 4,
+      "skipped": 0
+    },
+    {
+      "tree": "implementation_root/validation",
+      "files": 17,
+      "skipped": 8
+    }
+  ],
+  "notes": [
+    "This report records the initial August source import. Later release work bundled only the selected advisory registry and rejected fallback fixture. Use data/remote_artifacts.manifest.json and an ignored local .env for restoration/mounting."
+  ],
+  "candidate_size_bytes": 15592761,
+  "candidate_size_mib": 14.87
+}
