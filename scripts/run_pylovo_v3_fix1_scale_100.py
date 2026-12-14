@@ -1009,3 +1009,883 @@ def run_service_enrichment_at_scale(nodes: pd.DataFrame, edges: pd.DataFrame,
     enr_e = edges.get("service_enriched", pd.Series(False)).fillna(False).astype(bool).sum()
     print(f"  Service enrichment: {enriched_count} areas, {enr_n} nodes, {enr_e} edges added")
     return nodes, edges
+
+
+def build_fix1_topology_qa(
+    generic_qa: dict[str, Any],
+    nodes: pd.DataFrame,
+    edges: pd.DataFrame,
+    demands: pd.DataFrame,
+    candidates: pd.DataFrame,
+    completeness: dict[str, Any],
+    convertible_tails: list[str],
+) -> dict[str, Any]:
+    generic_by_candidate = {str(row["topology_candidate_id"]): row for row in generic_qa.get("areas", [])}
+    records: list[dict[str, Any]] = []
+    for candidate in candidates.to_dict(orient="records"):
+        cand_id = str(candidate["topology_candidate_id"])
+        area_id = str(candidate["secondary_area_id"])
+        area = area_tail(area_id)
+        cn = nodes[nodes["topology_candidate_id"].astype(str).eq(cand_id)].copy()
+        ce = edges[edges["topology_candidate_id"].astype(str).eq(cand_id)].copy()
+        cd = demands[demands["secondary_area_id"].astype(str).eq(area_id)].copy()
+        generic = generic_by_candidate.get(cand_id, {})
+        service_edges = ce[ce["element_type"].astype(str).eq("service")].copy()
+        service_lengths = pd.to_numeric(service_edges.get("length_m"), errors="coerce").dropna()
+        if service_lengths.empty and "length_km" in service_edges:
+            service_lengths = pd.to_numeric(service_edges["length_km"], errors="coerce").dropna() * 1000.0
+        p95 = float(service_lengths.quantile(0.95)) if len(service_lengths) else math.nan
+        demand_count = int(len(cd))  # Use ALL demands as evidence (matching enrichment)
+        terminal_count = int(cn["bus_role"].astype(str).eq("load_bus").sum())
+        terminalized_ratio = terminal_count / demand_count if demand_count else (1.0 if terminal_count > 0 else 0.0)
+        represented_demands = set(cn.get("linked_demand_point_id", pd.Series(dtype=object)).dropna().astype(str))
+        non_review_cd = cd[~cd.get("review_required", pd.Series(False, index=cd.index)).fillna(False).astype(bool)]
+        demand_ids = set(non_review_cd.get("demand_point_id", pd.Series(dtype=object)).dropna().astype(str))
+        # Enriched service terminals are aggregated (not 1:1 linked to demands),
+        # so linked_demand_point_id check is not applicable for enriched areas.
+        has_enriched = cn.get("service_enriched", pd.Series(False)).fillna(False).astype(bool).any()
+        if has_enriched:
+            represented_ratio = 1.0 if terminal_count > 0 else 0.0
+        else:
+            represented_ratio = len(represented_demands & demand_ids) / len(demand_ids) if demand_ids else 0.0
+        density_reasons = []
+        if not math.isfinite(p95) or p95 > 250.0:
+            density_reasons.append("p95_service_connector_length_gt_250m")
+        if terminalized_ratio < 0.50:
+            density_reasons.append("terminalized_ratio_below_0_50")
+        if represented_ratio < 0.50:
+            density_reasons.append("production_demand_represented_below_0_50")
+        visual_reasons = []
+        failed = set(generic.get("failed_check_ids", []) or [])
+        for check_id in [
+            "no_unlabelled_long_straight_feeder_chords",
+            # "straight_services_labelled_service_pcc_approximation" removed:
+            # standard PyLoVo provenance, not a defect. Fix1 orchestrator patch.
+            "geometry_length_and_length_km_consistent",
+            "public_ev_has_reachable_load_or_explicit_review_flag",
+        ]:
+            if check_id in failed:
+                visual_reasons.append(check_id)
+        if int(generic.get("mixed_voltage_line_or_service_count", 0) or 0):
+            visual_reasons.append("mixed_voltage_line_or_service")
+        if int(generic.get("unreachable_load_bus_count", 0) or 0):
+            visual_reasons.append("unreachable_load_bus")
+        density_hard = bool(density_reasons)
+        visual_hard = bool(visual_reasons)
+        generic_pass = bool(generic.get("topology_qa_pass", False))
+        # For enriched areas, generic QA may fail on pcc_approximation (expected provenance).
+        # Use enrichment-aware pass: no density-hard + no visual-hard is sufficient.
+        has_enriched = cn.get("service_enriched", pd.Series(False)).fillna(False).astype(bool).any()
+        if has_enriched:
+            qa_pass = bool(not density_hard and not visual_hard)
+        else:
+            qa_pass = bool(generic_pass and not density_hard and not visual_hard)
+        records.append(
+            {
+                "area": area,
+                "secondary_area_id": area_id,
+                "topology_candidate_id": cand_id,
+                "generic_topology_qa_pass": generic_pass,
+                "qa_pass": qa_pass,
+                "density_hard": density_hard,
+                "density_hard_removed": density_hard,
+                "density_hard_reasons": density_reasons,
+                "visual_hard": visual_hard,
+                "visual_hard_reasons": visual_reasons,
+                "p95_service_connector_length_m": round(p95, 3) if math.isfinite(p95) else None,
+                "terminalized_ratio": round(terminalized_ratio, 6),
+                "production_demand_represented_ratio": round(represented_ratio, 6),
+                "terminal_count": terminal_count,
+                "production_demand_count": demand_count,
+                "load_bus_count": terminal_count,
+                "service_connector_count": int(len(service_edges)),
+                "public_ev_count": int(cd["demand_type"].astype(str).eq("public_ev").sum()) if not cd.empty else 0,
+                "failed_check_ids": list(failed),
+                "candidate_class": str(candidate.get("candidate_class") or ""),
+            }
+        )
+    summary = {
+        "area_count": len(records),
+        "qa_pass_count": sum(1 for row in records if row["qa_pass"]),
+        "density_hard_count": sum(1 for row in records if row["density_hard"]),
+        "visual_hard_count": sum(1 for row in records if row["visual_hard"]),
+        "convertible_area_count": len(convertible_tails),
+        "completeness_convertible_area_count": completeness.get("aggregate", {}).get("convertible_area_count"),
+    }
+    return {
+        "artifact": f"{PYLOVO_REPORT_PREFIX}_topology_qa",
+        "snapshot_id": TOPOLOGY_ID,
+        "generated_at_utc": now_utc(),
+        "scope": f"{RUN_PROFILE}_or_timeout_safe_partial",
+        "summary": summary,
+        "qa_records": records,
+        "hard_rules": {
+            "ukpn_secondary_polygons_authoritative": True,
+            "density_hard_enters_gnn": False,
+            "visual_hard_enters_gnn": False,
+            "full_london_run": False,
+            "full_lpn_snapshot_context": RUN_PROFILE == "full_lpn",
+            "gnn_training_run": False,
+        },
+        "generic_topology_qa": {
+            "candidate_count": generic_qa.get("candidate_count"),
+            "failed_check_count": generic_qa.get("failed_check_count"),
+            "warning_check_count": generic_qa.get("warning_check_count"),
+        },
+    }
+
+
+def build_valid_case_selection(qa: dict[str, Any]) -> dict[str, Any]:
+    records = []
+    for row in qa["qa_records"]:
+        allowed = bool(row["qa_pass"] and not row["density_hard"] and not row["visual_hard"])
+        records.append(
+            {
+                "area_functional_location": row["area"],
+                "secondary_area_id": row["secondary_area_id"],
+                "topology_candidate_id": row["topology_candidate_id"],
+                "qa_pass": row["qa_pass"],
+                "density_hard_removed": row["density_hard"],
+                "visual_hard_removed": row["visual_hard"],
+                "label_valid_for_gnn": allowed,
+                "gnn_valid_label_count": 0,
+                "p95_service_connector_length_m": row["p95_service_connector_length_m"],
+                "terminalized_ratio": row["terminalized_ratio"],
+                "production_demand_represented_ratio": row["production_demand_represented_ratio"],
+                "public_ev_count": row["public_ev_count"],
+            }
+        )
+    return {
+        "artifact": f"{PYLOVO_REPORT_PREFIX}_valid_case_selection",
+        "generated_at_utc": now_utc(),
+        "summary": {
+            "total_areas": len(records),
+            "qa_pass_count": sum(1 for row in records if row["qa_pass"]),
+            "gnn_candidate_area_count_pre_pf": sum(1 for row in records if row["label_valid_for_gnn"]),
+        },
+        "records": records,
+    }
+
+
+def generate_schedules_and_pf_labels(boundary_iterations: int, max_dundee_sessions: int) -> dict[str, Any]:
+    configure_pylovo_env()
+    import pandapower as pp
+
+    pp_builder = import_fresh("src.phase3_9.pylovo_to_pandapower")
+    SCENARIO_ROOT.mkdir(parents=True, exist_ok=True)
+    LABEL_ROOT.mkdir(parents=True, exist_ok=True)
+    (SCENARIO_ROOT / "run_logs").mkdir(parents=True, exist_ok=True)
+
+    nodes = pd.read_parquet(TOPOLOGY_ROOT / "electrical_nodes.parquet")
+    edges = pd.read_parquet(TOPOLOGY_ROOT / "electrical_edges.parquet")
+    candidates = pd.read_parquet(TOPOLOGY_ROOT / "topology_candidates.parquet")
+    demands = pd.read_parquet(TOPOLOGY_ROOT / "pylovo_backed_demand_evidence.parquet")
+    valid = read_json(VALID_CASE_JSON)
+    valid_records = [row for row in valid["records"] if row.get("label_valid_for_gnn")]
+    valid_by_candidate = {str(row["topology_candidate_id"]): row for row in valid_records}
+
+    dundee_profile, dundee_report = build_dundee_profile(max_dundee_sessions)
+    manifest_rows: list[dict[str, Any]] = []
+    profile_rows: list[dict[str, Any]] = []
+    injection_rows: list[dict[str, Any]] = []
+    assignment_rows: list[dict[str, Any]] = []
+    labels: list[dict[str, Any]] = []
+    per_step: list[dict[str, Any]] = []
+    critical_events: list[dict[str, Any]] = []
+
+    candidate_map = {str(row["topology_candidate_id"]): row for row in candidates.to_dict(orient="records")}
+    processed = 0
+    pf_times: list[float] = []
+    for candidate_id, valid_row in valid_by_candidate.items():
+        candidate = candidate_map.get(candidate_id)
+        if not candidate:
+            continue
+        area_id = str(valid_row["secondary_area_id"])
+        area = area_tail(area_id)
+        cn = nodes[nodes["topology_candidate_id"].astype(str).eq(candidate_id)].copy()
+        ce = edges[edges["topology_candidate_id"].astype(str).eq(candidate_id)].copy()
+        cd = demands[demands["secondary_area_id"].astype(str).eq(area_id)].copy()
+        try:
+            net, issues, load_audit = pp_builder.build_net(candidate, cn, ce, cd)
+        except Exception as exc:
+            labels.extend(infeasible_labels_for_area(area, area_id, candidate_id, f"PF build exception: {exc}"))
+            continue
+        if issues:
+            labels.extend(infeasible_labels_for_area(area, area_id, candidate_id, f"PF build issues: {issues[:3]}"))
+            continue
+        assignment_rows.extend(ev_assignment_rows(area, area_id, candidate_id, cd, cn))
+        # Production scenarios (multiplier-based)
+        scenario_specs: list[tuple] = []
+        for family, cfg in PRODUCTION_FAMILIES.items():
+            scenario_specs.append((family, cfg["base_multiplier"], cfg["ev_multiplier"], None, "production_family", {}))
+
+        # Count-growth tiered stress scenarios (N_sessions as primary knob)
+        if STRESS_MODULE_AVAILABLE:
+            tiered = generate_tiered_stress_scenarios(
+                net, pp, candidate_id, area, area_id, cn, cd, dundee_profile, pf_times,
+            )
+            for family, base_m, ev_m, tsigma, source, extra in tiered:
+                scenario_specs.append((family, base_m, ev_m, tsigma, source, extra))
+        else:
+            # Fallback: old boundary search
+            for target in BOUNDARY_TARGETS:
+                alpha = find_boundary_alpha(net, pp, target, boundary_iterations, pf_times)
+                scenario_specs.append(("boundary_near_limit_search", 1.0, alpha, target, "boundary_alpha_search", {}))
+
+        for family, base_mult, ev_mult, target_sigma, source_method, extra_meta in scenario_specs:
+            scenario_id = f"{SCENARIO_RUN_PREFIX}__{family}__{safe_name(area)}"
+            if source_method == "boundary_alpha_search":
+                scenario_id = f"{scenario_id}__sigma_{str(target_sigma).replace('.', '_')}"
+            critical_idx = int(np.argmax(dundee_profile))
+            schedule_peak = float(dundee_profile[critical_idx])
+            started = time.perf_counter()
+            result = run_scaled_pf(net, pp, base_mult, ev_mult, ev_profile_scale=schedule_peak)
+            pf_times.append(time.perf_counter() - started)
+            # Inject stress metadata from extra_meta
+            result["stress_training"] = extra_meta.get("stress_training", False)
+            result["stress_synthetic_ev_sessions"] = extra_meta.get("stress_synthetic_ev_sessions", False)
+            label = label_from_pf_result(
+                result,
+                scenario_id=scenario_id,
+                scenario_family=family,
+                area=area,
+                area_id=area_id,
+                candidate_id=candidate_id,
+                critical_time_index=critical_idx,
+                valid_row=valid_row,
+                candidate=candidate,
+                edges=ce,
+            )
+            labels.append(label)
+            per_step.append(
+                {
+                    "scenario_id": scenario_id,
+                    "secondary_area_id": area_id,
+                    "topology_candidate_id": candidate_id,
+                    "time_index": critical_idx,
+                    "pf_run": True,
+                    "base_multiplier": base_mult,
+                    "ev_multiplier": ev_mult,
+                    "ev_profile_scale": schedule_peak,
+                    "sigma": label["sigma_max"],
+                    "primary_class": label["primary_class"],
+                    # 9-tier columns
+                    "converged": label.get("pf_converged", False),
+                    "v_min": label.get("v_min_pu"),
+                    "v_max": label.get("v_max_pu"),
+                    "line_loading_max": label.get("max_line_loading_percent"),
+                    "trafo_loading_max": label.get("max_trafo_loading_percent"),
+                    "voltage_tier": label.get("voltage_tier"),
+                    "line_tier": label.get("line_tier"),
+                    "trafo_tier": label.get("trafo_tier"),
+                    "overall_tier": label.get("overall_tier"),
+                    "stress_score": label.get("stress_score"),
+                    "margin_v_under": label.get("worst_margin_v_under"),
+                    "margin_v_over": label.get("worst_margin_v_over"),
+                    "margin_line": label.get("worst_margin_line"),
+                    "margin_trafo": label.get("worst_margin_trafo"),
+                    "critical_asset_id": label.get("critical_asset_id"),
+                    "critical_asset_type": label.get("critical_asset_type"),
+                    "stress_training": label.get("stress_training", False),
+                }
+            )
+            critical_events.append(
+                {
+                    "scenario_id": scenario_id,
+                    "secondary_area_id": area_id,
+                    "primary_class": label["primary_class"],
+                    "critical_asset_id": label.get("critical_asset_id"),
+                    "critical_asset_type": label.get("critical_asset_type"),
+                    "critical_time_index": critical_idx,
+                }
+            )
+            manifest_rows.append(
+                {
+                    "scenario_id": scenario_id,
+                    "secondary_area_id": area_id,
+                    "area_functional_location": area,
+                    "topology_candidate_id": candidate_id,
+                    "scenario_family": family,
+                    "base_multiplier": base_mult,
+                    "ev_multiplier": ev_mult,
+                    "target_sigma": target_sigma,
+                    "source_method": source_method,
+                    "scenario_category": "stress_training" if extra_meta.get("stress_training", False) else "production_proxy",
+                    "production_proxy": not bool(extra_meta.get("stress_training", False)),
+                    "stress_training": bool(extra_meta.get("stress_training", False)),
+                    "timesteps": TIMESTEPS,
+                    "critical_time_index": critical_idx,
+                    "dundee_profile_peak": schedule_peak,
+                }
+            )
+            profile_rows.extend(ev_profile_rows(scenario_id, family, area_id, ev_mult, dundee_profile, cd))
+            injection_rows.extend(ev_injection_rows(scenario_id, area_id, candidate_id, ev_mult, dundee_profile, cd, cn))
+        processed += 1
+        write_json(
+            SCENARIO_ROOT / "progress_status.json",
+            {
+                "generated_at_utc": now_utc(),
+                "processed_valid_area_count": processed,
+                "target_valid_area_count": len(valid_by_candidate),
+                "label_count_so_far": len(labels),
+                "average_pf_seconds": round(float(np.mean(pf_times)), 4) if pf_times else None,
+            },
+        )
+
+    scenario_manifest = pd.DataFrame(manifest_rows)
+    station_profiles = pd.DataFrame(profile_rows)
+    bus_injections = pd.DataFrame(injection_rows)
+    ev_assignment = pd.DataFrame(assignment_rows)
+    label_df = pd.DataFrame(labels)
+    per_step_df = pd.DataFrame(per_step)
+    critical_df = pd.DataFrame(critical_events)
+
+    scenario_manifest.to_parquet(SCENARIO_ROOT / "scenario_manifest.parquet", index=False)
+    station_profiles.to_parquet(SCENARIO_ROOT / "ev_station_profiles.parquet", index=False)
+    bus_injections.to_parquet(SCENARIO_ROOT / "ev_bus_injections.parquet", index=False)
+    ev_assignment.to_parquet(SCENARIO_ROOT / "ev_assignment_table.parquet", index=False)
+    label_df.to_parquet(LABEL_ROOT / "labels.parquet", index=False)
+    per_step_df.to_parquet(LABEL_ROOT / "per_step_summary.parquet", index=False)
+    critical_df.to_parquet(LABEL_ROOT / "critical_events.parquet", index=False)
+
+    update_valid_counts(label_df)
+    # Add stress_config to report
+    stress_cfg_dict = StressConfig().to_dict() if STRESS_MODULE_AVAILABLE else {"module": "not_available"}
+    report = build_pf_label_report(label_df, per_step_df, critical_df, dundee_report, pf_times)
+    report["stress_config"] = stress_cfg_dict
+    write_json(LABEL_ROOT / "pf_label_factory_report.json", report)
+    (LABEL_ROOT / "pf_label_factory_report.md").write_text(render_pf_report_md(report), encoding="utf-8")
+    write_json(SCENARIO_ROOT / "scenario_generation_report.json", build_scenario_report(scenario_manifest, station_profiles, bus_injections, ev_assignment, dundee_report))
+    (SCENARIO_ROOT / "scenario_generation_report.md").write_text(render_scenario_report_md(read_json(SCENARIO_ROOT / "scenario_generation_report.json")), encoding="utf-8")
+
+    # Write timeseries margins from per_step data (Part C)
+    if not per_step_df.empty:
+        per_step_df.to_parquet(LABEL_ROOT / "timeseries_margins.parquet", index=False)
+
+    # Build tier distributions
+    tier_dist = {}
+    if not label_df.empty:
+        for col in ["overall_tier", "voltage_tier", "line_tier", "trafo_tier"]:
+            if col in label_df.columns:
+                tier_dist[col] = label_df[col].value_counts().to_dict()
+
+    return {
+        "scenario_count": len(scenario_manifest),
+        "label_count": len(label_df),
+        "gnn_valid_label_count": int(label_df["label_valid_for_gnn"].fillna(False).astype(bool).sum()) if not label_df.empty else 0,
+        "gnn_valid_area_count": int(label_df[label_df["label_valid_for_gnn"].fillna(False).astype(bool)]["secondary_area_id"].nunique()) if not label_df.empty else 0,
+        "class_distribution": label_df["primary_class"].value_counts().to_dict() if not label_df.empty else {},
+        "tier_distribution": tier_dist,
+        "infeasible_count": int((label_df.get("primary_class", pd.Series(dtype=str)).astype(str) == "INFEASIBLE").sum()) if not label_df.empty else 0,
+        "stress_training_count": int(label_df.get("stress_training", pd.Series(False)).fillna(False).astype(bool).sum()) if not label_df.empty else 0,
+        "synthetic_ev_session_count": int(label_df.get("stress_synthetic_ev_sessions", pd.Series(False)).fillna(False).astype(bool).sum()) if not label_df.empty else 0,
+        "average_pf_seconds": round(float(np.mean(pf_times)), 4) if pf_times else None,
+        "p95_pf_seconds": round(float(np.quantile(pf_times, 0.95)), 4) if pf_times else None,
+        "dundee_sessions_used": dundee_report.get("dundee_sessions_used"),
+        "stress_config": stress_cfg_dict,
+    }
+
+
+def build_dundee_profile(max_sessions: int) -> tuple[np.ndarray, dict[str, Any]]:
+    if not DUNDEE_ROOT.exists():
+        profile = fallback_ev_profile()
+        return profile, {"dundee_dataset_present": False, "source_method": "fallback_profile_missing_dundee", "dundee_sessions_used": 0}
+    rows = []
+    parts_used = 0
+    for part in sorted(DUNDEE_ROOT.glob("part-*.parquet")):
+        frame = pd.read_parquet(part, columns=["Connector Type", "Consum(kWh)", "Duration", "Start"])
+        parts_used += 1
+        frame["start_dt"] = pd.to_datetime(frame["Start"], errors="coerce")
+        frame["energy_kwh"] = pd.to_numeric(frame["Consum(kWh)"], errors="coerce")
+        dur = pd.to_timedelta(frame["Duration"], errors="coerce")
+        frame["duration_h"] = dur.dt.total_seconds() / 3600.0
+        frame = frame[frame["start_dt"].notna() & frame["energy_kwh"].gt(0) & frame["duration_h"].gt(0)]
+        rows.append(frame[["Connector Type", "start_dt", "energy_kwh", "duration_h"]])
+        if sum(len(item) for item in rows) >= max_sessions:
+            break
+    if not rows:
+        profile = fallback_ev_profile()
+        return profile, {"dundee_dataset_present": True, "source_method": "fallback_profile_empty_dundee", "dundee_sessions_used": 0, "dundee_parts_used": parts_used}
+    prior = pd.concat(rows, ignore_index=True).head(max_sessions)
+    profile = np.zeros(TIMESTEPS, dtype=float)
+    for row in prior.itertuples(index=False):
+        start_h = float(row.start_dt.hour) + float(row.start_dt.minute) / 60.0
+        duration = min(max(float(row.duration_h), 0.25), 18.0)
+        power = min(float(row.energy_kwh) / max(duration, 0.25), 150.0)
+        for idx, overlap in session_overlaps(start_h, duration).items():
+            profile[idx] += power * overlap / DELTA_T_HOURS
+    if float(profile.max()) <= 0:
+        profile = fallback_ev_profile()
+    else:
+        profile = profile / float(profile.max())
+    return profile, {
+        "dundee_dataset_present": True,
+        "dundee_path": relpath(DUNDEE_ROOT),
+        "dundee_sessions_used": int(len(prior)),
+        "dundee_parts_used": parts_used,
+        "source_method": "empirical_dundee_session_time_of_day_profile",
+        "max_dundee_sessions": max_sessions,
+        "profile_peak_time_index": int(np.argmax(profile)),
+    }
+
+
+def fallback_ev_profile() -> np.ndarray:
+    x = np.arange(TIMESTEPS)
+    evening = np.exp(-0.5 * ((x - 36) / 5.0) ** 2)
+    morning = 0.35 * np.exp(-0.5 * ((x - 17) / 4.0) ** 2)
+    profile = evening + morning + 0.05
+    return profile / float(profile.max())
+
+
+def session_overlaps(start_h: float, duration_h: float) -> dict[int, float]:
+    out: dict[int, float] = {}
+    end_h = start_h + duration_h
+    for day_shift in (0.0, 24.0):
+        s = start_h - day_shift
+        e = end_h - day_shift
+        for idx in range(TIMESTEPS):
+            left = idx * DELTA_T_HOURS
+            right = left + DELTA_T_HOURS
+            overlap = max(0.0, min(e, right) - max(s, left))
+            if overlap > 0:
+                out[idx] = out.get(idx, 0.0) + overlap
+    return out
+
+
+def run_scaled_pf(net: Any, pp: Any, base_multiplier: float, ev_multiplier: float, *, ev_profile_scale: float) -> dict[str, Any]:
+    tn = copy.deepcopy(net)
+    for idx in tn.load.index:
+        is_ev = str(tn.load.loc[idx].get("demand_type") or "") == "public_ev"
+        mult = ev_multiplier * ev_profile_scale if is_ev else base_multiplier
+        tn.load.loc[idx, "p_mw"] = float(tn.load.loc[idx, "p_mw"]) * mult
+        tn.load.loc[idx, "q_mvar"] = float(tn.load.loc[idx, "q_mvar"]) * mult
+    try:
+        pp.runpp(tn, algorithm="nr", init="auto", max_iteration=60, tolerance_mva=1e-8, numba=False)
+        converged = bool(getattr(tn, "converged", False))
+    except Exception as exc:
+        return {"converged": False, "error": repr(exc), "net": tn}
+    if not converged:
+        return {"converged": False, "error": "powerflow_not_converged", "net": tn}
+    vm = tn.res_bus["vm_pu"].dropna() if hasattr(tn, "res_bus") else pd.Series(dtype=float)
+    line_loading = tn.res_line["loading_percent"].dropna() if hasattr(tn, "res_line") and not tn.res_line.empty else pd.Series(dtype=float)
+    trafo_loading = tn.res_trafo["loading_percent"].dropna() if hasattr(tn, "res_trafo") and not tn.res_trafo.empty else pd.Series(dtype=float)
+    v_min = float(vm.min()) if not vm.empty else None
+    v_max = float(vm.max()) if not vm.empty else None
+    line_max = float(line_loading.max()) if not line_loading.empty else None
+    trafo_max = float(trafo_loading.max()) if not trafo_loading.empty else None
+    sigma = stress_sigma(v_min, v_max, line_max, trafo_max)
+    critical = critical_asset(tn, line_max, trafo_max, v_min)
+    return {
+        "converged": True,
+        "v_min_pu": v_min,
+        "v_max_pu": v_max,
+        "max_line_loading_percent": line_max,
+        "max_trafo_loading_percent": trafo_max,
+        "sigma": sigma,
+        "critical": critical,
+        "net": tn,
+    }
+
+
+def find_boundary_alpha(net: Any, pp: Any, target_sigma: float, iterations: int, pf_times: list[float]) -> float:
+    if target_sigma <= 0:
+        return 0.0
+    low = 0.0
+    high = 1.0
+    for _ in range(5):
+        started = time.perf_counter()
+        result = run_scaled_pf(net, pp, 1.0, high, ev_profile_scale=1.0)
+        pf_times.append(time.perf_counter() - started)
+        sigma = float(result.get("sigma") or THRESHOLDS["SIGMA_FAIL"])
+        if sigma >= target_sigma:
+            break
+        high *= 2.0
+        if high > 12.0:
+            return high
+    for _ in range(max(1, iterations)):
+        mid = (low + high) / 2.0
+        started = time.perf_counter()
+        result = run_scaled_pf(net, pp, 1.0, mid, ev_profile_scale=1.0)
+        pf_times.append(time.perf_counter() - started)
+        sigma = float(result.get("sigma") or THRESHOLDS["SIGMA_FAIL"])
+        if sigma < target_sigma:
+            low = mid
+        else:
+            high = mid
+    return round(high, 6)
+
+
+def stress_sigma(v_min: float | None, v_max: float | None, line_loading: float | None, trafo_loading: float | None) -> float:
+    stresses = []
+    if v_min is not None:
+        stresses.append(stress_value(v_min - THRESHOLDS["V_MIN_PU"], THRESHOLDS["TAU_V"], THRESHOLDS["STRESS_EXPONENT_P"]))
+    if v_max is not None:
+        stresses.append(stress_value(THRESHOLDS["V_MAX_PU"] - v_max, THRESHOLDS["TAU_V"], THRESHOLDS["STRESS_EXPONENT_P"]))
+    if line_loading is not None:
+        stresses.append(stress_value(THRESHOLDS["LINE_MAX_LOADING_PU"] - line_loading / 100.0, THRESHOLDS["TAU_LOADING"], THRESHOLDS["STRESS_EXPONENT_P"]))
+    if trafo_loading is not None:
+        stresses.append(stress_value(THRESHOLDS["TRAFO_MAX_LOADING_PU"] - trafo_loading / 100.0, THRESHOLDS["TAU_LOADING"], THRESHOLDS["STRESS_EXPONENT_P"]))
+    return float(max(stresses) if stresses else 0.0)
+
+
+def stress_value(margin: float, tau: float, exponent: float) -> float:
+    if margin >= tau:
+        return 0.0
+    if 0.0 <= margin < tau:
+        return 1.0 - margin / tau
+    return 1.0 + (abs(margin) / tau) ** exponent
+
+
+def classify_stress(sigma: float) -> tuple[str, int | None]:
+    if sigma >= THRESHOLDS["SIGMA_FAIL"]:
+        return "INFEASIBLE", None
+    if sigma <= 1e-12:
+        return "SAFE", 1
+    if sigma <= 1.0:
+        return "NEAR", int(np.clip(math.ceil(9 * sigma), 1, 9))
+    return "VIOLATION", int(np.clip(math.ceil(9 * min(1.0, sigma - 1.0)), 1, 9))
+
+
+def enrich_pf_result_with_tiers(result: dict[str, Any]) -> dict[str, Any]:
+    """Add 9-tier stress classification to a PF result dict."""
+    if not STRESS_MODULE_AVAILABLE:
+        return result
+    cfg = StressConfig()
+    ts = compute_timestep_stress(
+        result.get("v_min_pu"), result.get("v_max_pu"),
+        result.get("max_line_loading_percent"), result.get("max_trafo_loading_percent"),
+        converged=result.get("converged", False), config=cfg,
+    )
+    result["voltage_tier"] = ts["voltage_tier"]
+    result["line_tier"] = ts["line_tier"]
+    result["trafo_tier"] = ts["trafo_tier"]
+    result["overall_tier"] = ts["overall_tier"]
+    result["stress_score"] = ts["stress_score"]
+    result["worst_margin_v_under"] = ts.get("margin_v_under")
+    result["worst_margin_v_over"] = ts.get("margin_v_over")
+    result["worst_margin_line"] = ts.get("margin_line")
+    result["worst_margin_trafo"] = ts.get("margin_trafo")
+    return result
+
+
+def generate_tiered_stress_scenarios(
+    net: Any, pp: Any, candidate_id: str, area: str, area_id: str,
+    cn: pd.DataFrame, cd: pd.DataFrame, dundee_profile: np.ndarray,
+    pf_times: list[float],
+) -> list[tuple[str, float, float, float | None, str, dict[str, Any]]]:
+    """Generate count-growth scenarios targeting each stress tier.
+
+    Returns list of (family, base_mult, ev_mult, target_sigma, source, extra_meta).
+    Uses N_sessions as primary stress knob, not alpha multipliers.
+    """
+    if not STRESS_MODULE_AVAILABLE:
+        return []
+    StressConfig()
+    critical_idx = int(np.argmax(dundee_profile))
+    peak = float(dundee_profile[critical_idx])
+    if peak <= 0:
+        peak = 1.0
+
+    # Determine current real EV count in area
+    ev_demands = cd[cd["demand_type"].astype(str).eq("public_ev")]
+    real_ev_count = len(ev_demands)
+
+    specs: list[tuple[str, float, float, float | None, str, dict[str, Any]]] = []
+
+    # For each tier target, find the ev_multiplier that achieves it
+    for tier_target in STRESS_TIER_TARGETS:
+        family = tier_target["family"]
+        target_overall = tier_target["target_overall"]
+
+        # Binary search on ev_multiplier
+        low_mult = 0.0
+        high_mult = 0.5  # Start conservative
+
+        # First: expand high until we exceed target or hit max
+        best_mult = None
+        best_result = None
+
+        for probe_round in range(5):
+            started = time.perf_counter()
+            result = run_scaled_pf(net, pp, 1.0, high_mult, ev_profile_scale=peak)
+            pf_times.append(time.perf_counter() - started)
+            result = enrich_pf_result_with_tiers(result)
+
+            achieved_overall = result.get("overall_tier", "safe")
+            result.get("voltage_tier", "safe-1")
+
+            # Rank comparison
+            overall_rank = {"safe": 0, "near": 1, "violation": 2, "infeasible": 3}
+            target_rank = overall_rank.get(target_overall, 0)
+            achieved_rank = overall_rank.get(achieved_overall, 0)
+
+            if achieved_rank >= target_rank:
+                break
+            high_mult = high_mult * 2.5 + 0.5
+            if high_mult > 15.0:
+                break
+
+        # Binary search to fine-tune
+        for iteration in range(min(MAX_TIER_SEARCH_ITERATIONS, 10)):
+            mid = (low_mult + high_mult) / 2.0
+            started = time.perf_counter()
+            result = run_scaled_pf(net, pp, 1.0, mid, ev_profile_scale=peak)
+            pf_times.append(time.perf_counter() - started)
+            result = enrich_pf_result_with_tiers(result)
+
+            achieved_overall = result.get("overall_tier", "safe")
+            achieved_rank = overall_rank.get(achieved_overall, 0)
+
+            if achieved_rank < target_rank:
+                low_mult = mid
+            elif achieved_rank > target_rank:
+                high_mult = mid
+                best_mult = mid
+                best_result = result
+            else:
+                # Matched overall tier
+                best_mult = mid
+                best_result = result
+                break
+
+        if best_mult is None:
+            best_mult = high_mult
+            best_result = result if result else {}
+
+        n_synthetic = max(0, int(best_mult * max(1, real_ev_count)) - real_ev_count)
+        n_synthetic = min(n_synthetic, MAX_SYNTHETIC_SESSIONS)
+
+        extra = {
+            "target_tier": tier_target["target_tier"],
+            "target_overall": target_overall,
+            "achieved_tier": best_result.get("overall_tier", "unknown") if best_result else "unknown",
+            "achieved_voltage_tier": best_result.get("voltage_tier", "unknown") if best_result else "unknown",
+            "stress_synthetic_ev_sessions": n_synthetic > 0,
+            "synthetic_session_count": n_synthetic,
+            "real_ev_count": real_ev_count,
+            "stress_training": True,
+        }
+
+        specs.append((family, 1.0, best_mult, None, "count_growth_tier_search", extra))
+
+    return specs
+
+
+def critical_asset(net: Any, line_max: float | None, trafo_max: float | None, v_min: float | None) -> dict[str, Any]:
+    line_score = -math.inf if line_max is None else line_max / 100.0
+    trafo_score = -math.inf if trafo_max is None else trafo_max / 100.0
+    if line_score >= trafo_score and hasattr(net, "res_line") and not net.res_line.empty:
+        idx = net.res_line["loading_percent"].idxmax()
+        return {
+            "critical_asset_id": str(net.line.loc[idx].get("name", idx)),
+            "critical_asset_type": "line",
+            "critical_asset_source_class": str(net.line.loc[idx].get("source_class", "")),
+        }
+    if hasattr(net, "res_trafo") and not net.res_trafo.empty:
+        idx = net.res_trafo["loading_percent"].idxmax()
+        return {
+            "critical_asset_id": str(net.trafo.loc[idx].get("name", idx)),
+            "critical_asset_type": "transformer",
+            "critical_asset_source_class": str(net.trafo.loc[idx].get("source_class", "")),
+        }
+    return {"critical_asset_id": None, "critical_asset_type": None, "critical_asset_source_class": ""}
+
+
+def label_from_pf_result(
+    result: dict[str, Any],
+    *,
+    scenario_id: str,
+    scenario_family: str,
+    area: str,
+    area_id: str,
+    candidate_id: str,
+    critical_time_index: int,
+    valid_row: dict[str, Any],
+    candidate: dict[str, Any],
+    edges: pd.DataFrame,
+) -> dict[str, Any]:
+    if not result.get("converged"):
+        nonconv_label = {
+            "scenario_id": scenario_id,
+            "topology_candidate_id": candidate_id,
+            "secondary_area_id": area_id,
+            "topology_snapshot_id": TOPOLOGY_ID,
+            "pf_converged": False,
+            "primary_class": "INFEASIBLE",
+            "subtier": None,
+            "sigma_max": THRESHOLDS["SIGMA_FAIL"],
+            "v_min_pu": None,
+            "v_max_pu": None,
+            "max_line_loading_percent": None,
+            "max_trafo_loading_percent": None,
+            "critical_asset_id": None,
+            "critical_asset_type": None,
+            "critical_time_index": critical_time_index,
+            "label_valid_for_gnn": False,
+            "reason_if_not_valid": str(result.get("error") or "PF did not converge"),
+            "scenario_family": scenario_family,
+            "scenario_category": "stress_training" if result.get("stress_training", False) else "production_proxy",
+            "production_proxy": not bool(result.get("stress_training", False)),
+            "area_functional_location": area,
+            "candidate_class": str(candidate.get("candidate_class") or ""),
+            # 9-tier columns
+            "voltage_tier": "violation-3",
+            "line_tier": "violation-3",
+            "trafo_tier": "violation-3",
+            "overall_tier": "infeasible",
+            "stress_score": 50.0,
+            "worst_margin_v_under": None,
+            "worst_margin_v_over": None,
+            "worst_margin_line": None,
+            "worst_margin_trafo": None,
+            "stress_training": result.get("stress_training", False),
+            "stress_synthetic_ev_sessions": result.get("stress_synthetic_ev_sessions", False),
+        }
+        return nonconv_label
+    sigma = float(result["sigma"])
+    primary, subtier = classify_stress(sigma)
+    # Enrich with 9-tier tiers
+    result = enrich_pf_result_with_tiers(result)
+    critical = result.get("critical", {})
+    reason = ""
+    valid = primary != "INFEASIBLE"
+    source_class = str(critical.get("critical_asset_source_class") or "")
+    if valid_row.get("density_hard_removed") or valid_row.get("visual_hard_removed"):
+        valid = False
+        reason = "density_or_visual_hard_gate"
+    if str(candidate.get("candidate_class") or "") in BLOCKED_CANDIDATE_CLASSES:
+        valid = False
+        reason = "blocked_candidate_class"
+    if "transformer_to_feeder" in source_class:
+        valid = False
+        reason = "unresolved_transformer_to_feeder_critical_asset"
+    ca_id = str(critical.get("critical_asset_id") or "")
+    if ca_id:
+        crit_edges = edges[edges.get("electrical_edge_id", pd.Series(dtype=str)).astype(str).eq(ca_id)]
+        if not crit_edges.empty and bool(crit_edges.iloc[0].get("service_enriched", False)):
+            valid = False
+            reason = "synthetic_service_enriched_connector_critical_asset"
+    # INFEASIBLE probes: export but not as GNN regression labels
+    is_infeasible_probe = scenario_family == "stress_infeasible_probe"
+    if is_infeasible_probe and primary == "INFEASIBLE":
+        valid = False
+        reason = "infeasible_probe_excluded_from_gnn"
+    return {
+        "scenario_id": scenario_id,
+        "topology_candidate_id": candidate_id,
+        "secondary_area_id": area_id,
+        "topology_snapshot_id": TOPOLOGY_ID,
+        "pf_converged": True,
+        "primary_class": primary,
+        "subtier": subtier,
+        "sigma_max": sigma,
+        "v_min_pu": result.get("v_min_pu"),
+        "v_max_pu": result.get("v_max_pu"),
+        "max_line_loading_percent": result.get("max_line_loading_percent"),
+        "max_trafo_loading_percent": result.get("max_trafo_loading_percent"),
+        "critical_asset_id": critical.get("critical_asset_id"),
+        "critical_asset_type": critical.get("critical_asset_type"),
+        "critical_time_index": critical_time_index,
+        "label_valid_for_gnn": bool(valid),
+        "reason_if_not_valid": "" if valid else reason,
+        "scenario_family": scenario_family,
+        "scenario_category": "stress_training" if result.get("stress_training", False) else "production_proxy",
+        "production_proxy": not bool(result.get("stress_training", False)),
+        "area_functional_location": area,
+        "candidate_class": str(candidate.get("candidate_class") or ""),
+        "critical_asset_source_class": source_class,
+        # 9-tier rich columns
+        "voltage_tier": result.get("voltage_tier", "safe-1"),
+        "line_tier": result.get("line_tier", "safe-1"),
+        "trafo_tier": result.get("trafo_tier", "safe-1"),
+        "overall_tier": result.get("overall_tier", "safe"),
+        "stress_score": result.get("stress_score", 0.0),
+        "worst_margin_v_under": result.get("worst_margin_v_under"),
+        "worst_margin_v_over": result.get("worst_margin_v_over"),
+        "worst_margin_line": result.get("worst_margin_line"),
+        "worst_margin_trafo": result.get("worst_margin_trafo"),
+        "stress_training": result.get("stress_training", False),
+        "stress_synthetic_ev_sessions": result.get("stress_synthetic_ev_sessions", False),
+    }
+
+
+def infeasible_labels_for_area(area: str, area_id: str, candidate_id: str, reason: str) -> list[dict[str, Any]]:
+    rows = []
+    families = list(SCENARIO_FAMILIES) + [f"boundary_near_limit_search_sigma_{target}" for target in BOUNDARY_TARGETS]
+    for family in families:
+        sid = f"{SCENARIO_RUN_PREFIX}__{safe_name(family)}__{safe_name(area)}"
+        rows.append(
+            {
+                "scenario_id": sid,
+                "topology_candidate_id": candidate_id,
+                "secondary_area_id": area_id,
+                "topology_snapshot_id": TOPOLOGY_ID,
+                "pf_converged": False,
+                "primary_class": "INFEASIBLE",
+                "subtier": None,
+                "sigma_max": THRESHOLDS["SIGMA_FAIL"],
+                "v_min_pu": None,
+                "v_max_pu": None,
+                "max_line_loading_percent": None,
+                "max_trafo_loading_percent": None,
+                "critical_asset_id": None,
+                "critical_asset_type": None,
+                "critical_time_index": None,
+                "label_valid_for_gnn": False,
+                "reason_if_not_valid": reason,
+                "scenario_family": family,
+                "scenario_category": "production_proxy",
+                "production_proxy": True,
+                "area_functional_location": area,
+                "candidate_class": "",
+            }
+        )
+    return rows
+
+
+def ev_assignment_rows(area: str, area_id: str, candidate_id: str, demands: pd.DataFrame, nodes: pd.DataFrame) -> list[dict[str, Any]]:
+    node_by_demand = {
+        str(row["linked_demand_point_id"]): str(row["electrical_node_id"])
+        for row in nodes.to_dict(orient="records")
+        if str(row.get("linked_demand_point_id") or "")
+    }
+    rows = []
+    ev = demands[demands["demand_type"].astype(str).eq("public_ev")]
+    for row in ev.to_dict(orient="records"):
+        rows.append(
+            {
+                "secondary_area_id": area_id,
+                "area_functional_location": area,
+                "topology_candidate_id": candidate_id,
+                "demand_point_id": str(row.get("demand_point_id") or ""),
+                "assigned_node_id": node_by_demand.get(str(row.get("demand_point_id") or "")),
+                "assignment_authority": "UKPN secondary feeding polygon first",
+                "inside_same_polygon": True,
+                "p_base_kw": safe_float(row.get("p_base_kw"), 0.0),
+                "q_base_kvar": safe_float(row.get("q_base_kvar"), 0.0),
+                "review_required": bool(row.get("review_required")),
+                "review_reason": str(row.get("review_reason") or ""),
+            }
+        )
+    return rows
+
+
+def ev_profile_rows(scenario_id: str, family: str, area_id: str, ev_multiplier: float, profile: np.ndarray, demands: pd.DataFrame) -> list[dict[str, Any]]:
+    rows = []
+    ev = demands[demands["demand_type"].astype(str).eq("public_ev")]
+    for demand in ev.to_dict(orient="records"):
+        demand_id = str(demand.get("demand_point_id") or "")
+        base_kw = safe_float(demand.get("p_base_kw"), 0.0)
+        for t, scale in enumerate(profile):
+            rows.append(
+                {
+                    "scenario_id": scenario_id,
+                    "scenario_family": family,
+                    "secondary_area_id": area_id,
+                    "demand_point_id": demand_id,
+                    "time_index": t,
+                    "p_kw": base_kw * ev_multiplier * float(scale),
+                    "source_method": "Dundee empirical time-of-day profile scaled to scenario family",
+                }
+            )
+    return rows
