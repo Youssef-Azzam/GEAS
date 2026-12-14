@@ -988,3 +988,502 @@ def _build_gnn_tables(
         ]
     )
     return node_features, pd.DataFrame(edge_rows), pd.DataFrame(feature_rows), manifest
+
+
+def _build_qa_report(tables: dict[str, pd.DataFrame], topology37_snapshot_id: str) -> pd.DataFrame:
+    buses = tables["road_constrained_buses"]
+    edges = tables["road_constrained_cable_edges"]
+    placements = tables["asset_to_road_bus_placements"]
+    reviews = tables["road_routing_review_queue"]
+    gnn_nodes = tables["gnn_node_features"]
+    gnn_edges = tables["gnn_edge_index"]
+    bus_ids = set(buses["road_bus_id"].astype(str))
+    edge_ids = set(edges["from_road_bus_id"].astype(str)).union(set(edges["to_road_bus_id"].astype(str)))
+    placement_ids = set(placements["road_bus_id"].astype(str))
+    gnn_indices = set(pd.to_numeric(gnn_nodes["bus_index"], errors="coerce").dropna().astype(int))
+    checks = [
+        _qa_row("road_constrained_buses_nonempty", len(buses) > 0, len(buses), "Road-constrained bus table must be non-empty."),
+        _qa_row("road_constrained_edges_nonempty", len(edges) > 0, len(edges), "Road-constrained cable edge table must be non-empty."),
+        _qa_row("cable_endpoints_resolve", edge_ids.issubset(bus_ids), len(edge_ids.difference(bus_ids)), "Every Phase 3.7 cable endpoint must resolve to a road bus."),
+        _qa_row("asset_placements_resolve", placement_ids.issubset(bus_ids), len(placement_ids.difference(bus_ids)), "Every asset placement must resolve to a road bus."),
+        _qa_row("no_depot_split_as_physical_truth", not placements[placements["asset_type"].astype(str) == "depot"].duplicated(["asset_type", "asset_id"]).any(), int(placements[placements["asset_type"].astype(str) == "depot"].duplicated(["asset_type", "asset_id"]).sum()), "Each depot has one accepted physical PCC in Phase 3.7."),
+        _qa_row("road_route_truth_labeled", ROUTE_TRUTH_STATUS in set(edges["route_truth_status"].astype(str)), sorted(set(edges["route_truth_status"].astype(str)))[:5], "Phase 3.7 road routes must carry explicit synthetic-not-observed labels."),
+        _qa_row("no_default_connectivity_stitch_edges", "synthetic_connectivity_stitch" not in set(edges["cable_role"].astype(str)), sorted(set(edges["cable_role"].astype(str)))[:10], "The default Phase 3.7 map must not render Phase 3.6 stitch edges."),
+        _qa_row("impedance_fields_present", edges[["r_total_ohm", "x_total_ohm", "thermal_rating_kva"]].notna().all().all(), len(edges), "Cable impedance and thermal fields are required."),
+        _qa_row("gnn_edge_index_valid", set(pd.to_numeric(gnn_edges["source_node_index"], errors="coerce").dropna().astype(int)).union(set(pd.to_numeric(gnn_edges["target_node_index"], errors="coerce").dropna().astype(int))).issubset(gnn_indices), len(gnn_edges), "GNN edge indices must reference valid node indices."),
+        _qa_row("review_queue_materialized", "review_scope" in reviews.columns, len(reviews), "Review queue is materialized even when no hard failures exist."),
+    ]
+    report = pd.DataFrame(checks)
+    report["phase"] = "phase3_7"
+    report["topology_snapshot_id"] = topology37_snapshot_id
+    return report
+
+
+def _build_summary(
+    *,
+    topology37_snapshot_id: str,
+    source_meta: dict[str, Any],
+    tables: dict[str, pd.DataFrame],
+    qa_report: pd.DataFrame,
+    road_gpkg_path: Path,
+    max_regions: int | None,
+    max_terminals_per_region: int,
+    road_buffer_m: float,
+    topology_root: Path,
+    reports_root: Path,
+    docs_root: Path,
+) -> dict[str, Any]:
+    edges = tables["road_constrained_cable_edges"]
+    scores = tables["topology_constructor_scores"]
+    qa_pass = bool((qa_report["status"] == "pass").all())
+    return {
+        "topology37_snapshot_id": topology37_snapshot_id,
+        "topology_snapshot_id": topology37_snapshot_id,
+        "topology36_snapshot_id": source_meta.get("topology36_snapshot_id", ""),
+        "topology35_snapshot_id": source_meta.get("topology35_snapshot_id", ""),
+        "bridge_snapshot_id": source_meta.get("bridge_snapshot_id", ""),
+        "graph_snapshot_id": source_meta.get("graph_snapshot_id", ""),
+        "canonical_snapshot_id": source_meta.get("canonical_snapshot_id", ""),
+        "road_gpkg_path": str(road_gpkg_path),
+        "road_buffer_m": float(road_buffer_m),
+        "max_regions": max_regions,
+        "max_terminals_per_region": int(max_terminals_per_region),
+        "road_constrained_bus_count": int(len(tables["road_constrained_buses"])),
+        "road_constrained_cable_edge_count": int(len(edges)),
+        "road_constrained_transformer_link_count": int(len(tables["road_constrained_transformer_links"])),
+        "asset_placement_count": int(len(tables["asset_to_road_bus_placements"])),
+        "region_count": int(tables["road_constrained_buses"]["ukpn_region_id"].nunique()) if not tables["road_constrained_buses"].empty else 0,
+        "fallback_region_count": int(scores["constructor_name"].astype(str).eq("phase3_6_fallback_geometry").sum()) if not scores.empty else 0,
+        "mean_road_route_coverage": float(pd.to_numeric(scores.get("road_route_coverage", pd.Series(dtype=float)), errors="coerce").mean()) if not scores.empty else 0.0,
+        "cable_role_counts": {str(k): int(v) for k, v in edges.get("cable_role", pd.Series(dtype=str)).value_counts(dropna=False).to_dict().items()},
+        "routing_source": ROUTING_SOURCE,
+        "truth_status": TRUTH_STATUS,
+        "route_truth_status": ROUTE_TRUTH_STATUS,
+        "road_truth_status": ROAD_TRUTH_STATUS,
+        "electrical_truth_status": ELECTRICAL_TRUTH_STATUS,
+        "qa_status_counts": {str(k): int(v) for k, v in qa_report["status"].value_counts(dropna=False).to_dict().items()},
+        "overall_status": "pass" if qa_pass else "fail",
+        "topology_root": str(topology_root),
+        "reports_root": str(reports_root),
+        "docs_root": str(docs_root),
+    }
+
+
+def _write_tables(tables: dict[str, pd.DataFrame], topology_root: Path) -> dict[str, Path]:
+    paths: dict[str, Path] = {}
+    for name in PHASE3_7_TABLE_ORDER:
+        frame = _normalize_for_storage(tables[name].copy())
+        parquet_path = topology_root / f"{name}.parquet"
+        frame.to_parquet(parquet_path, index=False)
+        paths[f"{name}_parquet"] = parquet_path
+        if len(frame) <= 250_000:
+            csv_path = topology_root / f"{name}.csv"
+            frame.to_csv(csv_path, index=False)
+            paths[f"{name}_csv"] = csv_path
+        else:
+            sample_path = topology_root / f"{name}.sample.csv"
+            frame.head(10_000).to_csv(sample_path, index=False)
+            paths[f"{name}_sample_csv"] = sample_path
+    paths["topology_root"] = topology_root
+    return paths
+
+
+def _write_compatibility_tables(tables: dict[str, pd.DataFrame], topology_root: Path, paths: dict[str, Path]) -> None:
+    for source_name, compat_name in COMPATIBILITY_TABLES.items():
+        frame = _normalize_for_storage(tables[source_name].copy())
+        parquet_path = topology_root / f"{compat_name}.parquet"
+        frame.to_parquet(parquet_path, index=False)
+        paths[f"{compat_name}_parquet"] = parquet_path
+
+
+def _write_reports(summary: dict[str, Any], qa_report: pd.DataFrame, tables: dict[str, pd.DataFrame], reports_root: Path, docs_root: Path) -> None:
+    (reports_root / "phase3_7_road_constrained_cables_summary.json").write_text(
+        json.dumps(summary, indent=2, allow_nan=False),
+        encoding="utf-8",
+    )
+    qa_report.to_csv(reports_root / "phase3_7_road_constrained_cables_qa_report.csv", index=False)
+    qa_report.to_parquet(reports_root / "phase3_7_road_constrained_cables_qa_report.parquet", index=False)
+    (reports_root / "phase3_7_road_constrained_cables_qa_report.md").write_text(
+        "\n".join(["# Phase 3.7 Road-Constrained Cable QA Report", "", qa_report.to_markdown(index=False)]),
+        encoding="utf-8",
+    )
+    lines = ["# Phase 3.7 Road-Constrained Cable Data Dictionary", ""]
+    for name in PHASE3_7_TABLE_ORDER:
+        frame = tables[name]
+        lines.extend([f"## `{name}`", "", f"- rows: `{len(frame)}`", "- purpose: road-constrained representative feeder/cable artefact.", "- columns:"])
+        for column in frame.columns:
+            lines.append(f"  - `{column}`")
+        lines.append("")
+    (docs_root / "phase3_7_road_constrained_cables_data_dictionary.md").write_text("\n".join(lines), encoding="utf-8")
+    status = f"""# Phase 3.7 Road-Constrained Cable Status
+
+Phase 3.7 built topology snapshot `{summary['topology37_snapshot_id']}` from Phase 3.6 snapshot `{summary['topology36_snapshot_id']}` using OS Open Roads `{summary['road_gpkg_path']}`.
+
+The layer contains `{summary['road_constrained_bus_count']}` road-constrained buses, `{summary['road_constrained_cable_edge_count']}` cable corridor edges, `{summary['asset_placement_count']}` asset placements, and `{summary['region_count']}` represented UKPN regions.
+
+Truth boundary: the roads are observed OS Open Roads civil corridors, but the underground cable routes are `{summary['route_truth_status']}`. This layer is a representative candidate suitable for visualization, simulation handoff, and GNN feature export, not an observed hidden UKPN LV cable map.
+
+Electrical construction rule: Phase 3.7 prioritizes radial feeder trees rooted at region transformer/root buses, uses road-corridor shortest-path unions for cable geometry, carries UK-style cable parameters, and flags major-road/fallback/unreachable cases for review.
+
+Overall status: `{summary['overall_status']}`.
+"""
+    (docs_root / "phase3_7_road_constrained_cables_status_statement.md").write_text(status, encoding="utf-8")
+
+
+def _load_phase36_metadata(implementation_root: Path, snapshot_id: str | None) -> dict[str, Any]:
+    if snapshot_id:
+        latest = implementation_root / "topology" / "phase3_6" / f"snapshot={snapshot_id}"
+        reports = implementation_root / "reports" / f"snapshot={snapshot_id}"
+        summary_path = reports / "phase3_6_synthetic_cables_summary.json"
+        if not summary_path.exists():
+            raise FileNotFoundError(f"Phase 3.6 summary not found: {summary_path}")
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+        return {
+            "topology36_snapshot_id": snapshot_id,
+            "topology_snapshot_id": snapshot_id,
+            "topology35_snapshot_id": summary.get("topology35_snapshot_id", ""),
+            "bridge_snapshot_id": summary.get("bridge_snapshot_id", ""),
+            "graph_snapshot_id": summary.get("graph_snapshot_id", ""),
+            "canonical_snapshot_id": summary.get("canonical_snapshot_id", ""),
+            "topology_root": str(latest),
+            "reports_root": str(reports),
+        }
+    latest_path = implementation_root / "topology" / "phase3_6" / "latest_snapshot.json"
+    if not latest_path.exists():
+        raise FileNotFoundError("No Phase 3.6 latest snapshot found. Run phase3_6_build_synthetic_cables.py first.")
+    latest = json.loads(latest_path.read_text(encoding="utf-8"))
+    latest["topology36_snapshot_id"] = latest.get("topology36_snapshot_id", latest.get("topology_snapshot_id", ""))
+    return latest
+
+
+def _ordered_regions(buses: pd.DataFrame, placements: pd.DataFrame, max_regions: int | None) -> list[str]:
+    asset_counts = placements.groupby("ukpn_region_id", dropna=False).size().rename("asset_count")
+    bus_counts = buses.groupby("ukpn_region_id", dropna=False).size().rename("bus_count")
+    index = bus_counts.to_frame().join(asset_counts, how="left").fillna(0).reset_index()
+    index["ukpn_region_id"] = index["ukpn_region_id"].astype(str)
+    index = index.sort_values(["asset_count", "bus_count", "ukpn_region_id"], ascending=[False, False, True])
+    regions = index["ukpn_region_id"].tolist()
+    return regions[: int(max_regions)] if max_regions else regions
+
+
+def _attach_bng_coordinates(frame: pd.DataFrame, transformer: Transformer, lon_col: str, lat_col: str) -> pd.DataFrame:
+    result = frame.copy()
+    lon = pd.to_numeric(result[lon_col], errors="coerce").to_numpy(dtype=float)
+    lat = pd.to_numeric(result[lat_col], errors="coerce").to_numpy(dtype=float)
+    x, y = transformer.transform(lon, lat)
+    result["x_bng"] = x
+    result["y_bng"] = y
+    return result
+
+
+def _region_bbox(region_buses: pd.DataFrame, region_assets: pd.DataFrame, buffer_m: float) -> tuple[float, float, float, float]:
+    points = region_buses[["x_bng", "y_bng"]].copy()
+    if not region_assets.empty and {"x_bng", "y_bng"}.issubset(region_assets.columns):
+        points = pd.concat([points, region_assets[["x_bng", "y_bng"]]], ignore_index=True)
+    x = pd.to_numeric(points["x_bng"], errors="coerce")
+    y = pd.to_numeric(points["y_bng"], errors="coerce")
+    x = x[np.isfinite(x)]
+    y = y[np.isfinite(y)]
+    if x.empty or y.empty:
+        return (0.0, 0.0, 1.0, 1.0)
+    minx, maxx = float(x.min()), float(x.max())
+    miny, maxy = float(y.min()), float(y.max())
+    span = max(maxx - minx, maxy - miny)
+    buffer = max(float(buffer_m), min(4500.0, span * 0.35))
+    return (minx - buffer, miny - buffer, maxx + buffer, maxy + buffer)
+
+
+def _select_region_root_bus(region_buses: pd.DataFrame) -> str:
+    candidates = region_buses.copy()
+    candidates["root_score"] = 0.0
+    candidates.loc[candidates["bus_kind"].astype(str).str.contains("busbar", case=False, na=False), "root_score"] += 1000
+    candidates.loc[candidates["bus_kind"].astype(str).str.contains("transformer", case=False, na=False), "root_score"] += 500
+    candidates["root_score"] += pd.to_numeric(candidates.get("nominal_voltage_kv", 0.0), errors="coerce").fillna(0.0) * 10
+    candidates["root_score"] += pd.to_numeric(candidates.get("asset_attached_count", 0.0), errors="coerce").fillna(0.0)
+    return str(candidates.sort_values(["root_score", "synthetic_bus_id"], ascending=[False, True]).iloc[0]["synthetic_bus_id"])
+
+
+def _select_terminal_source_ids(region_buses: pd.DataFrame, region_assets: pd.DataFrame, root_source_bus: str, max_terminals_per_region: int) -> set[str]:
+    required = {root_source_bus}
+    if not region_assets.empty and "synthetic_bus_id" in region_assets.columns:
+        required.update(region_assets["synthetic_bus_id"].astype(str))
+    transformer_like = region_buses[region_buses["bus_kind"].astype(str).str.contains("busbar|transformer", case=False, na=False)]
+    required.update(transformer_like["synthetic_bus_id"].astype(str))
+    if not max_terminals_per_region or len(region_buses) <= max_terminals_per_region:
+        return set(region_buses["synthetic_bus_id"].astype(str))
+    remaining = region_buses[~region_buses["synthetic_bus_id"].astype(str).isin(required)].copy()
+    take = max(int(max_terminals_per_region) - len(required), 0)
+    if take <= 0 or remaining.empty:
+        return required
+    remaining["spatial_key"] = (
+        (pd.to_numeric(remaining["x_bng"], errors="coerce") // 120).astype("Int64").astype(str)
+        + ":"
+        + (pd.to_numeric(remaining["y_bng"], errors="coerce") // 120).astype("Int64").astype(str)
+    )
+    sampled = (
+        remaining.sort_values(["asset_attached_count", "confidence"], ascending=[False, False])
+        .drop_duplicates("spatial_key")
+        .head(take)
+    )
+    required.update(sampled["synthetic_bus_id"].astype(str))
+    return required
+
+
+def _terminal_kw_by_source(region_assets: pd.DataFrame) -> dict[str, float]:
+    if region_assets.empty or "synthetic_bus_id" not in region_assets.columns:
+        return {}
+    grouped = (
+        region_assets.groupby("synthetic_bus_id", dropna=False)["assigned_kw"]
+        .apply(lambda values: float(pd.to_numeric(values, errors="coerce").fillna(0.0).sum()))
+        .to_dict()
+    )
+    return {str(key): max(float(value), 8.0) for key, value in grouped.items()}
+
+
+def _road_penalty(row: pd.Series) -> float:
+    text = " ".join(str(row.get(col, "")).lower() for col in ["road_classification", "road_function", "form_of_way", "road_structure"])
+    penalty = 1.0
+    if "motorway" in text:
+        penalty *= 5.0
+    if "trunk" in text:
+        penalty *= 3.0
+    if "primary" in text or "a road" in text:
+        penalty *= 1.7
+    if "restricted" in text or "secondary access" in text:
+        penalty *= 1.25
+    if "roundabout" in text:
+        penalty *= 1.15
+    if "tunnel" in text or "bridge" in text:
+        penalty *= 1.4
+    return penalty
+
+
+def _region_motorway_fraction(roads: pd.DataFrame) -> float:
+    if roads.empty:
+        return 0.0
+    text = (
+        roads.get("road_function", pd.Series(dtype=str)).astype(str).str.lower()
+        + " "
+        + roads.get("road_classification", pd.Series(dtype=str)).astype(str).str.lower()
+    )
+    return float(text.str.contains("motorway|trunk", regex=True, na=False).mean())
+
+
+def _choose_cable_class(nominal_voltage_kv: Any, length_km: float, loading_max_percent: Any) -> tuple[str, dict[str, float | str]]:
+    kv = _to_float(nominal_voltage_kv, 0.4)
+    loading = _to_float(loading_max_percent, 100.0)
+    if kv >= 25:
+        key = "UK_33KV_XLPE_300_AL"
+    elif kv >= 3:
+        key = "UK_11KV_XLPE_300_AL" if loading > 90 or length_km > 0.8 else "UK_11KV_XLPE_185_AL"
+    else:
+        key = "UK_LV_WAVEFORM_300_AL" if loading > 90 or length_km > 0.25 else "UK_LV_WAVEFORM_185_AL"
+    return key, UK_CABLE_LIBRARY[key]
+
+
+def _voltage_drop_proxy(r_total: float, x_total: float, nominal_voltage_kv: float) -> float:
+    kv = max(float(nominal_voltage_kv), 0.4)
+    q_factor = math.tan(math.acos(POWER_FACTOR))
+    return float(max((r_total + x_total * q_factor) / max(kv * kv * 1000.0, 1.0), 0.0))
+
+
+def _radiality_score(node_count: int, edge_count: int) -> float:
+    if node_count <= 1:
+        return 1.0
+    tree_edges = max(node_count - 1, 1)
+    return _bounded(1.0 - abs(edge_count - tree_edges) / max(tree_edges, 1), 0.0, 1.0)
+
+
+def _coords_to_lat_lon(coords: list[tuple[float, float]], transformer: Transformer) -> list[list[float]]:
+    if not coords:
+        return []
+    x = [point[0] for point in coords]
+    y = [point[1] for point in coords]
+    lon, lat = transformer.transform(x, y)
+    return [[round(float(la), 7), round(float(lo), 7)] for lo, la in zip(lon, lat)]
+
+
+def _edge_key(a: str, b: str) -> tuple[str, str]:
+    return tuple(sorted((str(a), str(b))))
+
+
+def _coord_node_id(coord: tuple[float, float]) -> str:
+    return f"coord:{coord[0]:.1f}:{coord[1]:.1f}"
+
+
+def _line_length(coords: list[tuple[float, float]]) -> float:
+    return float(sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(coords[:-1], coords[1:])))
+
+
+def _source_snapshot_ids(source_meta: dict[str, Any]) -> dict[str, str]:
+    return {
+        "canonical_snapshot_id": str(source_meta.get("canonical_snapshot_id", "")),
+        "graph_snapshot_id": str(source_meta.get("graph_snapshot_id", "")),
+        "bridge_snapshot_id": str(source_meta.get("bridge_snapshot_id", "")),
+        "topology35_snapshot_id": str(source_meta.get("topology35_snapshot_id", "")),
+        "topology36_snapshot_id": str(source_meta.get("topology36_snapshot_id", source_meta.get("topology_snapshot_id", ""))),
+    }
+
+
+def _review_row(snapshot_id: str, region_id: str, scope: str, severity: str, reason: str, action: str, asset_id: str = "") -> dict[str, Any]:
+    return {
+        "topology_snapshot_id": snapshot_id,
+        "review_item_id": _stable_id("rreview", snapshot_id, region_id, scope, reason, asset_id),
+        "review_scope": scope,
+        "ukpn_region_id": region_id,
+        "asset_id": asset_id,
+        "road_cable_id": "",
+        "severity": severity,
+        "review_reason": reason,
+        "recommended_action": action,
+    }
+
+
+def _ensure_columns(name: str, frame: pd.DataFrame) -> pd.DataFrame:
+    required = {
+        "road_constrained_buses": [
+            "topology_snapshot_id", "road_bus_id", "synthetic_bus_id", "source_synthetic_bus_id", "source_synthetic_bus_ids_json",
+            "ukpn_region_id", "road_node_id", "simbench_network_id", "simbench_node_id", "bus_kind", "node_type",
+            "nominal_voltage_kv", "latitude", "longitude", "x_bng", "y_bng", "asset_attached_count", "source_bus_count",
+            "road_snap_distance_m_mean", "confidence", "truth_status", "route_truth_status", "road_truth_status",
+            "electrical_truth_status", "routing_source", "limitation_flags", "source_snapshot_ids",
+        ],
+        "road_constrained_cable_edges": [
+            "topology_snapshot_id", "road_cable_id", "synthetic_cable_id", "source_phase3_6_cable_id", "ukpn_region_id",
+            "from_road_bus_id", "to_road_bus_id", "from_synthetic_bus_id", "to_synthetic_bus_id", "from_road_node_id",
+            "to_road_node_id", "os_open_roads_link_id", "road_classification", "road_function", "form_of_way", "cable_role",
+            "routing_source", "route_truth_status", "road_truth_status", "electrical_truth_status", "truth_status",
+            "route_geometry_json", "route_length_km", "electrical_length_km", "display_length_km", "terminal_count_downstream_proxy",
+            "estimated_downstream_kw", "uk_cable_class", "cable_parameter_source", "nominal_voltage_kv", "r_ohm_per_km",
+            "x_ohm_per_km", "r_total_ohm", "x_total_ohm", "ampacity_a", "thermal_rating_kva",
+            "voltage_drop_proxy_pu_per_mw", "confidence", "review_required", "review_reason", "limitation_flags", "source_snapshot_ids",
+        ],
+        "road_constrained_transformer_links": [
+            "topology_snapshot_id", "road_transformer_link_id", "synthetic_transformer_link_id", "source_phase3_6_transformer_link_id",
+            "ukpn_region_id", "simbench_network_id", "hv_road_bus_id", "lv_road_bus_id", "hv_synthetic_bus_id", "lv_synthetic_bus_id",
+            "rated_power_mva", "rated_hv_kv", "rated_lv_kv", "short_circuit_voltage_percent", "confidence", "truth_status",
+            "route_truth_status", "road_truth_status", "electrical_truth_status", "limitation_flags", "source_snapshot_ids",
+        ],
+        "asset_to_road_bus_placements": [
+            "topology_snapshot_id", "road_asset_placement_id", "synthetic_asset_placement_id", "source_phase3_6_placement_id",
+            "asset_id", "asset_type", "asset_node_id", "ukpn_region_id", "simbench_network_id", "simbench_node_id",
+            "source_synthetic_bus_id", "road_bus_id", "synthetic_bus_id", "latitude", "longitude", "nominal_voltage_kv",
+            "assigned_kw", "assigned_fraction", "placement_mode", "source_placement_mode", "placement_truth_status",
+            "road_snap_distance_m", "confidence", "review_required", "review_reason", "truth_status", "route_truth_status",
+            "road_truth_status", "electrical_truth_status", "limitation_flags", "source_snapshot_ids",
+        ],
+        "road_snap_points": [
+            "topology_snapshot_id", "road_snap_id", "ukpn_region_id", "source_synthetic_bus_id", "source_materialized_node_id",
+            "simbench_node_id", "road_node_id", "source_x_bng", "source_y_bng", "road_x_bng", "road_y_bng",
+            "road_snap_distance_m", "snap_truth_status", "review_required", "review_reason",
+        ],
+        "road_route_segments": [
+            "topology_snapshot_id", "road_route_segment_id", "road_cable_id", "synthetic_cable_id", "ukpn_region_id",
+            "segment_index", "from_latitude", "from_longitude", "to_latitude", "to_longitude", "segment_length_km",
+            "route_truth_status", "road_truth_status", "routing_source",
+        ],
+        "road_routing_review_queue": [
+            "topology_snapshot_id", "review_item_id", "review_scope", "ukpn_region_id", "asset_id", "road_cable_id",
+            "severity", "review_reason", "recommended_action",
+        ],
+        "topology_constructor_scores": [
+            "topology_snapshot_id", "constructor_score_id", "ukpn_region_id", "constructor_name", "terminal_count",
+            "road_node_count", "road_edge_count", "unreachable_terminal_count", "road_route_coverage", "radiality_score",
+            "road_plausibility_score", "electrical_plausibility_score", "total_route_length_km", "selected", "truth_status",
+            "route_truth_status", "limitation_flags",
+        ],
+        "candidate_topology_ensemble": [
+            "topology_snapshot_id", "candidate_topology_id", "ukpn_region_id", "candidate_rank", "constructor_name",
+            "selected_for_phase4", "selected_for_dashboard", "selected_for_gnn", "reason_selected", "coverage_score",
+            "confidence", "truth_status", "route_truth_status",
+        ],
+    }.get(name, [])
+    for column in required:
+        if column not in frame.columns:
+            frame[column] = None
+    return frame[required] if required else frame
+
+
+def _normalize_for_storage(frame: pd.DataFrame) -> pd.DataFrame:
+    for column in frame.columns:
+        if frame[column].dtype == object:
+            frame[column] = frame[column].map(lambda value: "" if value is None else value)
+    return frame
+
+
+def _qa_row(check_name: str, passed: bool, observed_value: Any, description: str) -> dict[str, Any]:
+    return {
+        "check_name": check_name,
+        "status": "pass" if passed else "fail",
+        "observed_value": str(observed_value),
+        "blocking_severity": "hard_gate",
+        "owner_module": "road_constrained_cables",
+        "description": description,
+    }
+
+
+def _display_distance_km(a: tuple[Any, Any], b: tuple[Any, Any]) -> float:
+    lat1, lon1 = _to_float(a[0], math.nan), _to_float(a[1], math.nan)
+    lat2, lon2 = _to_float(b[0], math.nan), _to_float(b[1], math.nan)
+    if not all(math.isfinite(value) for value in [lat1, lon1, lat2, lon2]):
+        return 0.0
+    radius = 6371.0
+    phi1 = math.radians(lat1)
+    phi2 = math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlambda = math.radians(lon2 - lon1)
+    h = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
+    return float(2 * radius * math.asin(min(math.sqrt(h), 1.0)))
+
+
+def _positive_float(value: Any, default: float) -> float:
+    parsed = _to_float(value, math.nan)
+    return parsed if math.isfinite(parsed) and parsed > 0 else default
+
+
+def _to_float(value: Any, default: float = 0.0) -> float:
+    try:
+        if value is None:
+            return default
+        parsed = float(value)
+        return parsed if math.isfinite(parsed) else default
+    except Exception:
+        return default
+
+
+def _to_int(value: Any, default: int = 0) -> int:
+    try:
+        return int(float(value))
+    except Exception:
+        return default
+
+
+def _first_finite(values: Any, default: float) -> float:
+    for value in values:
+        parsed = _to_float(value, math.nan)
+        if math.isfinite(parsed):
+            return float(parsed)
+    return default
+
+
+def _mode(values: list[Any]) -> str:
+    cleaned = [str(value) for value in values if str(value)]
+    if not cleaned:
+        return ""
+    counts: dict[str, int] = defaultdict(int)
+    for value in cleaned:
+        counts[value] += 1
+    return sorted(counts.items(), key=lambda item: (-item[1], item[0]))[0][0]
+
+
+def _bounded(value: float, lower: float, upper: float) -> float:
+    return float(min(max(value, lower), upper))
+
+
+def _stable_id(prefix: str, *parts: Any) -> str:
+    digest = hashlib.sha1("||".join(str(part) for part in parts).encode("utf-8")).hexdigest()[:18]
+    return f"{prefix}:{digest}"
+
+
+def _utc_snapshot_id() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
