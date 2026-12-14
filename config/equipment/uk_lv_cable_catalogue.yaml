@@ -1,0 +1,73 @@
+catalogue_name: "Phase 3.9 conservative UK LV cable catalogue"
+voltage_class: "LV"
+nominal_voltage_kv: 0.4
+status: "conservative_assumptions_pending_dno_equipment_records"
+cables:
+  - cable_type_id: "lv_4c_35_al_ug_assumed"
+    voltage_class: "LV"
+    vn_kv: 0.4
+    installation_type: "underground"
+    conductor_material: "aluminium"
+    cross_section_mm2: 35
+    r_ohm_per_km: 0.868
+    x_ohm_per_km: 0.083
+    c_nf_per_km: null
+    max_i_ka: 0.115
+    allowed_loading_fraction: 0.80
+    derating_soil: 0.90
+    derating_depth: 0.94
+    derating_grouping: 1.00
+    derating_ambient: 1.00
+    source: "phase3_9_conservative_engineering_assumption"
+    caveat: "Placeholder LV service/small-main assumption for RNM-lite screening; replace with sourced UKPN or manufacturer data before asset-specific claims."
+  - cable_type_id: "lv_4c_95_al_ug_assumed"
+    voltage_class: "LV"
+    vn_kv: 0.4
+    installation_type: "underground"
+    conductor_material: "aluminium"
+    cross_section_mm2: 95
+    r_ohm_per_km: 0.320
+    x_ohm_per_km: 0.080
+    c_nf_per_km: null
+    max_i_ka: 0.205
+    allowed_loading_fraction: 0.80
+    derating_soil: 0.90
+    derating_depth: 0.94
+    derating_grouping: 1.00
+    derating_ambient: 1.00
+    source: "phase3_9_conservative_engineering_assumption"
+    caveat: "Placeholder LV feeder assumption for candidate generation only; not observed cable truth."
+  - cable_type_id: "lv_4c_185_al_ug_assumed"
+    voltage_class: "LV"
+    vn_kv: 0.4
+    installation_type: "underground"
+    conductor_material: "aluminium"
+    cross_section_mm2: 185
+    r_ohm_per_km: 0.164
+    x_ohm_per_km: 0.075
+    c_nf_per_km: null
+    max_i_ka: 0.310
+    allowed_loading_fraction: 0.80
+    derating_soil: 0.90
+    derating_depth: 0.94
+    derating_grouping: 1.00
+    derating_ambient: 1.00
+    source: "phase3_9_conservative_engineering_assumption"
+    caveat: "Placeholder LV feeder assumption for candidate generation only; not observed cable truth."
+  - cable_type_id: "lv_4c_300_al_ug_assumed"
+    voltage_class: "LV"
+    vn_kv: 0.4
+    installation_type: "underground"
+    conductor_material: "aluminium"
+    cross_section_mm2: 300
+    r_ohm_per_km: 0.100
+    x_ohm_per_km: 0.070
+    c_nf_per_km: null
+    max_i_ka: 0.410
+    allowed_loading_fraction: 0.80
+    derating_soil: 0.90
+    derating_depth: 0.94
+    derating_grouping: 1.00
+    derating_ambient: 1.00
+    source: "phase3_9_conservative_engineering_assumption"
+    caveat: "Placeholder high-capacity LV main assumption for RNM-lite screening; confirm against actual equipment data before detailed studies."

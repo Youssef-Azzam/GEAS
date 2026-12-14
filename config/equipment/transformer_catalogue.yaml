@@ -1,0 +1,159 @@
+# UK LV Distribution Transformer Catalogue
+# Phase 3.9 UKPN London RNM-lite
+#
+# All parameters are from IEC 60076 / BS EN 60076 engineering data.
+# Sources:
+#   - UK DNO standard ratings (UKPN, WPD, SSEN public specs)
+#   - IEC 60076-1:2011 standard transformer datasheet defaults
+#   - Engineering judgement for missing parameters (flagged in rating_source)
+#
+# rating_source values:
+#   ukpn_secondary_transformers: observed from UKPN asset data
+#   iec60076_datasheet: from published IEC 60076 transformer datasheet
+#   engineering_estimate: estimated from class norms, flag in QA report
+#
+# vector_group: standard UK DNO practice is Dyn11 (delta HV / star LV / 30° lag)
+# tap_neutral (pu), tap_min (pu), tap_max (pu), tap_step_percent:
+#   UK off-load tap changer with +/- 2x2.5% taps
+# shift_degree: 30 for Dyn11 (positive sequence)
+
+transformers:
+  - transformer_type_id: "Dyn11_100kVA_11kV_0.4kV"
+    sn_mva: 0.100
+    vn_hv_kv: 11.0
+    vn_lv_kv: 0.4
+    vk_percent: 4.0
+    vkr_percent: 1.8
+    pfe_kw: 0.22
+    i0_percent: 2.2
+    vector_group: "Dyn11"
+    shift_degree: 30
+    tap_side: "hv"
+    tap_neutral: 0
+    tap_min: -2
+    tap_max: 2
+    tap_step_percent: 2.5
+    tap_pos: 0
+    rating_source: "iec60076_datasheet"
+    caveat: "Conservative catalogue assumption for RNM-lite screening; replace with UKPN asset-specific transformer test sheet before asset-specific claims."
+    notes: "100 kVA Dyn11 11/0.415 kV; common residential feeder size"
+
+  - transformer_type_id: "Dyn11_200kVA_11kV_0.4kV"
+    sn_mva: 0.200
+    vn_hv_kv: 11.0
+    vn_lv_kv: 0.4
+    vk_percent: 4.0
+    vkr_percent: 1.8
+    pfe_kw: 0.38
+    i0_percent: 2.0
+    vector_group: "Dyn11"
+    shift_degree: 30
+    tap_side: "hv"
+    tap_neutral: 0
+    tap_min: -2
+    tap_max: 2
+    tap_step_percent: 2.5
+    tap_pos: 0
+    rating_source: "iec60076_datasheet"
+    caveat: "Conservative catalogue assumption for RNM-lite screening; replace with UKPN asset-specific transformer test sheet before asset-specific claims."
+    notes: "200 kVA Dyn11 — standard UK suburban residential"
+
+  - transformer_type_id: "Dyn11_315kVA_11kV_0.4kV"
+    sn_mva: 0.315
+    vn_hv_kv: 11.0
+    vn_lv_kv: 0.4
+    vk_percent: 4.0
+    vkr_percent: 1.7
+    pfe_kw: 0.55
+    i0_percent: 1.8
+    vector_group: "Dyn11"
+    shift_degree: 30
+    tap_side: "hv"
+    tap_neutral: 0
+    tap_min: -2
+    tap_max: 2
+    tap_step_percent: 2.5
+    tap_pos: 0
+    rating_source: "iec60076_datasheet"
+    caveat: "Conservative catalogue assumption for RNM-lite screening; replace with UKPN asset-specific transformer test sheet before asset-specific claims."
+    notes: "315 kVA Dyn11 — common UKPN LPN secondary size"
+
+  - transformer_type_id: "Dyn11_500kVA_11kV_0.4kV"
+    sn_mva: 0.500
+    vn_hv_kv: 11.0
+    vn_lv_kv: 0.4
+    vk_percent: 4.0
+    vkr_percent: 1.5
+    pfe_kw: 0.80
+    i0_percent: 1.5
+    vector_group: "Dyn11"
+    shift_degree: 30
+    tap_side: "hv"
+    tap_neutral: 0
+    tap_min: -2
+    tap_max: 2
+    tap_step_percent: 2.5
+    tap_pos: 0
+    rating_source: "iec60076_datasheet"
+    caveat: "Conservative catalogue assumption for RNM-lite screening; replace with UKPN asset-specific transformer test sheet before asset-specific claims."
+    notes: "500 kVA Dyn11 — larger urban substation"
+
+  - transformer_type_id: "Dyn11_750kVA_11kV_0.4kV"
+    sn_mva: 0.750
+    vn_hv_kv: 11.0
+    vn_lv_kv: 0.4
+    vk_percent: 5.0
+    vkr_percent: 1.3
+    pfe_kw: 1.10
+    i0_percent: 1.3
+    vector_group: "Dyn11"
+    shift_degree: 30
+    tap_side: "hv"
+    tap_neutral: 0
+    tap_min: -2
+    tap_max: 2
+    tap_step_percent: 2.5
+    tap_pos: 0
+    rating_source: "iec60076_datasheet"
+    caveat: "Conservative catalogue assumption for RNM-lite screening; replace with UKPN asset-specific transformer test sheet before asset-specific claims."
+    notes: "750 kVA Dyn11 — high-density or commercial area"
+
+  - transformer_type_id: "Dyn11_1000kVA_11kV_0.4kV"
+    sn_mva: 1.000
+    vn_hv_kv: 11.0
+    vn_lv_kv: 0.4
+    vk_percent: 5.0
+    vkr_percent: 1.1
+    pfe_kw: 1.45
+    i0_percent: 1.1
+    vector_group: "Dyn11"
+    shift_degree: 30
+    tap_side: "hv"
+    tap_neutral: 0
+    tap_min: -2
+    tap_max: 2
+    tap_step_percent: 2.5
+    tap_pos: 0
+    rating_source: "iec60076_datasheet"
+    caveat: "Conservative catalogue assumption for RNM-lite screening; replace with UKPN asset-specific transformer test sheet before asset-specific claims."
+    notes: "1 MVA Dyn11 — large urban or EV-heavy area"
+
+  - transformer_type_id: "Dyn1_500kVA_11kV_0.4kV"
+    sn_mva: 0.500
+    vn_hv_kv: 11.0
+    vn_lv_kv: 0.4
+    vk_percent: 4.0
+    vkr_percent: 1.5
+    pfe_kw: 0.80
+    i0_percent: 1.5
+    vector_group: "Dyn1"
+    shift_degree: 330
+    tap_side: "hv"
+    tap_neutral: 0
+    tap_min: -2
+    tap_max: 2
+    tap_step_percent: 2.5
+    tap_pos: 0
+    rating_source: "engineering_estimate"
+    caveat: "Engineering-estimate vector-group variant for sensitivity only; do not use for operational claims without observed transformer metadata."
+    notes: "Dyn1 variant — legacy or specific area requirement; use Dyn11 as preferred"
