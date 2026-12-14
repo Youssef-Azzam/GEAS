@@ -1,0 +1,465 @@
+phase:
+  name: "Phase 3.9 UKPN-Anchored London RNM-lite LV/MV Completion"
+  region_name: "London"
+  topology_source: "phase3_9_ukpn_anchored_london_rnm_lite"
+  route_truth_status: "street_constrained_synthetic_not_observed_ukpn_cable"
+  truth_statement: "Uses real UKPN anchors and OS geospatial priors to generate missing LV feeder candidates. Outputs are not observed hidden UKPN underground cable truth."
+
+paths:
+  implementation_root: "implementation_root"
+  snapshot_root: "implementation_root/topology/phase3_9"
+  latest_snapshot_path: "implementation_root/topology/phase3_9/latest_snapshot.json"
+
+inputs:
+  required:
+    london_boundary:
+      path: "data/processed/os/london/boundary_london.parquet"
+      description: "London boundary clipped from Boundary-Line"
+    os_open_roads_london:
+      path: "data/processed/os/london/roads_london.parquet"
+      description: "OS Open Roads London road routing prior"
+    os_open_uprn_london:
+      path: "data/processed/os/london/uprn_london.parquet"
+      description: "OS Open UPRN London pseudo-property/load points"
+    openmap_local_buildings_london:
+      path: "data/processed/os/london/buildings_london.parquet"
+      description: "OS OpenMap Local London building polygons"
+    ukpn_secondary_sites:
+      path: "implementation_root/canonical/ukpn/ukpn.network_infrastructure.ukpn_secondary_sites/snapshot=20260423T082255Z"
+      kind: "directory"
+      description: "UKPN secondary sites canonical snapshot"
+    ukpn_secondary_transformers:
+      path: "implementation_root/canonical/ukpn/ukpn.network_infrastructure.ukpn_secondary_site_transformers/snapshot=20260423T082255Z"
+      kind: "directory"
+      description: "UKPN secondary transformers canonical snapshot"
+    ukpn_secondary_postcode_areas:
+      path: "implementation_root/canonical/ukpn/ukpn.network_infrastructure.ukpn_secondary_postcode_area/snapshot=20260423T082255Z"
+      kind: "directory"
+      description: "UKPN secondary postcode/supply areas canonical snapshot"
+    public_ev_stations:
+      path: "implementation_root/canonical/ukpn/ukpn.network_infrastructure.uk_ev_charging_stations/snapshot=20260423T082255Z"
+      kind: "directory"
+      description: "Public EV station canonical inventory"
+    phase3_public_station_bridge:
+      path: "implementation_root/bridge/phase3/snapshot=20260424T212541Z/public_station_to_ukpn_final.parquet"
+      description: "Phase 3 public station to UKPN anchor bridge"
+    phase3_depot_bridge:
+      path: "implementation_root/bridge/phase3/snapshot=20260424T212541Z/depot_to_ukpn_final.parquet"
+      description: "Optimise Prime depot to UKPN anchor bridge"
+    phase3_region_features:
+      path: "implementation_root/bridge/phase3/snapshot=20260424T212541Z/ukpn_region_features.parquet"
+      description: "Phase 3 UKPN region feature table"
+    phase2_graph_latest:
+      path: "implementation_root/graph/ukpn/latest_snapshot.json"
+      description: "Phase 2 UKPN graph latest snapshot pointer"
+  optional:
+    openmap_local_surface_water_area:
+      path: "data/processed/os/london/openmap_local_surface_water_area.parquet"
+      description: "OpenMap Local water-area proxy for routing barriers"
+      required: false
+    openmap_local_surface_water_line:
+      path: "data/processed/os/london/openmap_local_surface_water_line.parquet"
+      description: "OpenMap Local water-line proxy for routing barriers"
+      required: false
+    os_ngd_building_features:
+      path: "data/processed/os_ngd/buildings_london.parquet"
+      description: "Optional OS NGD Building Features London extract"
+      required: false
+    addressbase_core:
+      path: "data/processed/os/addressbase_london.parquet"
+      description: "Optional AddressBase/Core property classification"
+      required: false
+
+equipment_catalogues:
+  uk_lv_cable_catalogue:
+    path: "config/equipment/uk_lv_cable_catalogue.yaml"
+    description: "UK LV cable catalogue for later pandapower line construction"
+  uk_mv_cable_catalogue:
+    path: "config/equipment/uk_mv_cable_catalogue.yaml"
+    description: "UK MV cable catalogue for later pandapower line construction"
+  transformer_catalogue:
+    path: "config/equipment/transformer_catalogue.yaml"
+    description: "MV/LV transformer catalogue for later pandapower transformer construction"
+
+preflight:
+  allow_caveats: true
+
+demand_points:
+  diversified_peak_kw_per_customer: 1.5
+  fallback_transformer_utilisation: 0.45
+  base_load_power_factor: 0.95
+  ev_power_factor: 0.98
+  depot_power_factor: 0.95
+  default_public_ev_kw: 7.4
+  target_customers_per_background_cluster: 40
+  cluster_caps:
+    small_max_uprn: 250
+    medium_max_uprn: 1500
+    small_max_clusters: 20
+    medium_max_clusters: 50
+    dense_max_clusters: 100
+
+load_model:
+  domestic:
+    p_single_kw: 4.0
+    p_asymptotic_kw: 1.5
+    tau_customers: 12
+    power_factor: 0.95
+  mixed:
+    diversity_factor: 0.70
+    power_factor: 0.95
+  commercial:
+    diversity_factor: 0.60
+    power_factor: 0.95
+  depot:
+    power_factor: 0.98
+  public_ev_existing:
+    utilisation_factor: 0.08
+    coincidence_factor: 0.35
+    power_factor: 0.99
+
+residual_distribution:
+  distribute_spatially: true
+  min_subpoints: 2
+  max_subpoints: 4
+  alpha_building_count: 1.0
+  beta_uprn_count: 1.0
+  gamma_building_area_m2: 0.001
+
+voltage_limits:
+  lv_min_vm_pu_design: 0.95
+  lv_min_vm_pu_hard: 0.94
+  lv_max_vm_pu_hard: 1.10
+  lv_max_voltage_drop_pu_design: 0.08
+
+road_graph:
+  area_buffer_m: 50.0
+  snap_review_threshold_m: 100.0
+  pilot_area_limit: 5
+  max_matrix_points_per_area: 120
+  water_crossing_penalty_m: 250.0
+  barrier_penalty_m: 500.0
+  block_barrier_crossings: false
+  node_rounding_dp: 3
+  routing_costs:
+    local_road: 1.0
+    minor_road: 1.5
+    major_road: 5.0
+    motorway_or_trunk: 10.0
+    water_intersection: 20.0
+    rail_intersection: 15.0
+    straight_line_fallback: 50.0
+    unknown_road_class: 2.0
+
+feeder_clustering:
+  random_seed: 3909
+  pilot_area_limit: 5
+  max_customers_per_feeder: 120
+  max_feeder_kw: 250.0
+  max_public_ev_points_per_feeder: 12
+  spatial_spread_minimum: 1
+  spatial_spread_feeder_distance_m: 450.0
+  max_feeders_per_area: 12
+  public_ev_baseline_coincidence: 0.35
+  depot_baseline_coincidence: 0.50
+  public_ev_weight_multiplier: 2.5
+  depot_weight_multiplier: 3.0
+  route_penalty: 1.15
+  euclidean_fallback_penalty: 1.30
+  uneven_load_tolerance: 0.35
+  max_cluster_imbalance_threshold: 1.75
+  balance_penalty_multiplier: 600.0
+  brownfield_imperfection_factor: 0.08
+
+topology_candidates:
+  profiles:
+    - candidate_type: "average_brownfield"
+      candidate_rank: 1
+      feeder_count_multiplier: 1.00
+      cable_sizing_margin: 1.25
+      route_length_multiplier: 1.15
+      load_balance_tolerance: 0.35
+      spare_capacity_target: 0.15
+      brownfield_imperfection_factor: 0.08
+      description: "Representative brownfield-like LV completion using current baseline demand."
+    - candidate_type: "efficient_short_route"
+      candidate_rank: 2
+      feeder_count_multiplier: 1.00
+      cable_sizing_margin: 1.15
+      route_length_multiplier: 0.95
+      load_balance_tolerance: 0.25
+      spare_capacity_target: 0.10
+      brownfield_imperfection_factor: 0.03
+      description: "Cleaner short-route candidate, still not observed cable truth."
+    - candidate_type: "weak_grid_conservative"
+      candidate_rank: 3
+      feeder_count_multiplier: 1.25
+      cable_sizing_margin: 1.45
+      route_length_multiplier: 1.25
+      load_balance_tolerance: 0.45
+      spare_capacity_target: 0.25
+      brownfield_imperfection_factor: 0.12
+      description: "Conservative weak-grid candidate with extra feeders and sizing margin."
+    - candidate_type: "high_spare_capacity"
+      candidate_rank: 4
+      feeder_count_multiplier: 1.15
+      cable_sizing_margin: 1.75
+      route_length_multiplier: 1.10
+      load_balance_tolerance: 0.30
+      spare_capacity_target: 0.40
+      brownfield_imperfection_factor: 0.06
+      description: "Higher spare-capacity candidate without future-EV optimisation."
+    - candidate_type: "route_uncertainty_longer_paths"
+      candidate_rank: 5
+      feeder_count_multiplier: 1.00
+      cable_sizing_margin: 1.35
+      route_length_multiplier: 1.60
+      load_balance_tolerance: 0.50
+      spare_capacity_target: 0.20
+      brownfield_imperfection_factor: 0.18
+      description: "Longer-path candidate representing route uncertainty and legacy constraints."
+    - candidate_type: "dedicated_ev_transformer"
+      candidate_rank: 101
+      feeder_count_multiplier: 12.0
+      feeder_count_min: 220
+      cable_sizing_margin: 1.80
+      route_length_multiplier: 0.75
+      load_balance_tolerance: 0.20
+      spare_capacity_target: 0.80
+      brownfield_imperfection_factor: 0.02
+      reinforcement_only: true
+      reinforcement_study: true
+      reinforcement_strategy: "dedicated_ev_transformer"
+      production_label_allowed: false
+      stress_label_allowed: true
+      baseline_existing_grid_candidate: false
+      transformer_parallel_multiplier: 1.15
+      target_transformer_loading_percent: 70
+      max_points_per_lateral_override: 1
+      description: "Engineering stress candidate with dedicated MV/LV reinforcement equivalent for EV-heavy demand clusters; not existing-grid truth."
+    - candidate_type: "split_secondary_area"
+      candidate_rank: 102
+      feeder_count_multiplier: 14.0
+      feeder_count_min: 240
+      cable_sizing_margin: 1.65
+      route_length_multiplier: 0.80
+      load_balance_tolerance: 0.20
+      spare_capacity_target: 0.75
+      brownfield_imperfection_factor: 0.02
+      reinforcement_only: true
+      reinforcement_study: true
+      reinforcement_strategy: "split_secondary_area"
+      production_label_allowed: false
+      stress_label_allowed: true
+      baseline_existing_grid_candidate: false
+      transformer_parallel_multiplier: 1.10
+      target_transformer_loading_percent: 75
+      max_points_per_lateral_override: 1
+      description: "Engineering stress candidate splitting dense secondary areas into local reinforced MV/LV supply pockets."
+    - candidate_type: "reinforced_lv_feeders"
+      candidate_rank: 103
+      feeder_count_multiplier: 10.0
+      feeder_count_min: 200
+      cable_sizing_margin: 1.90
+      route_length_multiplier: 0.85
+      load_balance_tolerance: 0.25
+      spare_capacity_target: 0.90
+      brownfield_imperfection_factor: 0.03
+      reinforcement_only: true
+      reinforcement_study: true
+      reinforcement_strategy: "reinforced_lv_feeders"
+      production_label_allowed: false
+      stress_label_allowed: true
+      baseline_existing_grid_candidate: false
+      transformer_parallel_multiplier: 1.05
+      target_transformer_loading_percent: 80
+      max_points_per_lateral_override: 1
+      description: "Engineering stress candidate with high feeder splitting and reinforced LV feeder assumptions."
+    - candidate_type: "mv_connected_large_ev_site"
+      candidate_rank: 104
+      feeder_count_multiplier: 12.0
+      feeder_count_min: 220
+      cable_sizing_margin: 1.75
+      route_length_multiplier: 0.75
+      load_balance_tolerance: 0.20
+      spare_capacity_target: 0.80
+      brownfield_imperfection_factor: 0.02
+      reinforcement_only: true
+      reinforcement_study: true
+      reinforcement_strategy: "mv_connected_large_ev_site"
+      production_label_allowed: false
+      stress_label_allowed: true
+      baseline_existing_grid_candidate: false
+      transformer_parallel_multiplier: 1.20
+      target_transformer_loading_percent: 70
+      max_points_per_lateral_override: 1
+      description: "Engineering stress candidate treating large EV concentration as requiring MV-connected reinforcement, not legacy LV service truth."
+    - candidate_type: "central_dense_review_only"
+      candidate_rank: 105
+      feeder_count_multiplier: 12.0
+      feeder_count_min: 220
+      cable_sizing_margin: 1.70
+      route_length_multiplier: 0.80
+      load_balance_tolerance: 0.25
+      spare_capacity_target: 0.80
+      brownfield_imperfection_factor: 0.02
+      reinforcement_only: true
+      reinforcement_study: true
+      reinforcement_strategy: "central_dense_review_only"
+      production_label_allowed: false
+      stress_label_allowed: true
+      baseline_existing_grid_candidate: false
+      review_only: true
+      transformer_parallel_multiplier: 1.10
+      target_transformer_loading_percent: 75
+      max_points_per_lateral_override: 1
+      description: "Central dense review-only stress candidate; planning signal only, not an accepted existing radial LV topology."
+    - candidate_type: "split_feeder_repair"
+      candidate_rank: 201
+      feeder_count_multiplier: 1.80
+      cable_sizing_margin: 1.65
+      route_length_multiplier: 1.05
+      load_balance_tolerance: 0.25
+      spare_capacity_target: 0.45
+      brownfield_imperfection_factor: 0.04
+      reinforcement_only: true
+      reinforcement_study: true
+      reinforcement_strategy: "split_feeder_repair"
+      production_label_allowed: false
+      stress_label_allowed: true
+      baseline_existing_grid_candidate: false
+      transformer_parallel_multiplier: 1.00
+      target_transformer_loading_percent: 80
+      max_points_per_lateral_override: 3
+      description: "Fallback representative candidate that splits overloaded LV feeders after all production candidates fail QA; not existing-grid truth."
+    - candidate_type: "stronger_cable_repair"
+      candidate_rank: 202
+      feeder_count_multiplier: 1.30
+      cable_sizing_margin: 2.40
+      route_length_multiplier: 0.95
+      load_balance_tolerance: 0.25
+      spare_capacity_target: 0.55
+      brownfield_imperfection_factor: 0.03
+      reinforcement_only: true
+      reinforcement_study: true
+      reinforcement_strategy: "stronger_cable_repair"
+      production_label_allowed: false
+      stress_label_allowed: true
+      baseline_existing_grid_candidate: false
+      transformer_parallel_multiplier: 1.00
+      target_transformer_loading_percent: 80
+      max_points_per_lateral_override: 4
+      description: "Fallback representative candidate using stronger LV cable assumptions after production QA failure; not observed cable truth."
+    - candidate_type: "split_secondary_area_repair"
+      candidate_rank: 203
+      feeder_count_multiplier: 2.40
+      cable_sizing_margin: 1.90
+      route_length_multiplier: 0.90
+      load_balance_tolerance: 0.20
+      spare_capacity_target: 0.60
+      brownfield_imperfection_factor: 0.03
+      reinforcement_only: true
+      reinforcement_study: true
+      reinforcement_strategy: "split_secondary_area_repair"
+      production_label_allowed: false
+      stress_label_allowed: true
+      baseline_existing_grid_candidate: false
+      transformer_parallel_multiplier: 1.10
+      target_transformer_loading_percent: 75
+      max_points_per_lateral_override: 2
+      description: "Fallback candidate representing secondary-area splitting where single radial approximation cannot pass QA."
+    - candidate_type: "dedicated_ev_transformer_repair"
+      candidate_rank: 204
+      feeder_count_multiplier: 2.00
+      cable_sizing_margin: 2.00
+      route_length_multiplier: 0.85
+      load_balance_tolerance: 0.20
+      spare_capacity_target: 0.70
+      brownfield_imperfection_factor: 0.02
+      reinforcement_only: true
+      reinforcement_study: true
+      reinforcement_strategy: "dedicated_ev_transformer_repair"
+      production_label_allowed: false
+      stress_label_allowed: true
+      baseline_existing_grid_candidate: false
+      transformer_parallel_multiplier: 1.20
+      target_transformer_loading_percent: 70
+      max_points_per_lateral_override: 1
+      description: "Fallback planning candidate for public-EV concentration requiring a dedicated MV/LV transformer equivalent."
+    - candidate_type: "reinforcement_stress_only"
+      candidate_rank: 206
+      feeder_count_multiplier: 4.00
+      feeder_count_min: 24
+      cable_sizing_margin: 2.80
+      route_length_multiplier: 0.80
+      load_balance_tolerance: 0.20
+      spare_capacity_target: 0.85
+      brownfield_imperfection_factor: 0.02
+      reinforcement_only: true
+      reinforcement_study: true
+      reinforcement_strategy: "reinforcement_stress_only"
+      production_label_allowed: false
+      stress_label_allowed: true
+      baseline_existing_grid_candidate: false
+      transformer_parallel_multiplier: 1.25
+      target_transformer_loading_percent: 70
+      max_points_per_lateral_override: 1
+      description: "Last-resort stress-only candidate. It can indicate reinforcement need but must not be promoted to production labels."
+
+lv_feeder_generator:
+  voltage_drop_limit_pu: 0.08
+  service_length_km: 0.005
+  transformer_root_offset_m: 2.0
+  minimum_line_length_km: 0.001
+  large_public_ev_mv_threshold_kw: 1000.0
+  default_mv_kv: 11.0
+  max_points_per_lateral: 8
+
+pandapower:
+  include_existing_public_ev_load: true
+  existing_public_ev_load_fraction: 0.35
+  include_existing_depot_load: true
+  existing_depot_load_fraction: 0.50
+  ext_grid_vm_pu: 1.0
+  v_min_pu: 0.90
+  v_max_pu: 1.10
+  max_base_line_loading_percent: 100.0
+  max_base_trafo_loading_percent: 100.0
+  runpp_algorithm: "nr"
+  max_iteration: 30
+  tolerance_mva: 1.0e-8
+  numba: false
+  write_json: true
+
+central_dense:
+  uprn_density_threshold: 0.01   # UPRNs per m2
+  building_density_threshold: 0.005  # buildings per m2
+  public_ev_count_threshold: 5
+  boundary_uncertainty_buffer_m: 50.0
+
+pilot_selection:
+  public_ev_moderate:
+    min_public_ev_count: 1
+    max_public_ev_count: 5
+    max_uprn_count: 2500
+    max_building_count: 750
+    prefer_non_central_dense: true
+    prefer_observed_transformer_rating: true
+    exclude_missing_transformer_rating_when_possible: true
+    exclude_review_required_when_possible: true
+
+snapshot_contract:
+  expected_outputs:
+    - "secondary_area_containers.parquet"
+    - "lv_demand_points.parquet"
+    - "road_graph_nodes.parquet"
+    - "road_graph_edges.parquet"
+    - "feeder_clusters.parquet"
+    - "topology_candidates.parquet"
+    - "electrical_nodes.parquet"
+    - "electrical_edges.parquet"
+    - "pandapower_nets/"
+    - "topology_qa_report.json"
+    - "candidate_summary.parquet"
+    - "metadata.json"
+    - "latest_snapshot.json"
