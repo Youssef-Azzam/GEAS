@@ -1,0 +1,952 @@
+\documentclass[11pt,a4paper]{article}
+
+% ============================================================
+% Poster Content Attachment
+% Smart Grid Optimization with EV Load Integration
+% Grid EV Advisory Digital Twin
+%
+% Purpose:
+% This is NOT the final poster design.
+% This is a LaTeX content attachment that defines exactly what should be
+% written in each poster section, what each section should communicate,
+% and which diagrams/tables should be used when the poster is designed.
+%
+% It follows the same basic poster-section logic as the supplied sample:
+% Header, Introduction, Aim/Objectives, Methodology, Proposed System Design,
+% Results/Discussion, Contributions/Uniqueness, Conclusions, Presentation/Prototype.
+% Extra recommended sections are added because this project needs explicit
+% evidence boundaries, scenario truth, safety metrics, and dashboard/runtime status.
+% ============================================================
+
+\usepackage[margin=0.72in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[strings]{underscore}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric}
+\usepackage{hyperref}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+
+\definecolor{PosterBlue}{HTML}{173B66}
+\definecolor{PosterCyan}{HTML}{00A6B4}
+\definecolor{PosterTeal}{HTML}{0E8A83}
+\definecolor{PosterGreen}{HTML}{3AA76D}
+\definecolor{PosterGold}{HTML}{E5A93D}
+\definecolor{PosterOrange}{HTML}{E9783E}
+\definecolor{PosterRed}{HTML}{D85D52}
+\definecolor{PosterInk}{HTML}{1F2933}
+\definecolor{PosterMuted}{HTML}{5B6770}
+\definecolor{PosterSoft}{HTML}{F4F8FA}
+\definecolor{PosterPeach}{HTML}{F7C8B8}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=PosterBlue,
+  urlcolor=PosterTeal,
+  citecolor=PosterBlue
+}
+
+\setlist[itemize]{leftmargin=1.1em,noitemsep,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.2em,noitemsep,topsep=2pt}
+
+\newcommand{\projecttitle}{Grid EV Advisory Digital Twin}
+\newcommand{\projectsubtitle}{Physics-Labeled Temporal Surrogates and OPF-Aware Counter-Offers for EV Load Integration}
+
+\newcommand{\sourcefiles}[1]{%
+  \vspace{0.3em}
+  {\footnotesize\color{PosterMuted}\textbf{Source files used:} #1}
+}
+
+\newtcolorbox{PosterSectionBox}[2][]{
+  breakable,
+  enhanced,
+  colback=PosterSoft,
+  colframe=PosterBlue,
+  title={#2},
+  fonttitle=\bfseries\large,
+  coltitle=white,
+  attach boxed title to top left={xshift=1.0em,yshift=-0.5mm},
+  boxed title style={colback=PosterBlue, sharp corners},
+  sharp corners,
+  boxrule=0.8pt,
+  left=1em,
+  right=1em,
+  top=1em,
+  bottom=0.9em,
+  #1
+}
+
+\newtcolorbox{PosterCallout}[2][]{
+  breakable,
+  enhanced,
+  colback=white,
+  colframe=PosterTeal,
+  title={#2},
+  fonttitle=\bfseries,
+  coltitle=white,
+  attach boxed title to top left={xshift=0.8em,yshift=-0.5mm},
+  boxed title style={colback=PosterTeal, sharp corners},
+  sharp corners,
+  boxrule=0.7pt,
+  left=0.8em,
+  right=0.8em,
+  top=0.8em,
+  bottom=0.7em,
+  #1
+}
+
+\begin{document}
+
+\begin{center}
+{\Huge\bfseries\color{PosterBlue} Poster Content Attachment}\\[0.25em]
+{\LARGE\bfseries \projecttitle}\\[0.2em]
+{\large \projectsubtitle}\\[0.45em]
+{\normalsize Smart Grid Optimization for Demand Response with EV Load Integration}\\[0.25em]
+{\small Prepared as LaTeX-ready content for the final graduation/research poster}
+\end{center}
+
+\vspace{0.8em}
+
+\begin{PosterCallout}{How to use this attachment}
+This file is the content source for the poster. It is not trying to recreate the visual design. The poster designer should take the \textbf{Poster text} from each block and place it into the final poster layout. The \textbf{Design/diagram instruction} paragraphs describe the figure, table, or visual treatment that should be created for that block. The \textbf{Why this section exists} paragraph is for the team; it explains what the section must communicate so the final poster does not become vague.
+\end{PosterCallout}
+
+\section*{Recommended Poster Structure}
+
+The supplied sample poster uses a clear one-page academic structure: header with logos, introduction, aim/objectives, methodology, proposed system design, results/discussion, contributions, conclusion, and QR/prototype area. For this project, the same structure should be preserved, but five extra evidence-oriented sections are strongly recommended because the project is a digital-twin/advisory system, not a simple standalone classifier.
+
+\begin{enumerate}
+\item Header and project identity.
+\item Introduction and problem definition.
+\item Aim and measurable objectives.
+\item Claim boundary and evidence policy. \textit{Recommended addition.}
+\item Methodology.
+\item Proposed system design.
+\item Data lake and scenario truth. \textit{Recommended addition.}
+\item AC-PF/OPF physical labeling.
+\item Surrogate modelling and safety gates.
+\item Dashboard and runtime advisory system.
+\item Results and discussion.
+\item Contributions and uniqueness.
+\item Limitations and future work.
+\item Conclusion.
+\item Presentation/prototype QR area.
+\end{enumerate}
+
+\begin{PosterCallout}{The three additions I recommend keeping on the final poster}
+\begin{enumerate}
+\item \textbf{Data Sources and Scenario Truth.} This is essential because the originality of the project depends on combining several evidence roles without pretending that one source provides everything.
+\item \textbf{Validation, Safety, and Claim Boundary.} This combines AC-PF/OPF validation, false-safe risk, UQ/OOD gates, and the distinction between measured, simulated, model-predicted, fixture, and unavailable evidence.
+\item \textbf{Current Readiness, Limitations, and Future Work.} This prevents prototype evidence from being mistaken for autonomous utility deployment and shows the remaining path to model promotion and operational acceptance.
+\end{enumerate}
+
+If the poster has space for a fourth addition, use the \textbf{Project Evolution} strip. It gives the audience a fast narrative from Grid-EV Advisory to DigitalTwin\_final and then Digital Twin 2.0.
+\end{PosterCallout}
+
+\newpage
+
+\section*{Poster Header}
+
+\begin{PosterSectionBox}{Header: title, logos, authors, supervisor}
+
+\textbf{Poster text}
+
+\begin{center}
+{\Large\bfseries Smart Grid Optimization for Demand Response with EV Load Integration}\\[0.2em]
+{\large\bfseries Grid EV Advisory Digital Twin with Physics-Labeled Temporal Surrogates and OPF-Aware Counter-Offers}\\[0.4em]
+\textbf{Presented by:} Raya El Said \quad--\quad Youssef Azzam\\
+\textbf{Supervised by:} Dr. Samer Ibrahim\\
+Computer Systems Engineering \quad|\quad MSA University \quad|\quad Spring 2026
+\end{center}
+
+\textbf{Logo instruction}
+
+Keep the same institutional logo logic as the sample poster. The header should include the required department/university logos. If the sample uses MSA, University of Greenwich, and SDG icons, preserve those positions. Suggested placeholder code:
+
+\begin{verbatim}
+\includegraphics[height=1.1cm]{logos/sdg9.png}
+\includegraphics[height=1.1cm]{logos/sdg16.png}
+\includegraphics[height=1.1cm]{logos/msa.png}
+\includegraphics[height=1.1cm]{logos/greenwich.png}
+\end{verbatim}
+
+Do not place unofficial logos unless they are required by the department template.
+
+\textbf{Why this section exists}
+
+The title should immediately show that the project is not just ``EV charging'' and not just ``AI''. It is a grid-side advisory digital twin: the system evaluates proposed 48-step EV schedules against feeder physics, returns safety evidence, and keeps every claim bounded by source truth, AC-PF/OPF validation, and audit metadata.
+
+\sourcefiles{Advanced malware prediction.ppt sample poster; Smart\_Grid\_AI\_Safety\_Blueprint.pptx.pptx; Grid\_EV\_Advisory\_Digital\_Twin.pptx.pptx.}
+\end{PosterSectionBox}
+
+\section*{1. Introduction and Problem Definition}
+
+\begin{PosterSectionBox}{Introduction: EV schedules can be operationally valid but electrically unsafe}
+
+\textbf{Poster text}
+
+Electric vehicle charging plans can satisfy the EV operator's requirements while still violating distribution-grid constraints. An aggregator may produce a cost-optimal 48-step schedule that satisfies user demand, station timing, and energy targets. However, the feeder does not only care about total energy. It is constrained by voltage limits, line loading, transformer loading, topology, location, and time of day.
+
+This project addresses the \textbf{EV-to-grid translation gap}: a schedule that is acceptable from the EV side must be translated into grid-side risk, physical margins, and actionable constraints before it can be trusted. The proposed system evaluates EV charging intent using representative low-voltage grid topology, AC power-flow labels, OPF-aware repair evidence, temporal surrogate models, and runtime safety gates.
+
+\textbf{Short version for tight poster space}
+
+A schedule can be good for EV users and still unsafe for the feeder. The project translates a proposed 48-step EV/load schedule into voltage risk, thermal loading, safety class, uncertainty flags, and counter-offer constraints.
+
+\textbf{Design/diagram instruction}
+
+Use a split visual:
+
+\begin{center}
+\begin{tikzpicture}[node distance=1.7cm, every node/.style={font=\small,align=center}]
+\node[draw, rounded corners, fill=PosterSoft, minimum width=4.2cm, minimum height=2.2cm] (ev) {
+\begin{tabular}{c}
+\textbf{EV-side acceptable}\\
+users, stations, timing\\
+energy demand\\
+cost/priority constraints
+\end{tabular}};
+\node[draw, rounded corners, fill=PosterPeach, minimum width=2.8cm, minimum height=1.2cm, right=1.4cm of ev] (risk) {\textbf{Translation Gap}\\Risk Zone};
+\node[draw, rounded corners, fill=PosterSoft, minimum width=4.2cm, minimum height=2.2cm, right=1.4cm of risk] (grid) {
+\begin{tabular}{c}
+\textbf{Grid-side reality}\\
+voltage constraints\\
+line/trafo loading\\
+AC-PF feasibility
+\end{tabular}};
+\draw[-{Stealth[length=3mm]}, thick, PosterBlue] (ev) -- (risk);
+\draw[-{Stealth[length=3mm]}, thick, PosterRed] (risk) -- (grid);
+\end{tikzpicture}
+\end{center}
+
+\textbf{Why this section exists}
+
+This is the core research problem. The audience must understand that the project is not solving EV customer scheduling alone. It is solving the grid-side validation problem behind that schedule.
+
+\sourcefiles{Smart\_Grid\_AI\_Safety\_Blueprint.pptx.pptx; Grid\_EV\_Advisory\_Digital\_Twin.pptx.pptx; digital\_twin\_evolution\_extended\_abstract/main.tex.}
+\end{PosterSectionBox}
+
+\section*{2. Aim and Objectives}
+
+\begin{PosterSectionBox}{Aim and measurable objectives}
+
+\textbf{Poster text}
+
+\textbf{Aim.} To design, implement, and evaluate a grid-side advisory digital twin that converts proposed EV charging schedules into evidence-backed feeder safety decisions.
+
+\textbf{Scope.} The system provides decision support and advisory evidence. It is not automatic utility dispatch and it does not directly control chargers.
+
+\textbf{Objectives}
+
+\begin{itemize}
+\item Build a representative UKPN/LPN-style low-voltage digital twin anchored in open evidence.
+\item Generate 48-step EV/load scenarios with topology, base-load, EV injection, and station context.
+\item Produce AC power-flow labels for node voltage, line loading, transformer loading, convergence, and risk class.
+\item Add OPF-aware repair labels using solver-backed and AC-PF-validated evidence where valid.
+\item Train static and temporal surrogate models to screen grid response faster than repeated full simulations.
+\item Apply uncertainty, out-of-distribution, physics, and policy gates before confident decisions.
+\item Expose the result through a typed advisory API, audit trail, and role-based operator dashboard.
+\end{itemize}
+
+\textbf{Design/diagram instruction}
+
+Use a compact three-part aim diagram:
+
+\begin{center}
+\begin{tikzpicture}[node distance=1.1cm, every node/.style={font=\small,align=center}]
+\node[draw, rounded corners, fill=PosterSoft, minimum width=3.7cm, minimum height=1.0cm] (input) {\textbf{Input}\\48-step schedule};
+\node[draw, rounded corners, fill=PosterSoft, minimum width=3.7cm, minimum height=1.0cm, right=of input] (engine) {\textbf{Grid Advisory Engine}\\PF/OPF + surrogate + gates};
+\node[draw, rounded corners, fill=PosterSoft, minimum width=3.7cm, minimum height=1.0cm, right=of engine] (output) {\textbf{Output}\\OK / CAUTIOUS / REJECT\\+ constraints};
+\draw[-{Stealth[length=2.5mm]}, thick, PosterBlue] (input) -- (engine);
+\draw[-{Stealth[length=2.5mm]}, thick, PosterBlue] (engine) -- (output);
+\end{tikzpicture}
+\end{center}
+
+\textbf{Why this section exists}
+
+The poster must make the aim measurable. It should not say only ``build an AI system''. It should say exactly what the system receives, what physical evidence it computes, and what advisory response it returns.
+
+\sourcefiles{Smart\_Grid\_AI\_Safety\_Blueprint.pptx.pptx; Grid\_EV\_Advisory\_Digital\_Twin.pptx.pptx; FINAL\_PROJECT\_PLANS\_3\_TO\_7\_EXECUTION\_SPEC\_2026\_06\_18.md.}
+\end{PosterSectionBox}
+
+\section*{3. Claim Boundary and Evidence Policy}
+
+\begin{PosterSectionBox}{Recommended addition: claim boundary and evidence policy}
+
+\textbf{Poster text}
+
+The system is a \textbf{representative UKPN/LPN-style digital twin}, not an exact reconstruction of unpublished utility cable maps. It combines open evidence, representative topology generation, scenario factories, AC-PF/OPF labels, and dashboard/API contracts. Every dashboard result is tagged by evidence source: static topology, support-backed PF replay, advisory fixture, live advisory result, OPF bridge candidate, or unavailable state.
+
+The project deliberately avoids treating missing, ambiguous, static-only, fixture, or summary-only data as operational truth. Raw scenario files are not deleted; instead, a cleaning policy controls what appears in normal operator views, research views, and OPF bridge views.
+
+\textbf{Short version for tight poster space}
+
+This is a source-aware representative digital twin. It does not claim hidden utility topology. It separates measured PF/OPF evidence, model predictions, fixtures, summary-only data, and unavailable states.
+
+\textbf{Design/diagram instruction}
+
+Create a small evidence badge stack:
+
+\begin{center}
+\begin{tikzpicture}[node distance=0.35cm, every node/.style={font=\scriptsize}]
+\node[draw, rounded corners, fill=PosterGreen!15, minimum width=3.2cm] (a) {Measured AC-PF replay};
+\node[draw, rounded corners, fill=PosterBlue!10, below=of a, minimum width=3.2cm] (b) {Model prediction};
+\node[draw, rounded corners, fill=PosterGold!20, below=of b, minimum width=3.2cm] (c) {OPF bridge candidate};
+\node[draw, rounded corners, fill=PosterPeach, below=of c, minimum width=3.2cm] (d) {Fixture / unavailable / summary-only};
+\end{tikzpicture}
+\end{center}
+
+\textbf{Why this section exists}
+
+This section protects the poster scientifically. It prevents reviewers from thinking the project claims exact utility deployment or a fully promoted operational model. It also turns honesty into a technical contribution: the system knows the difference between evidence types.
+
+\sourcefiles{digital\_twin\_evolution\_extended\_abstract/SOURCE\_NOTES.md; FINAL\_TWIN\_CURRENT\_DASHBOARD\_IMPLEMENTATION\_CONTEXT\_2026\_06\_18.md; FINAL\_TWIN\_SCENARIO\_CLEANING\_POLICY\_REPORT.md; FINAL\_PROJECT\_PLANS\_3\_TO\_7\_EXECUTION\_SPEC\_2026\_06\_18.md.}
+\end{PosterSectionBox}
+
+\section*{4. Methodology}
+
+\begin{PosterSectionBox}{Methodology: build truth, train surrogate, gate decisions}
+
+\textbf{Poster text}
+
+The methodology follows an evidence-first pipeline:
+
+\begin{enumerate}
+\item \textbf{Build representative grid context:} combine open grid, topology, region, station, and load evidence into representative low-voltage areas.
+\item \textbf{Generate scenarios:} construct 48 half-hour timesteps for base load, EV load, total P/Q injection, station placement, and stress families.
+\item \textbf{Solve physical labels:} run AC power flow to produce voltage, line loading, transformer loading, convergence, and risk labels.
+\item \textbf{Create OPF-aware repair evidence:} use validated OPF/SOCP-derived repair labels where topology eligibility, solver success, tightness, energy accounting, and post-control AC-PF validation pass.
+\item \textbf{Train surrogate models:} learn 48-step physical response from pre-solver topology and schedule features, without leaking solved labels as runtime inputs.
+\item \textbf{Gate runtime decisions:} combine predictions with UQ/OOD, physics checks, policy thresholds, audit metadata, and counter-offer envelopes.
+\end{enumerate}
+
+\textbf{Design/diagram instruction}
+
+The methodology should appear as a left-to-right numbered pipeline. Use six nodes: Evidence, Scenario Factory, AC-PF, OPF Repair, Surrogate, Advisory Gates.
+
+\begin{center}
+\resizebox{0.96\linewidth}{!}{
+\begin{tikzpicture}[node distance=0.95cm, every node/.style={font=\scriptsize}]
+\tikzstyle{box}=[draw, rounded corners, fill=PosterSoft, minimum height=0.9cm, minimum width=2.3cm, align=center]
+\node[box] (e) {1 Evidence\\layers};
+\node[box, right=of e] (s) {2 Scenario\\factory};
+\node[box, right=of s] (pf) {3 AC-PF\\labels};
+\node[box, right=of pf] (opf) {4 OPF\\repair};
+\node[box, right=of opf] (m) {5 Temporal\\surrogate};
+\node[box, right=of m] (g) {6 Gates\\+ API};
+\foreach \x/\y in {e/s,s/pf,pf/opf,opf/m,m/g}
+  \draw[-{Stealth[length=2mm]}, thick, PosterBlue] (\x) -- (\y);
+\end{tikzpicture}}
+\end{center}
+
+\textbf{Why this section exists}
+
+The poster should show the engineering chain clearly. The key phrase is: \textbf{physical truth first, AI second, safety gates last}. This is what separates the project from a generic machine-learning dashboard.
+
+\sourcefiles{digital\_twin\_evolution\_extended\_abstract/main.tex; Smart\_Grid\_AI\_Safety\_Blueprint.pptx.pptx; pf\_opf\_surrogate\_training\_manual.pdf; 50\_Final\_Real\_AC\_OPF\_EV\_All48\_Implementation\_Record.md.}
+\end{PosterSectionBox}
+
+\section*{5. Proposed System Design}
+
+\begin{PosterSectionBox}{Proposed system design: end-to-end digital twin architecture}
+
+\textbf{Poster text}
+
+The proposed system has three cooperating layers.
+
+\textbf{Offline evidence layer:} the scenario factory creates grid/load/EV cases and the solver pipeline produces AC-PF and OPF-aware labels.
+
+\textbf{Model layer:} static and temporal surrogates learn the relationship between topology, EV schedule, and physical response. The temporal branch treats one scenario as a full 48-step daily trajectory rather than isolated rows.
+
+\textbf{Runtime advisory layer:} the API receives a proposed schedule, builds model-safe features, evaluates predictions, applies UQ/OOD/physics/policy gates, and returns an evidence-bound verdict with reasons, counter-offer constraints, and audit metadata.
+
+\textbf{System design diagram}
+
+\begin{center}
+\resizebox{\textwidth}{!}{
+\begin{tikzpicture}[node distance=0.8cm, every node/.style={font=\scriptsize}]
+\tikzstyle{box}=[draw, rounded corners, align=center, minimum height=0.8cm, minimum width=2.35cm]
+\tikzstyle{layer}=[draw, rounded corners, dashed, inner sep=0.25cm]
+
+\node[box, fill=PosterSoft] (src) {Open evidence\\UKPN/LPN context\\stations, roads, load};
+\node[box, fill=PosterSoft, right=of src] (scen) {Scenario Factory\\48-step EV/load\\area scenarios};
+\node[box, fill=PosterSoft, right=of scen] (labels) {AC-PF / OPF\\voltage, loading\\repair labels};
+\node[box, fill=PosterSoft, right=of labels] (lake) {Balanced Data Lake\\SAFE / NEAR\\VIOLATION};
+\node[box, fill=PosterSoft, right=of lake] (model) {Temporal Surrogate\\48-step schedule\\to grid response};
+\node[box, fill=PosterSoft, right=of model] (gates) {UQ / OOD\\Physics / Policy\\Gates};
+\node[box, fill=PosterSoft, right=of gates] (api) {API + Dashboard\\verdict, reasons\\audit, counter-offer};
+
+\foreach \x/\y in {src/scen,scen/labels,labels/lake,lake/model,model/gates,gates/api}
+  \draw[-{Stealth[length=2mm]}, thick, PosterBlue] (\x) -- (\y);
+
+\node[layer, fit=(src)(scen)(labels), label={[PosterBlue]above:Offline evidence layer}] {};
+\node[layer, fit=(lake)(model), label={[PosterTeal]below:Model/training layer}] {};
+\node[layer, fit=(gates)(api), label={[PosterOrange]above:Runtime advisory layer}] {};
+\end{tikzpicture}}
+\end{center}
+
+\textbf{Design/diagram instruction}
+
+This should be the largest figure on the poster. If space allows, add small icons under each block:
+data, feeder graph, solver, dataset, neural network, shield/gate, dashboard/API.
+
+\textbf{Why this section exists}
+
+Reviewers usually judge the poster from this figure first. It must show the whole contribution, not only the model. The system contribution is the integration of evidence, physics labels, temporal ML, safety gates, and dashboard/API delivery.
+
+\sourcefiles{digital\_twin\_evolution\_extended\_abstract/diagrams/evidence\_pipeline.puml; digital\_twin\_evolution\_extended\_abstract/diagrams/runtime\_advisory\_architecture.puml; Smart\_Grid\_AI\_Safety\_Blueprint.pptx.pptx; FINAL\_TWIN\_CURRENT\_DASHBOARD\_IMPLEMENTATION\_CONTEXT\_2026\_06\_18.md.}
+\end{PosterSectionBox}
+
+\section*{6. Data Sources, Data Lake, and Scenario Truth}
+
+\begin{PosterSectionBox}{Recommended addition: data sources, scenario truth, and dashboard visibility}
+
+\textbf{Poster text}
+
+The digital twin separates data by \textbf{evidence role}. Optimise Prime contributes observed charging and depot-demand behaviour; UKPN open data contributes geographic, asset, rating, and regional context; SimBench and PyLoVo contribute executable representative feeder structure; and AC-PF/OPF runs contribute simulation-derived electrical labels. No source is allowed to silently stand in for another.
+
+The hybrid ingestion audit covered \textbf{988 files} and approximately \textbf{143.85 GB}, including roughly \textbf{1.296 billion Optimise Prime rows}, \textbf{18.77 million UKPN rows}, and \textbf{412,000 SimBench rows}. These sources were mapped into 50 canonical tables and used to build representative topology, EV/load scenarios, physical labels, and dashboard-ready evidence.
+
+The project also treats scenario truth as a first-class output. The dashboard does not expose every raw scenario equally. Generated policy indexes decide which scenarios are safe for normal operator demonstration, which are live-advisory-ready, which are research-only, and which have conservative OPF bridge evidence.
+
+\textbf{Evidence-role table}
+
+\begin{center}
+\begin{tabular}{p{3.3cm} p{4.6cm} p{5.1cm}}
+\toprule
+\textbf{Source/evidence} & \textbf{Used for} & \textbf{Must not be claimed as}\\
+\midrule
+Optimise Prime & Observed depot and charging profiles & Distribution-network topology\\
+UKPN open data & Regions, asset/rating context, public grid evidence & Complete hidden LV cable reconstruction\\
+SimBench/PyLoVo & Executable representative feeder graphs & Directly measured UKPN feeder truth\\
+AC-PF/OPF outputs & Simulation-derived voltages, loading, risk, and repair evidence & Field measurements\\
+Surrogate output & Fast model prediction with UQ/OOD status & Ungated solver truth\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{center}
+\begin{tabular}{l r p{7.3cm}}
+\toprule
+\textbf{Scenario set} & \textbf{Count} & \textbf{Meaning}\\
+\midrule
+Total PF scenario records & 59,430 & All current PF dashboard records.\\
+Dashboard-primary & 21,700 & Main cleaned selector for Grid/EV views.\\
+Support-backed PF replay & 20,150 & Detailed PF replay available for charts and 48-step inspection.\\
+Live advisory-ready & 913 & Exact snapshot/sequence context exists for advisory calls.\\
+Summary/research-only & 35,435 & Hidden from normal operator selector; retained for Admin/Research QA.\\
+OPF bridge candidate & 246 & Conservative solved/valid OPF-to-PF bridge candidates.\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Poster caption version}
+
+Cleaning is a visibility policy, not raw-data deletion. Summary-only rows stay available for research, while the normal dashboard defaults to chart-ready, support-backed, source-safe scenarios.
+
+\textbf{Training-corpus context}
+
+The later balanced modelling pipeline contains 62,826 temporal sequences, 55,755 static samples, and a 113,540-sample classification pool. The balanced temporal set contains 20,942 sequences in each of SAFE, NEAR, and VIOLATION. These balanced sets are training/evaluation context; the V3 physical bundle remains the default dashboard evidence.
+
+\textbf{Design/diagram instruction}
+
+Use two linked visuals. First, show five source-role cards flowing into a canonical evidence layer. Second, show the scenario-visibility funnel:
+
+\begin{center}
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+\node[draw, trapezium, trapezium left angle=70, trapezium right angle=110, fill=PosterSoft, minimum width=8.0cm, minimum height=0.65cm] (a) {59,430 total PF scenario records};
+\node[draw, trapezium, trapezium left angle=70, trapezium right angle=110, fill=PosterBlue!10, below=0.15cm of a, minimum width=6.5cm, minimum height=0.65cm] (b) {21,700 dashboard-primary};
+\node[draw, trapezium, trapezium left angle=70, trapezium right angle=110, fill=PosterTeal!15, below=0.15cm of b, minimum width=4.7cm, minimum height=0.65cm] (c) {913 live-advisory-ready};
+\node[draw, trapezium, trapezium left angle=70, trapezium right angle=110, fill=PosterGold!25, below=0.15cm of c, minimum width=3.2cm, minimum height=0.65cm] (d) {246 OPF bridge candidates};
+\end{tikzpicture}
+\end{center}
+
+\textbf{Why this section exists}
+
+This is one of the strongest recent developments in the project. It proves the dashboard is not just pretty; it is truth-managed. It also avoids the mistake of saying ``we have only 913 scenarios''. The poster should clearly say: 21,700 main dashboard scenarios, 913 live advisory-ready, 246 conservative OPF bridge candidates.
+
+\sourcefiles{FINAL\_TWIN\_SCENARIO\_CLEANING\_POLICY\_REPORT.md; FINAL\_TWIN\_OPF\_PF\_SCENARIO\_BRIDGE\_REPORT.md; FINAL\_TWIN\_CURRENT\_DASHBOARD\_IMPLEMENTATION\_CONTEXT\_2026\_06\_18.md.}
+\end{PosterSectionBox}
+
+\section*{7. AC-PF and OPF Physical Labeling}
+
+\begin{PosterSectionBox}{AC-PF labels and OPF-aware repair evidence}
+
+\textbf{Poster text}
+
+AC power flow provides the physical ground truth for the surrogate and the dashboard. Each scenario produces node-voltage, line-loading, transformer-loading, convergence, and risk labels. The model is trained from these solved outcomes, but solved labels are never used as runtime input features.
+
+OPF evidence is treated more conservatively. Earlier OPF-shift logic remains a heuristic baseline, while the final OPF-aware workflow uses solver-backed evidence and radial branch-flow SOCP repair labels where valid. A row is accepted only when topology eligibility, solver success, SOCP tightness, energy accounting, and post-control AC-PF validation pass.
+
+\textbf{OPF/PF bridge truth}
+
+\begin{center}
+\begin{tabular}{l r}
+\toprule
+\textbf{Metric} & \textbf{Value}\\
+\midrule
+PF coverage records & 59,430\\
+OPF unique scenarios & 66,360\\
+OPF solved/valid scenarios & 15,179\\
+Raw exact overlap & 16,100\\
+Exact overlap dashboard usable & 0\\
+OPF dashboard-usable PF mappings & 246\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Raw scenario-ID equality is not enough. A dashboard OPF overlay requires a unique solved/regression-valid OPF row and a PF-safe scenario. Ambiguous matches remain candidates only.
+
+\textbf{Design/diagram instruction}
+
+Use a validation gate figure:
+
+\begin{center}
+\resizebox{0.96\linewidth}{!}{
+\begin{tikzpicture}[node distance=0.55cm, every node/.style={font=\scriptsize}]
+\tikzstyle{gate}=[draw, diamond, aspect=2.1, align=center, fill=PosterSoft, minimum width=2.0cm]
+\tikzstyle{box}=[draw, rounded corners, fill=PosterSoft, align=center, minimum width=2.5cm, minimum height=0.7cm]
+\node[box] (opf) {OPF candidate};
+\node[gate, right=of opf] (top) {Topology\\eligible?};
+\node[gate, right=of top] (sol) {Solver\\success?};
+\node[gate, right=of sol] (tight) {SOCP\\tight?};
+\node[gate, right=of tight] (energy) {Energy\\valid?};
+\node[gate, right=of energy] (pf) {Post-AC-PF\\valid?};
+\node[box, right=of pf, fill=PosterGreen!15] (accept) {Accepted\\label};
+\foreach \x/\y in {opf/top,top/sol,sol/tight,tight/energy,energy/pf,pf/accept}
+  \draw[-{Stealth[length=2mm]}, thick, PosterBlue] (\x) -- (\y);
+\end{tikzpicture}}
+\end{center}
+
+\textbf{Why this section exists}
+
+The poster must show that optimization labels are not blindly trusted. This is especially important because the current OPF/PF bridge is conservative: 16,100 raw exact overlaps exist, but zero are directly dashboard-usable by exact match alone.
+
+\sourcefiles{50\_Final\_Real\_AC\_OPF\_EV\_All48\_Implementation\_Record.md; FINAL\_TWIN\_OPF\_PF\_SCENARIO\_BRIDGE\_REPORT.md; 45\_Final\_OPF\_Label\_Contract\_And\_Generator.md; digital\_twin\_evolution\_extended\_abstract/main.tex.}
+\end{PosterSectionBox}
+
+\section*{8. Surrogate Modelling and Safety Gates}
+
+\begin{PosterSectionBox}{Temporal surrogate and safety gates}
+
+\textbf{Poster text}
+
+The final surrogate task is temporal: a 48-step proposed EV/load schedule should map to a 48-step grid response. The model consumes pre-solver topology and injection features and predicts physical outputs such as voltage, loading, stress, and class. The temporal surrogate is evaluated with area-held-out splits to reduce geography leakage.
+
+However, accuracy is not enough. A model that approves unsafe schedules is more dangerous than a model that produces cautious warnings. Therefore, the project evaluates false-safe rate, violation recall, macro-F1, voltage MAE, loading MAE, UQ coverage, and OOD escalation. Raw predictions are not directly treated as operational approval. The runtime applies UQ, OOD, physics, and policy gates before any confident response.
+
+\textbf{Poster mini-table}
+
+\begin{center}
+\begin{tabular}{p{3.7cm} p{7.5cm}}
+\toprule
+\textbf{Gate} & \textbf{Purpose}\\
+\midrule
+UQ gate & Blocks confident approval when prediction uncertainty is high.\\
+OOD gate & Blocks support-unsafe schedules outside training distribution.\\
+Physics gate & Checks predicted/evidence fields against voltage and thermal limits.\\
+Policy engine & Maps evidence to OK, CAUTIOUS, REJECT, or counter-offer.\\
+Audit trail & Stores request, model/source state, gates, reasons, and response.\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Design/diagram instruction}
+
+Use a shield/gate pipeline:
+
+\begin{center}
+\resizebox{0.96\linewidth}{!}{
+\begin{tikzpicture}[node distance=0.85cm, every node/.style={font=\scriptsize}]
+\tikzstyle{box}=[draw, rounded corners, fill=PosterSoft, align=center, minimum width=2.4cm, minimum height=0.72cm]
+\node[box] (raw) {Raw model\\prediction};
+\node[box, right=of raw] (uq) {UQ\\gate};
+\node[box, right=of uq] (ood) {OOD\\gate};
+\node[box, right=of ood] (phys) {Physics\\gate};
+\node[box, right=of phys] (pol) {Policy\\engine};
+\node[box, right=of pol, fill=PosterGreen!15] (out) {OK / CAUTIOUS\\REJECT / Counter-offer};
+\foreach \x/\y in {raw/uq,uq/ood,ood/phys,phys/pol,pol/out}
+  \draw[-{Stealth[length=2mm]}, thick, PosterBlue] (\x) -- (\y);
+\end{tikzpicture}}
+\end{center}
+
+\textbf{Why this section exists}
+
+This section communicates the safety philosophy: the surrogate is useful, but it is not allowed to become an unguarded black box. It also explains why false-safe rate is a central metric.
+
+\sourcefiles{pf\_opf\_surrogate\_training\_manual.pdf; Smart\_Grid\_AI\_Safety\_Blueprint.pptx.pptx; Grid\_EV\_Advisory\_Digital\_Twin.pptx.pptx; docs/latex/grid\_ev\_advisory\_final\_technical\_report/main.tex.}
+\end{PosterSectionBox}
+
+\section*{9. Runtime Advisory API and Dashboard}
+
+\begin{PosterSectionBox}{Runtime advisory system and role-based dashboard}
+
+\textbf{Poster text}
+
+The runtime system is exposed through a typed advisory API and a source-aware dashboard. The dashboard has three main roles:
+
+\begin{itemize}
+\item \textbf{Grid Operator:} topology, PF replay, voltage/loading charts, scenario filters, OPF evidence status, and what-if simulation.
+\item \textbf{EV Operator:} station inventory, station/PCC or area-EV trace, advisory request, verdict, gates, counter-offer, and EV-side boundary explanation.
+\item \textbf{Admin:} service health, source status, raw request/response inspection, safe API tester, coverage reports, and diagnostics.
+\end{itemize}
+
+The current dashboard uses V3 physical data as the default source-truth bundle and exposes static bundles, support-backed PF data, advisory runtime state, snapshot bridge, OPF bridge, and session availability as distinct evidence planes. Fixture responses, missing data, summary-only rows, and unavailable states remain visibly labeled.
+
+\textbf{Design/diagram instruction}
+
+Use the current dashboard architecture diagram:
+
+\begin{center}
+\resizebox{0.93\textwidth}{!}{
+\begin{tikzpicture}[node distance=0.8cm, every node/.style={font=\scriptsize}]
+\tikzstyle{box}=[draw, rounded corners, fill=PosterSoft, align=center, minimum width=2.4cm, minimum height=0.75cm]
+\node[box] (user) {Authenticated\\browser};
+\node[box, right=of user] (final) {/final-twin\\React route};
+\node[box, above right=0.2cm and 0.9cm of final] (static) {Static V3 +\\empirical bundles};
+\node[box, right=1.0cm of final] (support) {Support API\\:5178};
+\node[box, below right=0.2cm and 0.9cm of final] (adv) {Advisory API\\:8088};
+\node[box, right=of support] (pf) {PF support\\artifacts};
+\node[box, right=of adv] (audit) {Postgres/audit\\model registry};
+\draw[-{Stealth[length=2mm]}, thick, PosterBlue] (user) -- (final);
+\draw[-{Stealth[length=2mm]}, thick, PosterBlue] (final) -- (static);
+\draw[-{Stealth[length=2mm]}, thick, PosterBlue] (final) -- (support);
+\draw[-{Stealth[length=2mm]}, thick, PosterBlue] (final) -- (adv);
+\draw[-{Stealth[length=2mm]}, thick, PosterBlue] (support) -- (pf);
+\draw[-{Stealth[length=2mm]}, thick, PosterBlue] (adv) -- (audit);
+\end{tikzpicture}}
+\end{center}
+
+\textbf{Why this section exists}
+
+The poster should show that the project is not only a notebook. It became a product-like engineering system: roles, routes, APIs, filters, source chips, audit IDs, and data-truth boundaries.
+
+\sourcefiles{FINAL\_TWIN\_CURRENT\_DASHBOARD\_IMPLEMENTATION\_CONTEXT\_2026\_06\_18.md; FINAL\_TWIN\_ROLE\_DASHBOARD\_IMPLEMENTATION\_REPORT.md; FINAL\_PROJECT\_PLANS\_3\_TO\_7\_EXECUTION\_SPEC\_2026\_06\_18.md.}
+\end{PosterSectionBox}
+
+\section*{10. Results and Discussion}
+
+\begin{PosterSectionBox}{Results and discussion}
+
+\textbf{Poster text}
+
+The project produced a full evidence chain from representative grid topology to scenario truth, PF labels, model benchmarks, dashboard contracts, and advisory runtime interfaces.
+
+\begin{itemize}
+\item The V3 physical dashboard bundle contains thousands of representative regions and scenario summaries, with lazy topology loading and support-backed PF detail where available.
+\item The cleaned dashboard policy exposes 21,700 main chart-ready scenarios while keeping summary-only and unresolved rows out of normal operator selection.
+\item The OPF/PF bridge is intentionally conservative: 15,179 solved/valid OPF scenarios exist, but only 246 PF mappings are dashboard-usable under the current unique-safe bridge rule.
+\item The balanced temporal corpus contains 62,826 daily sequences across SAFE, NEAR, and VIOLATION classes; the classification pool contains 113,540 samples.
+\item Temporal surrogate models improve over naive baselines, but raw output still requires gates because false-safe behaviour is a deployment-critical risk.
+\item A separate circuit-GNN workflow proof reached 91.75\% test accuracy, 0.752 macro-F1, 94.62\% violation recall, and zero false-safe test cases. This proves the promotion workflow, not final production authority.
+\item The dashboard now communicates source status, station trace limitations, advisory fixture/live separation, OPF evidence state, and Admin raw evidence instead of hiding uncertainty.
+\end{itemize}
+
+\textbf{Poster result table}
+
+\begin{center}
+\begin{tabular}{l r}
+\toprule
+\textbf{Evidence item} & \textbf{Measured / current value}\\
+\midrule
+Total PF dashboard scenario records & 59,430\\
+Dashboard-primary scenarios & 21,700\\
+Live advisory-ready scenarios & 913\\
+Conservative OPF bridge candidates & 246\\
+Support-backed PF replay status & 20,150\\
+Summary/research-only scenarios & 35,435\\
+OPF solved/valid scenario pool & 15,179\\
+Balanced temporal sequences & 62,826\\
+Static modelling samples & 55,755\\
+Classification pool & 113,540\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Temporal surrogate benchmark}
+
+\begin{center}
+\begin{tabular}{l r r r r}
+\toprule
+\textbf{Model} & \textbf{Voltage MAE} & \textbf{Macro-F1} & \textbf{Violation recall} & \textbf{False-safe}\\
+\midrule
+EdgeTemporalPFNet & 0.0099 & 0.4979 & 0.6981 & 0.3012\\
+GConvGRU/TGCN & 0.0109 & 0.4917 & 0.6598 & 0.3206\\
+Naive safe baseline & --- & --- & 0.0000 & 1.0000\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Interpretation for the poster.} The temporal models learn useful physical response and sharply improve on a naive ``everything is safe'' baseline. Nevertheless, their remaining false-safe rates are too high for autonomous acceptance; this is why the final architecture requires UQ/OOD escalation, physics checks, conservative policy, and solver fallback.
+
+\textbf{Optional topology-result card}
+
+During topology reconstruction, the road-aware PyLoVo route reduced geometric feeder crossings from 6,232 in the RNM-lite comparison to 21, a 99.66\% reduction. This is a strong visual result, but it should be labelled as a reconstruction-quality comparison, not as proof of exact utility topology.
+
+\textbf{Discussion paragraph}
+
+The strongest result is not a single accuracy number. It is the construction of an end-to-end, evidence-bound workflow. The system can distinguish what is measured, what is model-predicted, what is only a summary, what is OPF candidate evidence, and what is unavailable. This is essential for grid AI because unsafe approval is worse than cautious rejection.
+
+\textbf{Design/diagram instruction}
+
+Use three mini-cards plus one compact benchmark chart:
+\begin{enumerate}
+\item \textbf{Data truth:} 21,700 cleaned dashboard scenarios.
+\item \textbf{Safety truth:} false-safe metric prioritized over raw accuracy.
+\item \textbf{System truth:} dashboard/API exposes evidence states and audit paths.
+\item \textbf{Model chart:} grouped bars for violation recall and false-safe rate, with lower false-safe visually emphasized as better.
+\end{enumerate}
+
+\sourcefiles{FINAL\_TWIN\_SCENARIO\_CLEANING\_POLICY\_REPORT.md; FINAL\_TWIN\_OPF\_PF\_SCENARIO\_BRIDGE\_REPORT.md; Smart\_Grid\_AI\_Safety\_Blueprint.pptx.pptx; pf\_opf\_surrogate\_training\_manual.pdf; FINAL\_TWIN\_CURRENT\_DASHBOARD\_IMPLEMENTATION\_CONTEXT\_2026\_06\_18.md.}
+\end{PosterSectionBox}
+
+\section*{11. Contributions and Uniqueness}
+
+\begin{PosterSectionBox}{Contributions and uniqueness}
+
+\textbf{Poster text}
+
+\begin{itemize}
+\item \textbf{Physics-labeled EV schedule assessment:} EV schedules are evaluated through AC-PF voltage/loading evidence rather than schedule shape alone.
+\item \textbf{Representative digital twin with claim boundaries:} the project uses a UKPN/LPN-style representative twin and explicitly avoids unsupported exact-topology claims.
+\item \textbf{48-step temporal scenario data lake:} the operational unit is a complete daily schedule trajectory, not only a single static snapshot.
+\item \textbf{Safety-first surrogate evaluation:} false-safe rate, violation recall, macro-F1, uncertainty, and OOD behavior are treated as first-class outputs.
+\item \textbf{OPF-aware repair pathway:} unsafe schedules can be connected to counter-offer envelopes and AC-PF-validated repair evidence where available.
+\item \textbf{Source-aware dashboard/API:} the system exposes roles, evidence types, filters, trace status, OPF bridge state, and audit data.
+\item \textbf{Clean separation between EV side and grid side:} EV-side optimization can consume returned constraints, but the grid-side digital twin owns PF/OPF/advisory truth.
+\end{itemize}
+
+\textbf{Design/diagram instruction}
+
+Use seven icons or numbered contribution tiles. Do not make this section dense with paragraphs. Each tile should have one bold phrase and one short sentence.
+
+\textbf{Why this section exists}
+
+This poster needs to show originality beyond ``we trained a model''. The contribution is the architecture and evidence policy: data, physics, model, gates, dashboard, and boundary management.
+
+\sourcefiles{digital\_twin\_evolution\_extended\_abstract/main.tex; Smart\_Grid\_AI\_Safety\_Blueprint.pptx.pptx; FINAL\_PROJECT\_PLANS\_3\_TO\_7\_EXECUTION\_SPEC\_2026\_06\_18.md; FINAL\_TWIN\_CURRENT\_DASHBOARD\_IMPLEMENTATION\_CONTEXT\_2026\_06\_18.md.}
+\end{PosterSectionBox}
+
+\section*{12. Limitations and Future Work}
+
+\begin{PosterSectionBox}{Limitations, remaining gaps, and future work}
+
+\textbf{Poster text}
+
+\textbf{Current limitations}
+
+\begin{itemize}
+\item The digital twin is representative and evidence-anchored; it is not a full utility deployment or exact hidden UKPN cable reconstruction.
+\item The runtime model is not yet a fully promoted autonomous advisory model. Surrogate outputs must remain gated.
+\item OPF overlays are only valid for conservative unique bridge candidates. Ambiguous or unmatched OPF rows must remain unavailable.
+\item A real station-level per-car session ledger is not generated until station, scenario, and time-index join keys are proven.
+\item EV-side RL integration remains behind an API boundary; replay or portable evidence must not be mislabeled as live RL inference.
+\item Deployment hardening still needs stronger security, monitoring, persistence, migrations, and current-source Docker validation.
+\end{itemize}
+
+\textbf{Future work}
+
+\begin{itemize}
+\item Package and register a provisional PF advisory model with explicit limitations.
+\item Complete persisted evaluation lookup, audit detail, and dashboard restore-after-reload.
+\item Validate OPF overlay manifests and keep bridge ambiguity blocked.
+\item Expand real feeder and station data coverage.
+\item Add stronger UQ/OOD calibration and reduce false-safe risk.
+\item Connect EV-side recommendation as a clearly labeled live/replay/portable service.
+\end{itemize}
+
+\textbf{Design/diagram instruction}
+
+Use a two-column ``Limitations / Mitigations'' table. Avoid hiding limitations. The project looks stronger when it shows that every limitation is handled by a source boundary, gate, or future validation step.
+
+\sourcefiles{FINAL\_TWIN\_CURRENT\_DASHBOARD\_IMPLEMENTATION\_CONTEXT\_2026\_06\_18.md; FINAL\_PROJECT\_PLANS\_3\_TO\_7\_EXECUTION\_SPEC\_2026\_06\_18.md; Smart\_Grid\_AI\_Safety\_Blueprint.pptx.pptx.}
+\end{PosterSectionBox}
+
+\section*{13. Conclusion}
+
+\begin{PosterSectionBox}{Conclusion}
+
+\textbf{Poster text}
+
+This project built a grid-side EV advisory digital twin that translates proposed 48-step EV charging schedules into physical safety evidence. The system connects representative low-voltage topology, scenario generation, AC-PF/OPF-labeled data, temporal surrogate screening, UQ/OOD policy gates, and a role-based dashboard/API.
+
+The final value of the work is not only faster prediction. It is \textbf{evidence-bound decision support}: the system can say what is safe, what is risky, what needs a counter-offer, what is only a model prediction, and what is not supported by enough evidence yet.
+
+\textbf{One-sentence final takeaway}
+
+The project turns EV charging intent into grid-side safety evidence and actionable constraints.
+
+\textbf{Design/diagram instruction}
+
+Use a final horizontal chain:
+
+\begin{center}
+\resizebox{0.96\linewidth}{!}{$
+\text{EV schedule} \rightarrow \text{Grid physics check} \rightarrow \text{Surrogate screening} \rightarrow \text{Safety gates} \rightarrow \text{Verdict or counter-offer}
+$}
+\end{center}
+
+\textbf{Why this section exists}
+
+The conclusion should not introduce new details. It should make the project memorable: \textbf{intent becomes evidence}. That phrase can be the final highlighted line.
+
+\sourcefiles{Smart\_Grid\_AI\_Safety\_Blueprint.pptx.pptx; digital\_twin\_evolution\_extended\_abstract/main.tex; FINAL\_TWIN\_CURRENT\_DASHBOARD\_IMPLEMENTATION\_CONTEXT\_2026\_06\_18.md.}
+\end{PosterSectionBox}
+
+\section*{14. Presentation and Prototype QR Area}
+
+\begin{PosterSectionBox}{Presentation and prototype}
+
+\textbf{Poster text}
+
+\textbf{Prototype/Demo.} The dashboard prototype demonstrates the source-aware Final Twin route, role-based operator views, scenario filters, station trace evidence, advisory request flow, and Admin raw evidence surfaces.
+
+\textbf{Recommended QR links}
+
+\begin{itemize}
+\item Final presentation video.
+\item Dashboard/prototype demo video.
+\item GitHub or zipped reproducibility package if allowed.
+\item Thesis/report PDF if allowed by the department.
+\end{itemize}
+
+\textbf{QR caption examples}
+
+\begin{itemize}
+\item \textbf{Presentation video:} final narrated project overview.
+\item \textbf{Prototype video:} dashboard route, scenario filters, station trace, advisory flow.
+\item \textbf{Technical report:} full evidence and implementation details.
+\end{itemize}
+
+\textbf{Design/diagram instruction}
+
+Use two QR codes if the poster is space-limited:
+\begin{enumerate}
+\item Presentation video.
+\item Prototype/dashboard demo.
+\end{enumerate}
+
+If using three QR codes, add the thesis/report package.
+
+\sourcefiles{Advanced malware prediction.ppt sample poster; FINAL\_TWIN\_CURRENT\_DASHBOARD\_IMPLEMENTATION\_CONTEXT\_2026\_06\_18.md.}
+\end{PosterSectionBox}
+
+\newpage
+
+\section*{Optional Extra Poster Blocks}
+
+\begin{PosterSectionBox}{Optional Block A: project evolution}
+\textbf{Poster text}
+
+The project evolved through three generations:
+
+\begin{enumerate}
+\item \textbf{Grid-EV Advisory:} a SimBench-centered prototype that proved an end-to-end advisory workflow could run.
+\item \textbf{DigitalTwin\_final:} a hybrid representative twin connecting Optimise Prime, UKPN context, and executable surrogate feeders.
+\item \textbf{Digital Twin 2.0:} a source-aware, physics-labeled, temporal-surrogate and advisory-runtime architecture with dashboard truth gates.
+\end{enumerate}
+
+\textbf{Design/diagram instruction}
+
+Use this Mermaid-equivalent visual:
+
+\begin{center}
+\begin{tikzpicture}[node distance=1cm, every node/.style={font=\scriptsize}]
+\tikzstyle{box}=[draw, rounded corners, fill=PosterSoft, align=center, minimum width=3.6cm, minimum height=1.1cm]
+\node[box] (g1) {Generation 1\\Grid-EV Advisory\\SimBench prototype};
+\node[box, right=of g1] (g2) {Generation 2\\DigitalTwin\_final\\UK context bridge};
+\node[box, right=of g2] (g3) {Generation 3\\Digital Twin 2.0\\truth-managed system};
+\draw[-{Stealth[length=2mm]}, thick, PosterBlue] (g1) -- node[above]{audit} (g2);
+\draw[-{Stealth[length=2mm]}, thick, PosterBlue] (g2) -- node[above]{scale + evidence} (g3);
+\end{tikzpicture}
+\end{center}
+
+\sourcefiles{digital\_twin\_evolution\_extended\_abstract/main.tex; digital\_twin\_evolution\_extended\_abstract/diagrams/project\_evolution.mmd.}
+\end{PosterSectionBox}
+
+\begin{PosterSectionBox}{Optional Block B: testing and validation}
+\textbf{Poster text}
+
+Testing follows the same safety chain as runtime:
+
+\begin{center}
+\resizebox{0.96\linewidth}{!}{$
+\text{Input scenarios} \rightarrow \text{AC-PF/OPF truth labels} \rightarrow \text{area-held-out test} \rightarrow \text{model prediction} \rightarrow \text{safety gates} \rightarrow \text{post-repair validation}
+$}
+\end{center}
+
+Key questions:
+\begin{itemize}
+\item Can the model estimate undervoltage margins?
+\item Can it estimate line and transformer thermal stress?
+\item Does it catch genuinely unsafe cases?
+\item Does it avoid false-safe approval?
+\item Does it generalize across held-out areas?
+\item Does it reject unfamiliar or unsupported schedules?
+\end{itemize}
+
+\sourcefiles{Smart\_Grid\_AI\_Safety\_Blueprint.pptx.pptx; pf\_opf\_surrogate\_training\_manual.pdf.}
+\end{PosterSectionBox}
+
+\begin{PosterSectionBox}{Optional Block C: cost and deployment posture}
+\textbf{Poster text}
+
+The prototype minimizes licensing cost through an open-source research stack: Python, pandapower, PyTorch, CVXPY, FastAPI, React, PostgreSQL, Redis, and Docker. The main prototype cost is engineering time, data validation, model training, and dashboard/API integration.
+
+At utility scale, the expensive components are not software licenses alone. They are validation, cybersecurity, access control, operational monitoring, utility data integration, service reliability, and formal acceptance.
+
+\sourcefiles{Smart\_Grid\_AI\_Safety\_Blueprint.pptx.pptx; FINAL\_TWIN\_CURRENT\_DASHBOARD\_IMPLEMENTATION\_CONTEXT\_2026\_06\_18.md.}
+\end{PosterSectionBox}
+
+\newpage
+
+\section*{Recommended Final Poster Layout}
+
+\begin{PosterCallout}{Layout recommendation}
+Use a three-column academic poster.
+
+\textbf{Top header:} logos, title, authors, supervisor.
+
+\textbf{Left column:}
+Introduction, Aim/Objectives, Claim Boundary, Contributions.
+
+\textbf{Middle column:}
+Methodology, Proposed System Design, AC-PF/OPF Labeling, Surrogate + Gates.
+
+\textbf{Right column:}
+Results/Discussion, Dashboard/API, Limitations/Future Work, Conclusion, QR codes.
+
+The proposed system design should be the central visual. The scenario truth funnel and safety gate diagram should be near it because they are the strongest evidence-bound parts of the project.
+\end{PosterCallout}
+
+\section*{Source Index for the Poster Team}
+
+\begin{tabularx}{\textwidth}{p{4.2cm} X}
+\toprule
+\textbf{Source file} & \textbf{Used for}\\
+\midrule
+Sample poster PPT & Poster section structure and logo/header convention.\\
+Evolution extended abstract & Project evolution, abstract-level story, topology/scenario/surrogate interpretation.\\
+Extended-abstract source notes & Evidence policy and generation lineage.\\
+Architecture diagram sources & System architecture, runtime advisory, and project-evolution diagram ideas.\\
+Current dashboard context, June 18 & Current dashboard architecture, role UX, data planes, known gaps, and service state.\\
+Scenario cleaning policy & Scenario counts, dashboard visibility policy, and EV/stress filters.\\
+OPF/PF scenario bridge report & OPF/PF bridge counts and conservative overlay interpretation.\\
+Plans 3--7 execution specification & Functional requirements, API contracts, and truth rules for sessions, OPF, and EV-side recommendations.\\
+PF/OPF surrogate training manual & Safety metrics, false-safe interpretation, allowed inputs/forbidden leakage, and GNN training logic.\\
+Final real AC-OPF all48 record & Real AC-OPF/SOCP status taxonomy, validation gates, and OPF claim boundaries.\\
+Smart Grid AI safety blueprint & Presentation-level wording for problem, objective, method, tests, cost, limitations, and conclusion.\\
+\bottomrule
+\end{tabularx}
+
+\end{document}
