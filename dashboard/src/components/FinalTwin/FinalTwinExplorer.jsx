@@ -1845,3 +1845,1859 @@ function scenarioCoverageLabel(status) {
   }[String(status || '')] || 'Coverage unknown';
 }
 
+const SCENARIO_FILTER_DEFAULTS = {
+  search: '',
+  readiness: 'dashboard_primary',
+  evBucket: 'all',
+  areaStress: 'all',
+  scenarioStress: 'all',
+  scenarioClass: 'all',
+  familyType: 'all',
+};
+
+const SCENARIO_STRESS_BUCKETS = ['0', '0-1', '1-5', '5-10', '10-25', '25-50', '50-100', '100+'];
+const EV_COUNT_BUCKETS = ['0', '1', '2-3', '4-5', '6-10', '11+'];
+
+function scenarioFilterValue(value, fallback = '') {
+  return String(value ?? fallback ?? '').trim();
+}
+
+function scenarioMatchesCleanFilters(scenario, coverage, filters = SCENARIO_FILTER_DEFAULTS, options = {}) {
+  const trainingBundle = Boolean(options.trainingBundle);
+  const search = String(filters.search || '').trim().toLowerCase();
+  if (search) {
+    const searchable = [
+      scenario?.scenario_id,
+      scenario?.safe_scenario_id,
+      scenario?.scenario_family,
+      scenario?.overall_tier,
+      scenario?.primary_class,
+      scenario?.region_key,
+      coverage?.resolved_scenario_id,
+      coverage?.safe_scenario_id,
+      coverage?.scenario_family,
+      coverage?.status,
+      coverage?.scenario_truth_status,
+      coverage?.data_readiness,
+      coverage?.family_type,
+      coverage?.opf_scenario_id,
+    ]
+      .filter((value) => value !== null && value !== undefined)
+      .map((value) => String(value).toLowerCase());
+    if (!searchable.some((value) => value.includes(search))) return false;
+  }
+  if (trainingBundle) return true;
+  const readiness = filters.readiness || SCENARIO_FILTER_DEFAULTS.readiness;
+  if (readiness === 'dashboard_primary' && coverage && !coverage.dashboard_primary) return false;
+  if (readiness === 'dashboard_primary' && !coverage) return false;
+  if (readiness === 'live_advisory_ready' && !coverage?.live_advisory_ready) return false;
+  if (readiness === 'summary_research_only' && !coverage?.summary_research_only) return false;
+  if (readiness === 'opf_bridge_candidate' && !coverage?.opf_bridge_candidate) return false;
+  if (readiness === 'all_admin' && coverage?.status === 'ambiguous') return false;
+  if (filters.evBucket !== 'all' && scenarioFilterValue(coverage?.ev_count_bucket) !== filters.evBucket) return false;
+  if (filters.areaStress !== 'all' && scenarioFilterValue(coverage?.area_avg_stress_bucket) !== filters.areaStress) return false;
+  if (filters.scenarioStress !== 'all' && scenarioFilterValue(coverage?.scenario_stress_bucket) !== filters.scenarioStress) return false;
+  if (filters.scenarioClass !== 'all') {
+    const klass = scenarioFilterValue(coverage?.primary_class || scenario?.primary_class).toUpperCase();
+    if (klass !== filters.scenarioClass) return false;
+  }
+  if (filters.familyType !== 'all' && scenarioFilterValue(coverage?.family_type) !== filters.familyType) return false;
+  return true;
+}
+
+function coverageForScenario(coverageMap, scenario) {
+  if (!coverageMap || !scenario) return null;
+  return coverageMap.get(scenario.scenario_id)
+    || coverageMap.get(scenario.safe_scenario_id)
+    || (Object.prototype.hasOwnProperty.call(scenario, 'dashboard_primary') ? scenario : null);
+}
+
+function compareScenariosByCoverage(a, b, coverageMap, options = {}) {
+  const coverageA = coverageForScenario(coverageMap, a);
+  const coverageB = coverageForScenario(coverageMap, b);
+  const primaryDiff = Number(Boolean(coverageB?.dashboard_primary)) - Number(Boolean(coverageA?.dashboard_primary));
+  if (primaryDiff) return primaryDiff;
+  const advisoryDiff = Number(Boolean(coverageB?.live_advisory_ready)) - Number(Boolean(coverageA?.live_advisory_ready));
+  if (advisoryDiff) return advisoryDiff;
+  const opfDiff = Number(Boolean(coverageB?.opf_bridge_candidate)) - Number(Boolean(coverageA?.opf_bridge_candidate));
+  if (opfDiff) return opfDiff;
+  const evDiff = Number(coverageB?.ev_station_count || 0) - Number(coverageA?.ev_station_count || 0);
+  if (evDiff) return evDiff;
+  const areaStressDiff = Number(coverageB?.area_avg_stress_score || 0) - Number(coverageA?.area_avg_stress_score || 0);
+  if (areaStressDiff) return areaStressDiff;
+  const priorityDiff = scenarioCoveragePriority(coverageA?.status) - scenarioCoveragePriority(coverageB?.status);
+  if (priorityDiff) return priorityDiff;
+  return compareScenariosByTruth(a, b, options);
+}
+
+function scenarioChartSourceKindFor({ bundleKey, scenarioLoadStatus, scenarioLoadMatches, scenarioLoad, scenarioCoverage }) {
+  const coverageKind = scenarioCoverageSourceKind(scenarioCoverage?.status);
+  if (coverageKind && scenarioCoverage?.status !== 'support_backed') return coverageKind;
+  if (bundleKey === 'empirical-balanced' && !(scenarioLoadStatus === 'loaded' && scenarioHasSolvedPfReplay(scenarioLoad))) return 'training diversity';
+  if (scenarioCoverage?.status === 'support_backed') return 'support backed';
+  if (scenarioLoadStatus === 'loaded' && scenarioLoadMatches && scenarioHasSolvedPfReplay(scenarioLoad)) return 'solved PF';
+  if (scenarioLoadStatus === 'loaded' && scenarioLoadMatches) return 'scenario summary';
+  if (scenarioLoadStatus === 'loading') return 'not loaded';
+  if (scenarioLoadStatus === 'unavailable') return 'missing support api';
+  return 'static topology';
+}
+
+function scenarioChartEmptyReasonFor({ bundleKey, scenarioLoadStatus, scenarioLoadError, scenarioResolutionNotice, scenarioCoverage, scenarioCoverageError }) {
+  if (scenarioCoverage?.status === 'ambiguous') return scenarioCoverage.message || 'Short scenario family is ambiguous; select a full scenario_id.';
+  if (scenarioCoverage?.status === 'unresolved') return scenarioCoverage.message || 'Scenario was not found in the support coverage index.';
+  if (scenarioCoverage?.status === 'index_missing') return scenarioCoverage.message || 'PF support coverage index is missing. Run scripts/build_pf_support_coverage_index.py.';
+  if (scenarioCoverage?.status === 'summary_only') return 'Scenario summary labels are available, but detailed PF support chunks are not present locally for this region/scenario.';
+  if (scenarioCoverage?.status === 'static_topology_only') return 'Static topology mode: map/placement is available, solved PF timeline is not.';
+  if (scenarioCoverage?.status === 'support_partial') return scenarioCoverage.message || 'Support PF source is present, but one or more chart chunk groups are partial.';
+  if (scenarioCoverage?.status === 'opf_proxy_control') return 'OPF/proxy/control case: treat repair/control fields separately from solved PF replay.';
+  if (scenarioCoverage?.status === 'unsolved_or_invalid_pf') return scenarioCoverage.message || 'PF did not converge, labels failed QA, or required physics outputs are missing.';
+  if (scenarioCoverageError) return scenarioCoverageError;
+  if (scenarioResolutionNotice?.status === 'unresolved') return scenarioResolutionNotice.warning;
+  if (scenarioResolutionNotice?.ambiguity) return scenarioResolutionNotice.warning;
+  if (bundleKey === 'empirical-balanced') {
+    return 'Empirical-balanced is a training/scenario diversity bundle. Solved PF charts require a live support PF payload for the selected full scenario_id.';
+  }
+  if (scenarioLoadStatus === 'unavailable') {
+    return `PF payload not loaded for this region/scenario. Start support API or choose demo=chart-ready. ${scenarioLoadError || ''}`.trim();
+  }
+  if (scenarioLoadStatus === 'loading') return 'PF payload is still loading.';
+  return 'Static topology mode: map/placement is available, solved PF timeline is not.';
+}
+
+function bundleTruthStateFor({ bundleKey, bundleInfo, summary, scenarioLoadStatus, scenarioLoad, scenarioLoadMatches, scenarioLoadError, advisoryResult }) {
+  const supportLoaded = scenarioLoadStatus === 'loaded' && scenarioLoadMatches;
+  const solvedPf = supportLoaded && scenarioHasSolvedPfReplay(scenarioLoad);
+  const training = bundleKey === 'empirical-balanced' || bundleInfo?.training_diversity_bundle;
+  const staticOnly = training && !solvedPf;
+  let title = bundleInfo?.truthLabel || 'Dashboard bundle truth';
+  let detail = bundleInfo?.truthDetail || summary?.source_truth_caveat || 'Source mode is determined from the active bundle and API payload.';
+  let kind = training ? 'training diversity' : 'scenario summary';
+
+  if (bundleKey === 'v3' && solvedPf) {
+    title = 'V3 Physical + support API - solved PF replay available';
+    detail = 'Static V3 physical bundle is active and the selected scenario PF payload is loaded from the support API/local chunk.';
+    kind = 'solved PF';
+  } else if (bundleKey === 'v3' && scenarioLoadStatus === 'unavailable') {
+    title = 'V3 Physical static bundle - PF replay not loaded';
+    detail = `Map, topology, placement, and scenario summaries are available. Detailed PF charts require support API payloads. ${scenarioLoadError || ''}`.trim();
+    kind = 'missing support api';
+  } else if (training) {
+    title = solvedPf
+      ? 'Empirical Balanced + support payload - solved PF replay available'
+      : 'Empirical Balanced - training/scenario diversity bundle';
+    detail = solvedPf
+      ? 'This empirical-balanced selection has a support-backed PF payload loaded; charts are labeled with that support source.'
+      : 'Use this bundle for training/scenario diversity evidence. It must not be presented as solved PF dashboard truth without a support payload.';
+    kind = solvedPf ? 'support api' : 'training diversity';
+  }
+
+  return {
+    title,
+    detail,
+    kind,
+    bundle_truth_mode: bundleInfo?.bundle_truth_mode || bundleKey,
+    source_kind: bundleInfo?.source_kind || 'static_dashboard_bundle',
+    pf_support_mode: solvedPf ? 'support_api_loaded' : scenarioLoadStatus === 'loading' ? 'loading' : scenarioLoadStatus === 'unavailable' ? 'missing_support_api' : bundleInfo?.pf_support_mode || 'unknown',
+    solved_pf_available: solvedPf,
+    static_topology_only: staticOnly || (!solvedPf && scenarioLoadStatus !== 'loaded'),
+    training_diversity_bundle: training,
+    fixture_advisory: Boolean(advisoryResult?.fixture_kind || advisoryResult?.metadata?.source_fixture),
+  };
+}
+
+function BundleTruthNotice({ bundleKey, bundleInfo, summary, scenarioLoadStatus, scenarioLoad, scenarioLoadMatches, scenarioLoadError, scenarioResolutionNotice, advisoryResult, demoPreset, activeDemoPreset, videoMode = false }) {
+  const truth = bundleTruthStateFor({
+    bundleKey,
+    bundleInfo,
+    summary,
+    scenarioLoadStatus,
+    scenarioLoad,
+    scenarioLoadMatches,
+    scenarioLoadError,
+    advisoryResult,
+  });
+  const palette = statusPalette(statusChipMeta(truth.kind).status);
+  const demoLabel = demoPresetDisplayLabel(demoPreset, activeDemoPreset);
+  return (
+    <div
+      className="mt-4 rounded-2xl border p-4 text-xs leading-relaxed"
+      style={{ borderColor: `${palette.border}55`, backgroundColor: `${palette.border}14`, color: palette.text }}
+    >
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <div className="font-black uppercase tracking-[0.16em]">{videoMode ? 'Demo source state' : 'Bundle truth contract'}</div>
+          <div className="mt-1 text-sm font-black text-[#eaffff]">
+            {videoMode && demoLabel ? demoLabel : truth.title}
+          </div>
+          {!videoMode && <div className="mt-2 max-w-5xl text-[#c8d0e6]">{truth.detail}</div>}
+          {!videoMode && scenarioResolutionNotice?.warning && (
+            <div className="mt-2 rounded-xl border border-[#f59e0b]/25 bg-[#f59e0b]/10 px-3 py-2 text-[#ffe8bd]">
+              {scenarioResolutionNotice.warning}
+            </div>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2 lg:justify-end">
+          {demoLabel && <DataSourceChip kind="support api" label={demoLabel} detail={activeDemoPreset?.sourceMode || 'Pinned demo route state.'} />}
+          <DataSourceChip kind={truth.kind} />
+          <DataSourceChip kind={truth.solved_pf_available ? 'support api' : truth.static_topology_only ? 'static topology' : 'partial'} label={truth.pf_support_mode.replaceAll('_', ' ')} />
+          {truth.training_diversity_bundle && <DataSourceChip kind="training diversity" />}
+          {truth.fixture_advisory && <DataSourceChip kind="fixture" label="Fixture advisory" />}
+        </div>
+      </div>
+      {!videoMode && (
+        <div className="mt-3 grid gap-2 text-[10px] md:grid-cols-4">
+          <div><strong>bundle_truth_mode:</strong> {truth.bundle_truth_mode}</div>
+          <div><strong>source_kind:</strong> {truth.source_kind}</div>
+          <div><strong>solved_pf_available:</strong> {String(truth.solved_pf_available)}</div>
+          <div><strong>static_topology_only:</strong> {String(truth.static_topology_only)}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ObjectAvailabilityBadge({ detail }) {
+  if (!detail) return null;
+  const availability = detail.availability || {};
+  const truth = detail.bundle_truth_status || {};
+  const apiUnavailable = Boolean(availability.api_unavailable);
+  const color = apiUnavailable || availability.object_found === false ? '#f59e0b' : truth.has_local_pf_labels === false ? '#f59e0b' : '#22c55e';
+  return (
+    <div
+      className="rounded-2xl border p-3 text-xs leading-relaxed"
+      style={{ borderColor: `${color}66`, backgroundColor: `${color}12`, color: color === '#f59e0b' ? '#ffe8bd' : '#dfe2eb' }}
+    >
+      <div className="font-black uppercase tracking-[0.16em]">{truth.label || 'Object inspector'}</div>
+      <div className="mt-1 text-[#c8d0e6]">
+        {apiUnavailable
+          ? 'Live PF/object details need the local support server. The dashboard can still show static map fields.'
+          : availability.object_found === false
+          ? 'Object not found in the server-side topology tables.'
+          : 'Missing individual fields are hidden; section counts show what is actually available.'}
+      </div>
+      {apiUnavailable && (
+        <div className="mt-3 rounded-xl border border-[#f59e0b]/25 bg-[#0b111a] p-3 font-mono text-[10px] text-[#ffe8bd]">
+          python scripts/serve_pf_surrogate_dashboard.py --port 5178
+        </div>
+      )}
+      {!apiUnavailable && availability.source_caveat && (
+        <div className="mt-2 text-[#ffe8bd]">{availability.source_caveat}</div>
+      )}
+      {!apiUnavailable && availability.scenario_error && (
+        <div className="mt-2 text-[#ffe8bd]">Scenario detail unavailable: {availability.scenario_error}</div>
+      )}
+    </div>
+  );
+}
+
+function ServerFieldCard({ group }) {
+  if (!group?.fields?.length) return null;
+  return (
+    <section className="rounded-2xl border border-[#424655]/35 bg-[#101722] p-4">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#93a3bd]">{group.title}</div>
+        <div className="rounded-full border border-[#60a5fa]/25 bg-[#60a5fa]/10 px-2 py-1 text-[9px] font-black uppercase tracking-[0.14em] text-[#dbeafe]">
+          {number(group.fields?.length)} fields
+        </div>
+      </div>
+      <div className="grid gap-2">
+        {(group.fields || []).map((field) => (
+          <div key={field.key} className="grid min-w-0 grid-cols-[minmax(104px,0.8fr)_minmax(0,1.4fr)] gap-3 border-t border-[#253044]/70 pt-2 text-xs first:border-t-0 first:pt-0">
+            <span className="text-[#93a3bd]">{field.label}</span>
+            <span className="min-w-0 break-words font-semibold text-[#eaffff] [overflow-wrap:anywhere]">
+              {String(field.value)}
+              {field.unit ? ` ${field.unit}` : ''}
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+const SERVER_PAGE_ORDER = [
+  ['summary', 'Summary'],
+  ['station', 'Station'],
+  ['readings', 'Readings'],
+  ['network', 'Network'],
+  ['simulation', 'Simulation'],
+  ['provenance', 'Provenance'],
+  ['raw', 'Raw'],
+];
+
+function serverGroupMap(detail) {
+  return Object.fromEntries((detail?.field_groups || []).map((group) => [group.id, group]));
+}
+
+function availableServerPages(detail, canReadRaw = false) {
+  const groups = serverGroupMap(detail);
+  const series = detail?.series || {};
+  const pages = ['summary'];
+  if (groups.ev_station || groups.identity) pages.push('station');
+  if (groups.readings || series.voltage?.length || series.load?.length) pages.push('readings');
+  if (groups.network || series.loading?.length) pages.push('network');
+  if (groups.simulation) pages.push('simulation');
+  if (groups.provenance) pages.push('provenance');
+  if (canReadRaw && detail?.raw_records) pages.push('raw');
+  return SERVER_PAGE_ORDER.filter(([key]) => pages.includes(key));
+}
+
+function InspectorPageNav({ pages, active, onChange }) {
+  return (
+    <div className="mt-4 rounded-2xl border border-[#424655]/35 bg-[#101722] p-3">
+      <label className="block text-[10px] font-black uppercase tracking-[0.18em] text-[#7f8aa3]" htmlFor="server-inspector-page">
+        Detail page
+      </label>
+      <select
+        id="server-inspector-page"
+        value={active}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-2 min-h-11 w-full rounded-xl border border-[#424655]/45 bg-[#0b111a] px-3 py-2 text-sm font-bold text-[#eaffff] outline-none focus:border-[#60a5fa]"
+      >
+        {pages.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {pages.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => onChange(key)}
+            className={`min-h-11 rounded-xl border px-3 py-2 text-[10px] font-black uppercase tracking-[0.14em] transition-colors ${
+              active === key
+                ? 'border-[#60a5fa]/60 bg-[#60a5fa]/20 text-[#dbeafe]'
+                : 'border-[#424655]/40 bg-[#0d1117] text-[#93a3bd] hover:border-[#60a5fa]/40 hover:text-[#dfe2eb]'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ServerSeriesCharts({ detail, activeStep = 0, mode = 'readings' }) {
+  const series = detail?.series || {};
+  if (mode === 'network') {
+    return (
+      <DataProfileChart
+        title="Server-matched loading profile"
+        series={(series.loading || []).map((row) => ({ step: row.step, active_power_kw: row.loading_percent }))}
+        activeStep={activeStep}
+        valueKey="active_power_kw"
+        unit="%"
+        color="#f59e0b"
+        noDataReason="No edge or transformer loading series matched this clicked object."
+      />
+    );
+  }
+  return (
+    <div className="grid gap-3">
+      <DataProfileChart
+        title="Server-matched voltage profile"
+        series={(series.voltage || []).map((row) => ({ step: row.step, active_power_kw: row.vm_pu }))}
+        activeStep={activeStep}
+        valueKey="active_power_kw"
+        unit="p.u."
+        color="#60a5fa"
+        noDataReason="No solved voltage series matched this clicked object."
+      />
+      <DataProfileChart
+        title="Server-matched active load profile"
+        series={series.load || []}
+        activeStep={activeStep}
+        valueKey="active_power_kw"
+        unit="kW"
+        color="#fb7185"
+        noDataReason="No station-specific load series exists for this object in the selected scenario."
+      />
+    </div>
+  );
+}
+
+function ServerSummaryPage({ detail }) {
+  const availability = detail?.availability || {};
+  const series = detail?.series || {};
+  const groups = detail?.field_groups || [];
+  return (
+    <div className="mt-4 grid gap-3">
+      <div className="grid grid-cols-2 gap-3 text-xs">
+        <InspectorStat label="Object" value={detail?.object_type?.replaceAll('_', ' ')} status="info" />
+        <InspectorStat label="Source table" value={availability.source_table} status="info" />
+        <InspectorStat label="Scenario loaded" value={availability.scenario_loaded ? 'yes' : 'no'} status={availability.scenario_loaded ? 'safe' : 'near'} />
+        <InspectorStat label="Sections" value={number(groups.length)} status="safe" />
+        <InspectorStat label="Voltage points" value={number(series.voltage?.length)} status={series.voltage?.length ? 'safe' : 'unknown'} />
+        <InspectorStat label="Load points" value={number(series.load?.length)} status={series.load?.length ? 'safe' : 'near'} />
+      </div>
+      {series.load?.length === 0 && (
+        <div className="rounded-2xl border border-[#f59e0b]/30 bg-[#f59e0b]/10 p-4 text-xs leading-relaxed text-[#ffe8bd]">
+          This clicked object has no direct station-specific load time series in the selected scenario. The dashboard may still show bus voltage and assigned EV capacity, but it should not invent a charging-session load trace.
+        </div>
+      )}
+      <div className="rounded-2xl border border-[#424655]/35 bg-[#101722] p-4 text-xs leading-relaxed text-[#c8d0e6]">
+        <div className="font-black uppercase tracking-[0.16em] text-[#93a3bd]">How to read this inspector</div>
+        <p className="mt-2">
+          Summary is intentionally short. Use the page selector above for Station identity, PF readings, network context,
+          simulation readiness, provenance, and restricted source inspection when your role can access it.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ServerRawRecordsPanel({ detail }) {
+  const [rawViewer, setRawViewer] = useState(null);
+  const raw = detail?.raw_records;
+  if (!raw) {
+    return (
+      <div className="mt-4 rounded-2xl border border-[#424655]/35 bg-[#101722] p-4 text-sm text-[#93a3bd]">
+        Source inspection is restricted for this role.
+      </div>
+    );
+  }
+  return (
+    <div className="mt-4 grid gap-3">
+      <RawActionGrid
+        title="Server source inspection"
+        onOpen={setRawViewer}
+        items={[
+          {
+            title: 'Server topology record',
+            label: 'Open topology row',
+            records: raw.topology_record ? [raw.topology_record] : [],
+            maxRows: 1,
+            description: 'The server-side normalized source row matched to this clicked object.',
+          },
+          {
+            title: 'Current-step matched rows',
+            label: 'Open current step rows',
+            records: raw.current_step_rows ? [raw.current_step_rows] : [],
+            maxRows: 1,
+            description: 'The current time-step records used for the visible PF readings.',
+          },
+          {
+            title: 'Full match counts',
+            label: 'Open match counts',
+            records: raw.full_match_counts ? [raw.full_match_counts] : [],
+            maxRows: 1,
+            description: 'Counts that explain which raw tables had records for this object.',
+          },
+        ]}
+      />
+      <RawDataModal item={rawViewer} onClose={() => setRawViewer(null)} />
+    </div>
+  );
+}
+
+function ServerObjectInspector({ detail, status, currentStep = 0, canReadRaw = false }) {
+  const [activePage, setActivePage] = useState('summary');
+  if (status === 'loading') {
+    return (
+      <div className="mt-4 rounded-2xl border border-[#60a5fa]/30 bg-[#60a5fa]/10 p-4 text-xs text-[#dbeafe]">
+        Loading role-aware object details...
+      </div>
+    );
+  }
+  if (!detail) return null;
+  const availability = detail.availability || {};
+  const groups = serverGroupMap(detail);
+  const pages = availableServerPages(detail, canReadRaw);
+  const validActivePage = pages.some(([key]) => key === activePage) ? activePage : pages[0]?.[0] || 'summary';
+  const apiUnavailable = Boolean(availability.api_unavailable);
+  return (
+    <div className="mt-4">
+      <ObjectAvailabilityBadge detail={detail} />
+      {apiUnavailable ? (
+        <div className="mt-4 rounded-2xl border border-[#f59e0b]/30 bg-[#101722] p-4 text-sm leading-relaxed text-[#ffe8bd]">
+          Static station/map fields remain available below. Start the PF support API or use the Docker stack to unlock solved readings and server-matched object pages.
+        </div>
+      ) : (
+        <>
+          <InspectorPageNav pages={pages} active={validActivePage} onChange={setActivePage} />
+          {validActivePage === 'summary' && <ServerSummaryPage detail={detail} />}
+          {validActivePage === 'station' && (
+            <div className="mt-4 grid gap-3">
+              <ServerFieldCard group={groups.identity} />
+              <ServerFieldCard group={groups.ev_station} />
+            </div>
+          )}
+          {validActivePage === 'readings' && (
+            <div className="mt-4 grid gap-3">
+              <ServerFieldCard group={groups.readings} />
+              <ServerSeriesCharts detail={detail} activeStep={currentStep} mode="readings" />
+            </div>
+          )}
+          {validActivePage === 'network' && (
+            <div className="mt-4 grid gap-3">
+              <ServerFieldCard group={groups.network} />
+              <ServerSeriesCharts detail={detail} activeStep={currentStep} mode="network" />
+            </div>
+          )}
+          {validActivePage === 'simulation' && <div className="mt-4"><ServerFieldCard group={groups.simulation} /></div>}
+          {validActivePage === 'provenance' && <div className="mt-4"><ServerFieldCard group={groups.provenance} /></div>}
+          {validActivePage === 'raw' && <ServerRawRecordsPanel detail={detail} />}
+        </>
+      )}
+    </div>
+  );
+}
+
+function OpfStatusPanel({ opfStatus }) {
+  const status = opfStatus || {};
+  const enabled = Boolean(status.opf_controls_enabled);
+  const color = enabled ? '#22c55e' : '#f59e0b';
+  return (
+    <section className="rounded-3xl border p-5" style={{ borderColor: `${color}55`, backgroundColor: `${color}12` }}>
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <div className="text-[10px] font-black uppercase tracking-[0.2em]" style={{ color: enabled ? '#bbf7d0' : '#ffe8bd' }}>
+            OPF overlay status
+          </div>
+          <div className="mt-2 text-lg font-black text-[#eaffff]">{status.operator_label || 'OPF status unavailable'}</div>
+          <p className="mt-2 max-w-4xl text-xs leading-relaxed text-[#c8d0e6]">
+            {status.caveat || 'Validated OPF overlays have not been discovered by the local PF support server.'}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-[#424655]/35 bg-[#111620] px-4 py-3 text-xs text-[#c8d0e6]">
+          <div><strong>Status:</strong> {status.status || 'disabled'}</div>
+          <div><strong>Validated folders:</strong> {number(status.validated_worker_overlays?.folder_count)}</div>
+          <div><strong>Aggregated files:</strong> {number(status.aggregated?.file_count)}</div>
+          <div><strong>Canary diagnostics:</strong> {number(status.canary_diagnostics?.folder_count)}</div>
+        </div>
+      </div>
+      <button
+        type="button"
+        disabled={!enabled}
+        className={`mt-4 rounded-xl border px-4 py-2 text-[10px] font-black uppercase tracking-[0.16em] ${
+          enabled
+            ? 'border-[#22c55e]/45 bg-[#22c55e]/15 text-[#bbf7d0]'
+            : 'cursor-not-allowed border-[#f59e0b]/30 bg-[#111620] text-[#93a3bd]'
+        }`}
+      >
+        {enabled ? 'Open OPF overlay' : 'OPF action disabled'}
+      </button>
+    </section>
+  );
+}
+
+function LoadBars({ components = [] }) {
+  const maxPeak = Math.max(1, ...components.map((row) => Number(row.peak_kw || 0)));
+  return (
+    <div className="mt-3 space-y-2">
+      {components.map((row) => (
+        <div key={`${row.component}-${row.simbench_node_id}`} className="space-y-1">
+          <div className="flex justify-between gap-3 text-[10px] uppercase tracking-[0.12em] text-[#93a3bd]">
+            <span>{String(row.component || 'load').replaceAll('_', ' ')}</span>
+            <span>{number(row.peak_kw, 1)} kW peak</span>
+          </div>
+          <div className="h-2 rounded-full bg-[#253044]">
+            <div
+              className="h-2 rounded-full bg-[#fb7185]"
+              style={{ width: `${Math.max(3, Math.min(100, (Number(row.peak_kw || 0) / maxPeak) * 100))}%` }}
+            />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MixPills({ title, mix = {} }) {
+  const entries = Object.entries(mix || {}).sort((a, b) => Number(b[1] || 0) - Number(a[1] || 0));
+  if (!entries.length) {
+    return (
+      <div className="rounded-xl border border-[#424655]/25 bg-[#0d1117] p-3">
+        <div className="text-[9px] font-black uppercase tracking-[0.15em] text-[#7f8aa3]">{title}</div>
+        <div className="mt-2 text-xs text-[#93a3bd]">No mix fields recorded.</div>
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-xl border border-[#424655]/25 bg-[#0d1117] p-3">
+      <div className="text-[9px] font-black uppercase tracking-[0.15em] text-[#7f8aa3]">{title}</div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {entries.map(([key, value]) => (
+          <span key={key} className="rounded-full border border-[#60a5fa]/25 bg-[#60a5fa]/10 px-2 py-1 text-[10px] font-bold text-[#dbeafe]">
+            {String(key).replaceAll('_', ' ')}: {number(value)}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SessionReplayBlock({ trace, summary }) {
+  if (!trace) return null;
+  const sessionIds = summary?.session_ids || [];
+  const previewIds = sessionIds.slice(0, 18);
+  const rows = trace.sessionRows || [];
+  const hasEvReplay = rows.length > 0;
+  return (
+    <details open={!trace.stationStrictMode} className="mt-4 rounded-2xl border border-[#22c55e]/25 bg-[#092217]/80 p-4">
+      <summary className="cursor-pointer text-[10px] font-black uppercase tracking-[0.18em] text-[#bbf7d0]">
+        EV session replay trace ({number(rows.length)} rows)
+      </summary>
+      <div className="mt-4 space-y-3">
+        {trace.stationStrictMode && (
+          <div className="rounded-xl border border-[#f59e0b]/25 bg-[#f59e0b]/10 p-3 text-xs leading-relaxed text-[#ffe8bd]">
+            Session IDs, source mixes, and use-case mixes are sparse replay evidence, not high-coverage station metadata. The station card above only uses fields with broad coverage; this section stays collapsed until you need trace evidence.
+          </div>
+        )}
+        <div className="rounded-xl border border-[#22c55e]/20 bg-[#0d1117] p-3 text-xs leading-relaxed text-[#c8d0e6]">
+          <div><strong>Trace level:</strong> {trace.trace_label || trace.trace_scope || 'n/a'}</div>
+          <div><strong>Fallback:</strong> {trace.fallback ? 'PCC/area replay shown because this clicked marker has no direct solved injection row.' : 'Direct selected-node/PCC rows.'}</div>
+          <div><strong>Session IDs:</strong> {number(summary?.session_id_count)}</div>
+          <div><strong>Profile sources:</strong> {(summary?.profile_sources || []).join(', ') || 'n/a'}</div>
+        </div>
+        {hasEvReplay ? (
+          <>
+            <div className="grid gap-3">
+              <MixPills title="Source dataset mix" mix={summary?.source_mix || summary?.source_dataset_mix} />
+              <MixPills title="Use-case mix" mix={summary?.use_case_mix} />
+              <MixPills title="Charger current mix" mix={summary?.charger_current_mix} />
+            </div>
+            <div className="rounded-xl border border-[#424655]/25 bg-[#0d1117] p-3">
+              <div className="text-[9px] font-black uppercase tracking-[0.15em] text-[#7f8aa3]">Session ID preview</div>
+              <div className="mt-2 max-h-32 overflow-y-auto font-mono text-[10px] leading-relaxed text-[#dfe2eb]">
+                {previewIds.length ? previewIds.map((id) => <div key={id}>{id}</div>) : <div className="text-[#93a3bd]">No session IDs decoded.</div>}
+              </div>
+              {sessionIds.length > previewIds.length && (
+                <div className="mt-2 text-[10px] text-[#93a3bd]">
+                  Showing {number(previewIds.length)} of {number(sessionIds.length)} IDs. The complete list is stored once in this replay trace so every time-step row does not duplicate the same long array.
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="rounded-xl border border-[#f59e0b]/25 bg-[#f59e0b]/10 p-3 text-xs leading-relaxed text-[#ffe8bd]">
+            This selected scenario has load rows for the clicked point/context, but no EV-session replay rows at this trace level.
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function copyTextToClipboard(value) {
+  const text = String(value ?? '');
+  if (!text) return;
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).catch(() => {});
+  }
+}
+
+function CopyFullValueButton({ value }) {
+  if (!hasDisplayValue(value)) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => copyTextToClipboard(value)}
+      className="ml-2 inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#64748b]/30 bg-[#0b111a] text-[#93a3bd] transition-colors duration-200 hover:border-[#60a5fa]/60 hover:text-[#dbeafe] focus:border-[#60a5fa] focus:outline-none"
+      title="Copy full value"
+      aria-label="Copy full value"
+    >
+      <Copy size={13} strokeWidth={2.2} aria-hidden="true" />
+    </button>
+  );
+}
+
+function StationFieldRow({ label, fieldKey, value, unit, context }) {
+  const formatted = fieldKey
+    ? formatFieldValue(fieldKey, value, context)
+    : {
+      hidden: !hasDisplayValue(value),
+      displayValue: value,
+      fullValue: value,
+      copyFullValue: false,
+      tooltip: label,
+      semanticChip: null,
+      warning: null,
+    };
+  if (formatted.hidden) return null;
+  const displayLabel = label || fieldLabelFor(fieldKey);
+  return (
+    <div className="grid min-w-0 grid-cols-[minmax(92px,0.7fr)_minmax(0,1.3fr)] gap-3 border-t border-[#253044]/70 pt-2 text-xs first:border-t-0 first:pt-0">
+      <span className="text-[#93a3bd]" title={formatted.tooltip}>{displayLabel}</span>
+      <span className="min-w-0 overflow-hidden break-words font-semibold text-[#eaffff] [overflow-wrap:anywhere]">
+        <span title={formatted.fullValue}>{formatted.displayValue}{!fieldKey && unit ? ` ${unit}` : ''}</span>
+        {formatted.copyFullValue && <CopyFullValueButton value={formatted.fullValue} />}
+        {formatted.semanticChip && (
+          <span className="mt-1 block rounded-full border border-[#22c55e]/25 bg-[#22c55e]/10 px-2 py-1 text-[10px] font-bold text-[#bbf7d0]">
+            {formatted.semanticChip}
+          </span>
+        )}
+        {formatted.warning && (
+          <span className="mt-1 block rounded-full border border-[#f59e0b]/25 bg-[#f59e0b]/10 px-2 py-1 text-[10px] font-bold text-[#ffe8bd]">
+            {formatted.warning}
+          </span>
+        )}
+      </span>
+    </div>
+  );
+}
+
+function PopupLine({ label, value, unit }) {
+  if (!hasDisplayValue(value)) return null;
+  return (
+    <div>
+      <strong>{label}:</strong> {value}{unit ? ` ${unit}` : ''}
+    </div>
+  );
+}
+
+function isZeroLike(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && Math.abs(parsed) < 1e-9;
+}
+
+function publicStationBaseLoadLabel(asset) {
+  if (!isPublicEvStation(asset)) return valueWithUnit(asset?.p_base_kw, 1, 'kW');
+  const basePZero = isZeroLike(asset?.p_base_kw);
+  const baseQZero = isZeroLike(asset?.q_base_kvar);
+  const truth = String(asset?.placement_truth_status || '');
+  if (basePZero && baseQZero && truth.includes('ev_load_point_not_base_premises_topology')) {
+    return 'EV-only attachment; no premises base load modeled';
+  }
+  return valueWithUnit(asset?.p_base_kw, 1, 'kW');
+}
+
+function StationCoverageGroup({ title, children }) {
+  const childArray = React.Children.toArray(children).filter(Boolean);
+  if (!childArray.length) return null;
+  return (
+    <section className="rounded-2xl border border-[#424655]/35 bg-[#101722] p-4">
+      <div className="mb-3 text-[10px] font-black uppercase tracking-[0.18em] text-[#93a3bd]">{title}</div>
+      <div className="grid gap-2">{childArray}</div>
+    </section>
+  );
+}
+
+function EVStationHighCoverageCard({ asset, areaDetail, selectedAssetScope, busResult, showPlacement = true, showSource = true }) {
+  if (!asset || !isPublicEvStation(asset)) return null;
+  const { metadata, connectors, connectorTypes, connectorCount, maxConnectorKw, totalDevices } = stationCoverageSummary(asset, areaDetail);
+  const stationId = firstDisplayValue(metadata.station_id, asset.station_id, asset.asset_id);
+  const lat = firstDisplayValue(metadata.latitude, asset.latitude, asset.y);
+  const lon = firstDisplayValue(metadata.longitude, asset.longitude, asset.x);
+  const coordinateText = hasDisplayValue(lat) && hasDisplayValue(lon) ? `${number(lat, 6)}, ${number(lon, 6)}` : null;
+  const rawSources = firstDisplayValue(metadata.raw_sources, metadata.dt_source_system);
+  const sourceLabel = rawSources ? String(rawSources).replaceAll('|', ' / ') : null;
+  const connectorTypeText = connectorTypes.length ? connectorTypes.join(', ') : null;
+  const traceLabel = selectedAssetScope?.trace_is_fallback
+    ? 'Scenario/PCC fallback replay; not a station-session ledger'
+    : selectedAssetScope?.trace_label;
+
+  return (
+    <section className="mt-4 rounded-3xl border border-[#22c55e]/25 bg-[#0b2118]/75 p-5">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#bbf7d0]">EV station high-coverage profile</div>
+          <h3 className="mt-2 text-lg font-black text-[#eaffff]">
+            {firstDisplayValue(metadata.name, stationId, 'Public EV station')}
+          </h3>
+          <p className="mt-2 max-w-2xl text-xs leading-relaxed text-[#c8d0e6]">
+            Default station fields are limited to metadata and grid-placement columns with at least 80% coverage in the current inventory. Sparse rating and session-id fields stay out of this card.
+          </p>
+        </div>
+        <div className="rounded-2xl border border-[#60a5fa]/30 bg-[#60a5fa]/10 px-4 py-3 text-xs text-[#dbeafe]">
+          <div className="text-[9px] font-black uppercase tracking-[0.16em] text-[#93a3bd]">Coverage policy</div>
+          <div className="mt-1 font-black">80%+ fields only</div>
+        </div>
+      </div>
+
+      <div className="mt-4 grid gap-3">
+        <StationCoverageGroup title="Station identity">
+          <StationFieldRow fieldKey="station_id" value={stationId} context={{ objectType: 'public_ev_station', asset }} />
+          <StationFieldRow label="Operator" value={metadata.operator} />
+          <StationFieldRow label="Address" value={metadata.address} />
+          <StationFieldRow label="Coordinates" value={coordinateText} />
+          <StationFieldRow label="Total devices" value={totalDevices === null ? null : number(totalDevices, 0)} />
+        </StationCoverageGroup>
+
+        <StationCoverageGroup title="Connector summary">
+          <StationFieldRow label="Connector rows" value={connectorCount ? number(connectorCount, 0) : null} />
+          <StationFieldRow label="Connector types" value={connectorTypeText} />
+          <StationFieldRow label="Max connector" value={maxConnectorKw === null ? null : number(maxConnectorKw, 1)} unit="kW" />
+          <StationFieldRow label="Connector source" value={connectors.length ? 'Canonical connector list' : null} />
+        </StationCoverageGroup>
+
+        {showPlacement && (
+          <StationCoverageGroup title="Grid/PCC placement">
+            <StationFieldRow fieldKey="asset_id" value={asset.asset_id} context={{ objectType: 'public_ev_station', asset }} />
+            <StationFieldRow fieldKey="asset_pcc_synthetic_bus_id" value={asset.asset_pcc_synthetic_bus_id} context={{ objectType: 'public_ev_station', asset }} />
+            <StationFieldRow fieldKey="electrical_node_id" value={asset.electrical_node_id} context={{ objectType: 'public_ev_station', asset }} />
+            <StationFieldRow fieldKey="synthetic_bus_id" value={asset.synthetic_bus_id} context={{ objectType: 'public_ev_station', asset }} />
+            <StationFieldRow fieldKey="feeder_synthetic_bus_id" value={asset.feeder_synthetic_bus_id} context={{ objectType: 'public_ev_station', asset }} />
+            <StationFieldRow fieldKey="assigned_kw" value={asset.assigned_kw} context={{ objectType: 'public_ev_station', asset }} />
+            <StationFieldRow fieldKey="p_ev_capacity_kw" value={asset.p_ev_capacity_kw} context={{ objectType: 'public_ev_station', asset }} />
+            <StationFieldRow fieldKey="p_base_kw" value={asset.p_base_kw} context={{ objectType: 'public_ev_station', asset }} />
+            {!isZeroLike(asset.q_base_kvar) && <StationFieldRow label="Base Q" value={valueWithUnit(asset.q_base_kvar, 1, 'kvar')} />}
+            <StationFieldRow label="Voltage level" value={valueWithUnit(firstDisplayValue(asset.vn_kv, asset.nominal_voltage_kv), 2, 'kV')} />
+            <StationFieldRow fieldKey="vm_pu" value={busResult?.vm_pu} context={{ objectType: 'public_ev_station', asset }} />
+          </StationCoverageGroup>
+        )}
+
+        {showSource && (
+          <StationCoverageGroup title="Source and truth">
+            <StationFieldRow label="Station source" value={sourceLabel} />
+            <StationFieldRow label="Source file" value={metadata.dt_raw_file_name} />
+            <StationFieldRow label="Tiles seen" value={metadata.tiles_seen} />
+            <StationFieldRow fieldKey="placement_truth_status" value={asset.placement_truth_status} context={{ objectType: 'public_ev_station', asset }} />
+            <StationFieldRow label="Topology truth" value={firstDisplayValue(asset.truth_status, asset.source_class)} />
+            <StationFieldRow label="Confidence" value={asset.confidence} />
+            <StationFieldRow label="Trace status" value={traceLabel} />
+          </StationCoverageGroup>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function ConnectorMetadataBlock({ asset, areaDetail }) {
+  const metadata = stationMetadataForAsset(asset, areaDetail);
+  const connectors = connectorRowsForAsset(asset, areaDetail);
+  if (!metadata && !connectors.length) {
+    if (isPublicEvStation(asset)) return null;
+    return (
+      <div className="mt-4 rounded-2xl border border-[#f59e0b]/25 bg-[#f59e0b]/10 p-4 text-xs leading-relaxed text-[#ffe8bd]">
+        Connector metadata is unavailable in the current V3 payload for this clicked point.
+      </div>
+    );
+  }
+  const maxKw = Math.max(0, ...connectors.map(connectorPowerKw).filter((value) => value !== null));
+  return (
+    <details open className="mt-4 rounded-2xl border border-[#60a5fa]/25 bg-[#0c1f34]/70 p-4">
+      <summary className="cursor-pointer text-[10px] font-black uppercase tracking-[0.18em] text-[#bfdbfe]">
+        Connector detail ({number(connectors.length)})
+      </summary>
+      <div className="mt-4 grid gap-3">
+        <div className="rounded-xl border border-[#424655]/25 bg-[#0d1117] p-3 text-xs leading-relaxed text-[#dbeafe]">
+          <div><strong>Canonical station row:</strong> {metadata ? 'linked' : 'not linked in this area payload'}</div>
+          <div><strong>Max connector power:</strong> {maxKw ? `${number(maxKw, 1)} kW` : 'Unavailable in current V3 payload'}</div>
+        </div>
+        {connectors.length ? connectors.slice(0, 12).map((connector, index) => {
+          const raw = connector.raw || {};
+          const powerKw = connectorPowerKw(connector);
+          const powerType = firstDisplayValue(connector.power_type, raw.power_type);
+          const voltage = numberFromText(firstDisplayValue(connector.max_voltage, raw.max_voltage));
+          const amperage = numberFromText(firstDisplayValue(connector.max_amperage, raw.max_amperage));
+          return (
+            <div key={`${asset?.asset_id}-connector-${index}`} className="rounded-xl border border-[#424655]/25 bg-[#101722] p-3 text-xs">
+              <div className="font-black text-[#dffbff]">{connectorTypeLabel(connector) || 'connector'} {connector.status ? `- ${connector.status}` : ''}</div>
+              <div className="mt-3 grid gap-2">
+                <StationFieldRow label="Power" value={powerKw === null ? null : number(powerKw, 1)} unit="kW" />
+                <StationFieldRow label="AC/DC" value={powerType} />
+                <StationFieldRow label="Voltage" value={voltage === null ? null : number(voltage, 0)} unit="V" />
+                <StationFieldRow label="Current" value={amperage === null ? null : number(amperage, 0)} unit="A" />
+              </div>
+            </div>
+          );
+        }) : (
+          <div className="rounded-xl border border-[#424655]/25 bg-[#0d1117] p-3 text-xs text-[#93a3bd]">
+            Station row exists, but connector list is empty in the canonical source snapshot.
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function AvailabilityChip({ label, status = 'info', detail }) {
+  const palette = statusPalette(status);
+  return (
+    <div className="rounded-2xl border px-3 py-2 text-xs" style={{ borderColor: `${palette.border}66`, backgroundColor: palette.bg }}>
+      <div className="font-black uppercase tracking-[0.14em]" style={{ color: palette.text }}>{label}</div>
+      {detail && <div className="mt-1 leading-relaxed text-[#c8d0e6]">{detail}</div>}
+    </div>
+  );
+}
+
+function stationSessionStatus(trace, summary, stationTraceResponse = null) {
+  const mode = stationTraceResponse?.mode;
+  if (stationTraceResponse?.ledger_available) return { label: 'Station session ledger', status: 'safe', sourceKind: 'measured' };
+  if (mode === 'not_loaded') return { label: 'Not loaded', status: 'loading' };
+  if (mode === 'unavailable') return { label: 'Unavailable', status: 'missing' };
+  const sessionCount = Number(summary?.session_id_count || 0);
+  if (sessionCount > 0 && mode === 'scenario_session_ids') return { label: 'Scenario IDs only', status: 'partial' };
+  if (mode === 'station_pcc_trace') return { label: 'Station/PCC trace only', status: 'partial', sourceKind: 'station/PCC trace' };
+  if (mode === 'area_ev_trace_only') return { label: 'Area EV trace only', status: 'partial', sourceKind: 'area ev trace' };
+  if (sessionCount > 0 && trace?.fallback) return { label: 'PCC trace only', status: 'partial' };
+  if (sessionCount > 0) return { label: 'Scenario-derived', status: 'safe' };
+  if (trace?.timeSeries?.length || trace?.rows?.length) return { label: 'PCC trace only', status: 'partial' };
+  return { label: 'Not available', status: 'missing' };
+}
+
+const STATION_SESSION_TRACE_EXPLANATION = 'This chart shows station/PCC EV injection evidence for the selected scenario. It is not a complete observed per-car session ledger.';
+
+function stationSessionModeCopy(status, stationTraceResponse) {
+  if (stationTraceResponse?.ledger_available) {
+    return {
+      title: 'Station session ledger attached',
+      detail: 'A normalized station/session timeline is attached for this station/scenario.',
+      sourceKind: 'measured',
+      sourceLabel: 'Ledger',
+    };
+  }
+  const mode = stationTraceResponse?.mode;
+  if (mode === 'area_ev_trace_only') {
+    return {
+      title: 'Scenario EV trace evidence',
+      detail: 'No direct station/PCC replay row joined for this station, so the support API exposes area EV replay context only.',
+      sourceKind: 'area ev trace',
+      sourceLabel: 'Area EV fallback',
+    };
+  }
+  if (mode === 'station_pcc_trace') {
+    return {
+      title: 'Station/PCC trace evidence',
+      detail: 'The support API found station/PCC injection rows for the selected scenario.',
+      sourceKind: 'station/PCC trace',
+      sourceLabel: 'Station/PCC trace',
+    };
+  }
+  if (mode === 'scenario_session_ids') {
+    return {
+      title: 'Scenario session IDs only',
+      detail: 'Scenario rows include session identifiers, but they are not a complete observed station session ledger.',
+      sourceKind: 'station/PCC trace',
+      sourceLabel: 'Scenario IDs',
+    };
+  }
+  if (mode === 'not_loaded') {
+    return {
+      title: 'Trace not loaded',
+      detail: 'A full scenario_id is required before the support API can attach a station/session trace.',
+      sourceKind: 'not loaded',
+      sourceLabel: 'Not loaded',
+    };
+  }
+  if (mode === 'unavailable') {
+    return {
+      title: 'Session trace unavailable',
+      detail: stationTraceResponse?.message || 'No station/PCC replay rows or area EV replay rows are available for this selected scenario.',
+      sourceKind: 'unavailable',
+      sourceLabel: 'Unavailable',
+    };
+  }
+  return {
+    title: status.label,
+    detail: stationTraceResponse?.message || 'The dashboard can show scenario trace evidence only when source rows are loaded.',
+    sourceKind: status.sourceKind || 'partial',
+    sourceLabel: status.label,
+  };
+}
+
+function stationTraceMetrics(traceSeries = [], currentStep = 0) {
+  const finiteRows = traceSeries
+    .map((row, index) => ({
+      ...row,
+      index,
+      step: Number(row.step ?? row.time_index ?? index),
+      active_power_kw: finiteNumber(row.active_power_kw ?? row.p_ev_kw ?? row.p_kw),
+      reactive_power_kvar: finiteNumber(row.reactive_power_kvar ?? row.q_ev_kvar ?? row.q_kvar),
+    }))
+    .filter((row) => row.active_power_kw !== null);
+  if (!finiteRows.length) {
+    return { currentKw: null, peakKw: null, energyKwh: null, finiteCount: 0, stepCount: traceSeries.length };
+  }
+  const activeIndex = nearestSeriesIndex(finiteRows, currentStep);
+  const currentKw = finiteRows[activeIndex]?.active_power_kw ?? null;
+  const peakKw = Math.max(...finiteRows.map((row) => row.active_power_kw));
+  const energyKwh = finiteRows.reduce((sum, row) => sum + Math.max(0, Number(row.active_power_kw || 0)) * 0.5, 0);
+  return { currentKw, peakKw, energyKwh, finiteCount: finiteRows.length, stepCount: traceSeries.length };
+}
+
+function StationSummaryPanel({ asset, areaDetail, selectedAssetScope, busResult, currentStep }) {
+  return (
+    <div className="grid gap-4">
+      <EVStationHighCoverageCard
+        asset={asset}
+        areaDetail={areaDetail}
+        selectedAssetScope={selectedAssetScope}
+        busResult={busResult}
+      />
+      <section className="rounded-3xl border border-[#22c55e]/20 bg-[#092217]/65 p-5">
+        <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#bbf7d0]">Current operating posture</div>
+        <div className="mt-4 grid gap-3 md:grid-cols-4">
+          <AvailabilityChip
+            label="Station risk"
+            status={severityForVoltage(busResult?.vm_pu)}
+            detail={`Bus voltage ${number(busResult?.vm_pu, 4)} p.u. at step ${Number(currentStep) + 1}`}
+          />
+          <AvailabilityChip
+            label="Trace status"
+            status={selectedAssetScope?.active_in_selected_scenario ? (selectedAssetScope?.trace_is_fallback ? 'near' : 'safe') : 'unknown'}
+            detail={selectedAssetScope?.trace_label || selectedAssetScope?.no_data_reason || 'No trace loaded yet.'}
+          />
+          <AvailabilityChip
+            label="Base-load model"
+            status="info"
+            detail={publicStationBaseLoadLabel(asset)}
+          />
+          <AvailabilityChip
+            label="Scenario time"
+            status="info"
+            detail={`48-step replay, selected step ${Number(currentStep) + 1}`}
+          />
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function StationChartsPanel({ timeSeries, currentStep, selectedAssetScope, localNetwork, metricSeries, scenarioChartSourceKind, scenarioChartEmptyReason }) {
+  const traceSourceKind = selectedAssetScope?.trace_is_fallback ? 'station/PCC trace' : 'scenario-derived';
+  return (
+    <div className="grid gap-4">
+      <DataProfileChart
+        title="48-step station/PCC EV load trace"
+        series={timeSeries}
+        activeStep={currentStep}
+        color="#22c55e"
+        noDataReason={selectedAssetScope?.no_data_reason}
+        sourceKind={traceSourceKind}
+        sourceLabel={selectedAssetScope?.trace_is_fallback ? 'PCC fallback' : 'Scenario trace'}
+        sourceDetail={selectedAssetScope?.trace_label || selectedAssetScope?.no_data_reason}
+      />
+      <LocalNetworkCharts localNetwork={localNetwork} activeStep={currentStep} />
+      <ScenarioCharts metrics={metricSeries} activeStep={currentStep} scopeLabel="Scenario-global" sourceKind={scenarioChartSourceKind} emptyReason={scenarioChartEmptyReason} />
+    </div>
+  );
+}
+
+function StationMetricsPanel({ asset, selectedAssetScope, nodeStepLoad, busResult, localNetwork, load, areaDetail, stationTraceResponse }) {
+  const assignedKw = finiteNumber(asset?.assigned_kw);
+  const currentKw = finiteNumber(nodeStepLoad?.active_power_kw ?? selectedAssetScope?.current_p_kw);
+  const utilization = assignedKw && currentKw !== null ? (currentKw / assignedKw) * 100 : null;
+  const energyKwh = (selectedAssetScope?.p_kw_series || [])
+    .reduce((sum, row) => sum + Math.max(0, Number(row.p_kw || 0)) * 0.5, 0);
+  return (
+    <div className="grid gap-4">
+      <section className="rounded-3xl border border-[#424655]/35 bg-[#101722] p-5">
+        <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#93a3bd]">Station metrics</div>
+        <div className="mt-4 grid grid-cols-2 gap-3 text-xs xl:grid-cols-4">
+          <InspectorStat label="Assigned capacity" value={formatFieldValue('assigned_kw', asset?.assigned_kw, { objectType: 'public_ev_station' }).displayValue} status="safe" />
+          <InspectorStat label="EV capacity" value={formatFieldValue('p_ev_capacity_kw', asset?.p_ev_capacity_kw, { objectType: 'public_ev_station' }).displayValue} status="safe" />
+          <InspectorStat label="Current P" value={formatFieldValue('assigned_kw', currentKw, { objectType: 'public_ev_station' }).displayValue} status="info" />
+          <InspectorStat label="Utilization" value={utilization === null ? 'n/a' : `${number(utilization, 1)}%`} status={utilization > 85 ? 'near' : 'safe'} />
+          <InspectorStat label="Energy replay" value={`${number(energyKwh, 1)} kWh`} status="info" />
+          <InspectorStat label="Bus voltage" value={formatFieldValue('vm_pu', busResult?.vm_pu, { objectType: 'public_ev_station' }).displayValue} status={severityForVoltage(busResult?.vm_pu)} />
+          <InspectorStat label="Local loading" value={valueWithUnit(localNetwork?.local_critical_element?.loading_percent, 1, '%')} status={severityForLoading(localNetwork?.local_critical_element?.loading_percent)} />
+          <InspectorStat label="Trace rows" value={number(selectedAssetScope?.trace_row_count)} status={selectedAssetScope?.trace_row_count ? 'safe' : 'unknown'} />
+        </div>
+      </section>
+      <section className="rounded-3xl border border-[#424655]/35 bg-[#101722] p-5">
+        <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#93a3bd]">Data availability</div>
+        <div className="mt-4 grid gap-3 md:grid-cols-3">
+          <AvailabilityChip label="Asset scenarios" status="info" detail={`${number(load?.scenario_count ?? areaDetail?.table_counts?.labels)} scenario rows available in selected area context`} />
+          <AvailabilityChip
+            label="Station session ledger"
+            status={stationTraceResponse?.ledger_available ? 'safe' : 'near'}
+            detail={stationTraceResponse?.ledger_available
+              ? 'A proven station/session/scenario/time-index ledger is joined.'
+              : 'A station-level real session ledger is not joined to this station/scenario yet.'}
+          />
+          <AvailabilityChip label="PF replay" status={selectedAssetScope?.active_in_selected_scenario ? 'safe' : 'near'} detail={selectedAssetScope?.active_in_selected_scenario ? 'Station/PCC trace is available.' : selectedAssetScope?.no_data_reason} />
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function StationSessionsPanel({ selectedAssetTrace, sessionSummary, stationTraceResponse, stationTraceStatus, stationTraceError, currentStep = 0, roleMode = 'ev_operator' }) {
+  const status = stationSessionStatus(selectedAssetTrace, sessionSummary, stationTraceResponse);
+  const traceSeries = selectedAssetTrace?.timeSeries || [];
+  const modeCopy = stationSessionModeCopy(status, stationTraceResponse);
+  const metrics = stationTraceMetrics(traceSeries, currentStep);
+  const rowCounts = stationTraceResponse?.row_counts || {};
+  const sessionIds = stationTraceResponse?.session_ids || sessionSummary?.session_ids || [];
+  const isAdmin = roleMode === 'admin';
+  const hasLedger = Boolean(stationTraceResponse?.ledger_available);
+  const ledgerRows = stationTraceResponse?.sessions || [];
+  const traceStatusKind = stationTraceResponse?.source_status || (stationTraceStatus === 'loading' ? 'not loaded' : status.sourceKind || 'partial');
+  const ledgerKind = hasLedger ? 'measured' : 'requires station session timeline';
+  const endpointKind = stationTraceError ? 'missing' : stationTraceStatus === 'loading' ? 'not loaded' : 'support api';
+  const sourceDetail = stationTraceResponse?.truth_label || modeCopy.detail || STATION_SESSION_TRACE_EXPLANATION;
+  return (
+    <section className="rounded-3xl border border-[#22c55e]/20 bg-[#0b1b18]/75 p-5">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#bbf7d0]">Charging sessions</div>
+          <h3 className="mt-2 text-lg font-black text-[#eaffff]">{modeCopy.title}</h3>
+          <p className="mt-2 max-w-3xl text-xs leading-relaxed text-[#c8d0e6]">
+            {hasLedger
+              ? 'This chart and table use the proven station/session/scenario/time-index ledger for the selected station.'
+              : STATION_SESSION_TRACE_EXPLANATION}
+          </p>
+          {!hasLedger && modeCopy.detail && (
+            <p className="mt-2 max-w-3xl text-xs leading-relaxed text-[#93a3bd]">{modeCopy.detail}</p>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-col gap-2 lg:max-w-xs">
+          <AvailabilityChip label="Session mode" status={status.status} detail={stationTraceResponse?.message || modeCopy.detail || status.label} />
+          <div className="flex flex-wrap justify-start gap-2 lg:justify-end">
+            <DataSourceChip kind={modeCopy.sourceKind} label={modeCopy.sourceLabel} detail={sourceDetail} />
+            <DataSourceChip kind={ledgerKind} label={hasLedger ? 'Ledger attached' : 'No session ledger'} detail={hasLedger ? 'Full station timeline is available.' : 'station_session_timeline.parquet is not available or not joined.'} />
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4">
+        <StatusChipRow
+          items={[
+            { kind: traceStatusKind, label: 'Trace source', detail: sourceDetail },
+            { kind: ledgerKind, label: 'Session ledger', detail: hasLedger ? 'Full station timeline attached.' : 'Full station/session/scenario/time-index ledger is missing; no per-car rows are invented.' },
+            { kind: endpointKind, label: 'Endpoint', detail: stationTraceError || `Trace endpoint status: ${stationTraceStatus || 'fallback'}` },
+          ]}
+        />
+      </div>
+
+      <div className="mt-4 grid grid-cols-2 gap-3 text-xs xl:grid-cols-4">
+        <InspectorStat label="Current EV P" value={`${number(metrics.currentKw, 2)} kW`} status={metrics.currentKw === null ? 'missing' : 'info'} />
+        <InspectorStat label="Peak EV P" value={`${number(metrics.peakKw, 2)} kW`} status={metrics.peakKw === null ? 'missing' : 'safe'} />
+        <InspectorStat label="Scenario energy" value={`${number(metrics.energyKwh, 1)} kWh`} status={metrics.energyKwh === null ? 'missing' : 'info'} />
+        <InspectorStat label="Trace steps" value={number(rowCounts.steps || metrics.stepCount)} status={(rowCounts.steps || metrics.stepCount) ? 'safe' : 'missing'} />
+      </div>
+
+      <DataProfileChart
+        title="48-step EV trace evidence"
+        series={traceSeries}
+        activeStep={currentStep}
+        color="#22c55e"
+        yMaxHint={Math.max(...traceSeries.map((row) => Number(row.active_power_kw || 0)), 0)}
+        noDataReason={stationTraceResponse?.message || 'No trace rows are loaded for this selected station/scenario.'}
+        sourceKind={modeCopy.sourceKind}
+        sourceLabel={modeCopy.sourceLabel}
+        sourceDetail={sourceDetail}
+      />
+
+      {hasLedger && ledgerRows.length > 0 && (
+        <div className="mt-4 overflow-x-auto rounded-2xl border border-[#22c55e]/20 bg-[#07130f] p-3">
+          <div className="mb-3 text-[10px] font-black uppercase tracking-[0.16em] text-[#bbf7d0]">Joined session rows</div>
+          <table className="w-full min-w-[760px] text-left text-xs">
+            <thead className="text-[10px] uppercase tracking-[0.12em] text-[#93a3bd]">
+              <tr>
+                <th className="py-2">Session</th>
+                <th>Step</th>
+                <th>P kW</th>
+                <th>Energy kWh</th>
+                <th>Source label</th>
+                <th>Join</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ledgerRows.slice(0, 48).map((row, index) => (
+                <tr key={`${row.session_id || row.session_ref || 'session'}-${row.time_index}-${index}`} className="border-t border-[#424655]/20 text-[#d7ffe5]">
+                  <td className="py-2 font-mono text-[10px]">{row.session_id || row.session_ref || 'redacted'}</td>
+                  <td>{Number(row.time_index) + 1}</td>
+                  <td>{number(row.p_kw, 2)}</td>
+                  <td>{number(row.energy_kwh, 2)}</td>
+                  <td>{row.observed_or_synthetic || (row.scenario_derived ? 'scenario-derived' : 'unknown')}</td>
+                  <td>{row.join_status || 'n/a'} ({number(row.confidence, 2)})</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <details className="mt-4 rounded-2xl border border-[#60a5fa]/20 bg-[#0b111a] p-4 text-xs text-[#c8d0e6]" open={isAdmin}>
+        <summary className="cursor-pointer text-[10px] font-black uppercase tracking-[0.18em] text-[#bfdbfe]">Source details</summary>
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <div className="rounded-xl border border-[#424655]/25 bg-[#101722] p-3 leading-relaxed">
+            <div><strong>Trace mode:</strong> {stationTraceResponse?.mode || selectedAssetTrace?.trace_scope || 'not loaded'}</div>
+            <div><strong>Ledger status:</strong> {stationTraceResponse?.ledger_status || (hasLedger ? 'available' : 'missing')}</div>
+            <div><strong>Truth label:</strong> {stationTraceResponse?.truth_label || 'Scenario trace evidence only'}</div>
+            <div><strong>Session IDs recorded:</strong> {number(stationTraceResponse?.session_id_count ?? sessionSummary?.session_id_count)}</div>
+          </div>
+          <div className="rounded-xl border border-[#424655]/25 bg-[#101722] p-3 leading-relaxed">
+            <div><strong>Direct rows:</strong> {number(rowCounts.direct_rows)}</div>
+            <div><strong>Area EV rows:</strong> {number(rowCounts.area_ev_rows)}</div>
+            <div><strong>Used rows:</strong> {number(rowCounts.used_rows)}</div>
+            <div><strong>Finite steps:</strong> {number(metrics.finiteCount)} / {number(rowCounts.steps || metrics.stepCount)}</div>
+            <div><strong>Eligible ledger rows:</strong> {number(stationTraceResponse?.join_diagnostics?.eligible_ledger_row_count)}</div>
+            <div><strong>Join failures:</strong> {number(stationTraceResponse?.join_diagnostics?.failure_record_count)}</div>
+          </div>
+        </div>
+        <div className="mt-3 rounded-xl border border-[#424655]/25 bg-[#101722] p-3 leading-relaxed text-[#93a3bd]">
+          {stationTraceResponse?.message || modeCopy.detail || 'No endpoint message is attached.'}
+        </div>
+
+        {isAdmin ? (
+          <div className="mt-3 grid gap-3">
+            {sessionIds.length > 0 && (
+              <div className="rounded-xl border border-[#fb7185]/20 bg-[#05070d] p-3">
+                <div className="text-[9px] font-black uppercase tracking-[0.15em] text-[#fecdd3]">Admin raw session IDs from scenario rows</div>
+                <div className="mt-2 max-h-36 overflow-y-auto font-mono text-[10px] leading-relaxed text-[#f8d5df]">
+                  {sessionIds.slice(0, 80).map((id) => <div key={id}>{id}</div>)}
+                </div>
+              </div>
+            )}
+            {!hasLedger ? (
+              <div className="rounded-xl border border-[#f59e0b]/25 bg-[#f59e0b]/10 p-3 leading-relaxed text-[#ffe8bd]">
+                <div className="font-black uppercase tracking-[0.14em]">Future ledger needed</div>
+                <p className="mt-2">
+                  Generate station_session_timeline.parquet with station_id, scenario_id, connector/session IDs, time_index,
+                  p_kw/q_kvar, source_dataset, observed_or_synthetic, scenario_derived, confidence, and join_status before
+                  claiming per-car sessions.
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-[#22c55e]/25 bg-[#22c55e]/10 p-3 leading-relaxed text-[#bbf7d0]">
+                <div className="font-black uppercase tracking-[0.14em]">Ledger join accepted</div>
+                <p className="mt-2">
+                  Raw session and connector identifiers are visible in Admin. Operator responses use deterministic redacted session references.
+                </p>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="mt-3 rounded-xl border border-[#424655]/25 bg-[#101722] p-3 leading-relaxed text-[#93a3bd]">
+            Operator view summarizes trace source and coverage only. Raw session identifiers stay in Admin until a real station session ledger exists.
+          </div>
+        )}
+      </details>
+    </section>
+  );
+}
+
+function advisoryStatusForVerdict(verdict) {
+  const text = String(verdict || '').toUpperCase();
+  if (text === 'OK' || text === 'SAFE') return 'safe';
+  if (text === 'CAUTIOUS' || text === 'NEAR') return 'near';
+  if (text === 'REJECT' || text === 'VIOLATION') return 'violation';
+  return 'missing';
+}
+
+function maxRecommendedKw(advisory) {
+  const values = advisory?.counter_offer?.recommended_max_ev_kw_by_time || advisory?.recommended_max_ev_kw_by_time || [];
+  const finite = values.map(Number).filter(Number.isFinite);
+  return finite.length ? Math.max(...finite) : null;
+}
+
+function advisoryFixtureKind(advisory) {
+  return advisory?.fixture_kind || advisory?.metadata?.source_fixture || null;
+}
+
+function advisoryLiveSourceKind(advisory) {
+  if (!advisory) return 'missing';
+  if (advisoryFixtureKind(advisory)) return 'fixture';
+  const fallbackState = String(advisory?.fallback?.state || advisory?.execution?.fallback_status || '').toLowerCase();
+  if (fallbackState === 'queued') return 'opf/ac-pf fallback queued';
+  if (fallbackState === 'running') return 'opf/ac-pf fallback solving';
+  if (advisory.persisted_result || advisory.source_status === 'persisted live result') return 'persisted live result';
+  if (advisory?.execution?.decision_source === 'physics_fallback' || advisory?.provenance?.decision_source === 'physics_fallback') {
+    return 'validated opf/ac-pf fallback';
+  }
+  if (advisory.source_status === 'live advisory') {
+    if (advisory.model_status === 'checkpoint_provisional' || advisory.provenance?.promotion_status === 'provisional') {
+      return 'provisional surrogate';
+    }
+    return advisory.model_status === 'mock' || advisory.provenance?.model_status === 'mock' ? 'mock model' : 'live advisory';
+  }
+  return advisory.source_status || 'advisory';
+}
+
+function advisoryDisplaySourceLabel(advisory) {
+  const kind = advisoryLiveSourceKind(advisory);
+  if (kind === 'fixture') return 'Fixture';
+  if (kind === 'opf/ac-pf fallback queued') return 'OPF/AC-PF fallback queued';
+  if (kind === 'opf/ac-pf fallback solving') return 'OPF/AC-PF fallback solving';
+  if (kind === 'validated opf/ac-pf fallback') return 'Validated OPF/AC-PF fallback';
+  if (kind === 'persisted live result') return 'Persisted live result';
+  if (kind === 'provisional surrogate') return 'Live API / provisional promoted PF surrogate';
+  if (kind === 'mock model') return 'Live API / mock model';
+  return 'Live advisory result';
+}
+
+function advisoryGateDetail(advisory, gateName) {
+  const gate = advisory?.gates?.[gateName];
+  if (!gate) return 'Unavailable until live advisory evaluation returns.';
+  const reasons = Array.isArray(gate.reason_codes) && gate.reason_codes.length ? `; ${gate.reason_codes.join(', ')}` : '';
+  return `${gate.status || 'unknown'}${reasons}`;
+}
+
+function advisoryGateStatus(advisory, gateName) {
+  const status = advisory?.gates?.[gateName]?.status;
+  if (status === 'pass') return 'safe';
+  if (status === 'warn') return 'near';
+  if (status === 'fail') return 'violation';
+  return advisory?.verdict ? 'missing' : 'missing';
+}
+
+function AdminAdvisoryRawPanel({ advisoryContext, advisoryProposalMapping, advisoryResult, fallbackJob }) {
+  const requestPayload = advisoryResult?.raw_request_body || advisoryProposalMapping?.proposal || null;
+  const responsePayload = advisoryResult?.raw_response_body || (advisoryResult?.verdict ? advisoryResult : null);
+  const metadata = {
+    mapper_status: advisoryProposalMapping?.status || null,
+    source_mode: advisoryProposalMapping?.source_mode || advisoryResult?.proposal_mapping?.source_mode || null,
+    snapshot_id: advisoryProposalMapping?.snapshot_id || advisoryResult?.proposal_mapping?.snapshot_id || advisoryContext?.snapshot_id || null,
+    sequence_id: advisoryProposalMapping?.sequence_id || advisoryResult?.proposal_mapping?.sequence_id || advisoryContext?.sequence_id || null,
+    area_id: advisoryProposalMapping?.area_id || advisoryResult?.proposal_mapping?.area_id || advisoryContext?.area_id || advisoryContext?.secondary_area_id || null,
+    model_status: advisoryResult?.model_status || advisoryResult?.provenance?.model_status || null,
+    model_id: advisoryResult?.provenance?.model_id || null,
+    adapter_kind: advisoryResult?.provenance?.adapter_kind || null,
+    audit_id: advisoryResult?.audit_id || null,
+    fallback_job_id: fallbackJob?.job_id || advisoryResult?.fallback?.job_id || null,
+    fallback_parent_audit_id: fallbackJob?.parent_audit_id || advisoryResult?.fallback?.parent_audit_id || null,
+    fallback_result_audit_id: fallbackJob?.result_audit_id || advisoryResult?.fallback?.result_audit_id || null,
+    fallback_duration_seconds: fallbackJob?.duration_seconds || advisoryResult?.fallback?.runtime_seconds || null,
+  };
+  const blocks = [
+    ['Raw advisory request body', requestPayload, 'Exact ProposalRequest sent, or ready to send, to /v1/proposals/evaluate.'],
+    ['Raw advisory response body', responsePayload, 'Exact AdvisoryResponse returned by the advisory API after live evaluation.'],
+    ['Redacted fallback request', fallbackJob?.request, 'Persisted request accepted by the dedicated OPF/AC-PF worker.'],
+    ['Redacted fallback result', fallbackJob?.fallback_result || fallbackJob?.result, 'Exact worker result, validation states, and immutable source hashes.'],
+    ['Fallback worker events', fallbackJob?.events, 'Append-only queue, solver, AC-PF validation, completion, or failure events.'],
+    ['Model / snapshot / source metadata', metadata, 'Compact source metadata for admin QA and thesis evidence.'],
+  ].filter(([, payload]) => payload);
+  if (!blocks.length) return null;
+  return (
+    <div className="mt-4 grid gap-3">
+      {blocks.map(([title, payload, description]) => {
+        const json = JSON.stringify(payload, null, 2);
+        return (
+          <details key={title} className="rounded-2xl border border-[#fb7185]/25 bg-[#fb7185]/10 p-4 text-xs text-[#fecdd3]">
+            <summary className="cursor-pointer font-black uppercase tracking-[0.14em]">{title}</summary>
+            <div className="mt-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <p className="max-w-3xl leading-relaxed text-[#f8d5df]">{description}</p>
+              <button
+                type="button"
+                onClick={() => copyTextToClipboard(json)}
+                className="min-h-10 rounded-xl border border-[#fb7185]/40 bg-[#0b111a] px-3 py-2 text-[10px] font-black uppercase tracking-[0.14em] text-[#fecdd3] hover:border-[#fb7185]/70"
+              >
+                Copy JSON
+              </button>
+            </div>
+            <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-[#fb7185]/20 bg-[#05070d] p-3 text-[11px] leading-relaxed text-[#f8d5df]">
+              {json}
+            </pre>
+          </details>
+        );
+      })}
+    </div>
+  );
+}
+
+function EvCompanyScheduleIntakePanel({
+  advisoryProposalMapping,
+  advisoryStatus,
+  onEvaluate,
+}) {
+  const [jsonText, setJsonText] = useState('');
+  const [intakeError, setIntakeError] = useState('');
+  const [copied, setCopied] = useState(false);
+  const canBuild = Boolean(advisoryProposalMapping?.safe_to_evaluate && advisoryProposalMapping?.proposal);
+
+  useEffect(() => {
+    if (!canBuild) {
+      setJsonText('');
+      setIntakeError('');
+      return;
+    }
+    try {
+      const request = buildEvCompanyScheduleRequest(advisoryProposalMapping, {
+        request_id: 'presentation-schedule-001',
+        client_id: 'ev-company-demo',
+      });
+      setJsonText(JSON.stringify(request, null, 2));
+      setIntakeError('');
+    } catch (error) {
+      setJsonText('');
+      setIntakeError(error?.message || 'Could not build the EV-company schedule template.');
+    }
+  }, [advisoryProposalMapping, canBuild]);
+
+  const submit = async () => {
+    try {
+      const payload = JSON.parse(jsonText);
+      if (!Array.isArray(payload.schedule_kw) || payload.schedule_kw.length !== 48) {
+        throw new Error('schedule_kw must contain exactly 48 half-hour values.');
+      }
+      setIntakeError('');
+      await onEvaluate?.(payload);
+    } catch (error) {
+      setIntakeError(error?.message || 'Invalid EV-company JSON request.');
+    }
+  };
+
+  const copyCurl = async () => {
+    const command = [
+      "curl -X POST 'https://geas.live/api/advisory/v1/integrations/ev-company/schedules/evaluate'",
+      "-H 'Content-Type: application/json'",
+      `--data '${jsonText.replaceAll("'", "'\\''")}'`,
+    ].join(' \\\n  ');
+    await copyTextToClipboard(command);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  };
+
+  return (
+    <details className="mt-4 rounded-2xl border border-[#38bdf8]/30 bg-[#38bdf8]/8 p-4">
+      <summary className="cursor-pointer text-xs font-black uppercase tracking-[0.16em] text-[#bae6fd]">
+        EV-company JSON schedule intake
+      </summary>
+      <p className="mt-3 text-xs leading-relaxed text-[#c8d0e6]">
+        Presentation flow: an EV company posts a 48-step station schedule to the integration API. The request is converted to the canonical advisory proposal, evaluated, persisted, and visualized in this same station panel.
+      </p>
+      <textarea
+        aria-label="EV-company schedule JSON"
+        value={jsonText}
+        onChange={(event) => setJsonText(event.target.value)}
+        disabled={!canBuild}
+        className="mt-3 h-72 w-full rounded-xl border border-[#38bdf8]/25 bg-[#05070d] p-3 font-mono text-[11px] leading-relaxed text-[#dbeafe] outline-none focus:border-[#38bdf8]/65 disabled:opacity-50"
+      />
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={submit}
+          disabled={!canBuild || advisoryStatus === 'loading'}
+          className="min-h-10 rounded-xl border border-[#22c55e]/40 bg-[#22c55e]/10 px-4 py-2 text-[10px] font-black uppercase tracking-[0.14em] text-[#bbf7d0] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Send JSON to advisory API
+        </button>
+        <button
+          type="button"
+          onClick={copyCurl}
+          disabled={!canBuild}
+          className="min-h-10 rounded-xl border border-[#60a5fa]/35 bg-[#60a5fa]/10 px-4 py-2 text-[10px] font-black uppercase tracking-[0.14em] text-[#dbeafe] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {copied ? 'Copied curl' : 'Copy curl demo'}
+        </button>
+      </div>
+      {!canBuild ? (
+        <p className="mt-3 text-xs text-[#fde68a]">
+          Select a presentation-ready station/scenario with an exact snapshot bridge before generating the external request.
+        </p>
+      ) : null}
+      {intakeError ? <p className="mt-3 text-xs font-bold text-[#fecaca]">{intakeError}</p> : null}
+    </details>
+  );
+}
+
+function StationAdvisoryPanel({
+  asset,
+  selectedAssetScope,
+  opfStatus,
+  opfEvidence,
+  opfOverlay,
+  opfOverlayStatus,
+  opfOverlayError,
+  fallbackJob,
+  fallbackJobError,
+  advisoryResult,
+  advisoryStatus,
+  advisoryError,
+  advisoryLastKind,
+  advisoryProposalMapping,
+  advisoryContext,
+  advisoryContextStatus,
+  advisoryContextError,
+  roleMode = 'ev_operator',
+  onEvaluateAdvisory,
+  onEvaluateLiveAdvisory,
+  onEvaluateEvCompanySchedule,
+  onCancelFallback,
+}) {
+  const advisoryReady = Boolean(advisoryResult?.verdict);
+  const fixtureKind = advisoryFixtureKind(advisoryResult);
+  const advisorySource = advisoryLiveSourceKind(advisoryResult);
+  const verdictStatus = advisoryStatusForVerdict(advisoryResult?.verdict);
+  const reasonCodes = advisoryResult?.reason_codes || advisoryResult?.counter_offer?.reason_codes || [];
+  const allowedKw = maxRecommendedKw(advisoryResult);
+  const auditId = advisoryResult?.audit_id || null;
+  const modelStatus = advisoryResult?.model_status || advisoryResult?.provenance?.model_status || null;
+  const promotionStatus = advisoryResult?.execution?.promotion_status || advisoryResult?.provenance?.promotion_status || null;
+  const decisionSource = advisoryResult?.execution?.decision_source || advisoryResult?.provenance?.decision_source || null;
+  const promotionLimitation = (advisoryResult?.provenance?.limitations || []).find((item) => (
+    String(item).toLowerCase().includes('provisional')
+    || String(item).toLowerCase().includes('must not independently return confident ok')
+  )) || (promotionStatus === 'provisional'
+    ? 'Provisional promoted PF surrogate; it MUST NOT independently return confident OK.'
+    : null);
+  const proposalStatus = advisoryProposalMapping?.status || 'missing_station_trace';
+  const proposalCanEvaluate = Boolean(advisoryProposalMapping?.safe_to_evaluate && advisoryProposalMapping?.proposal);
+  const proposalKind = proposalStatus.replace(/_/g, ' ');
+  const snapshotAvailable = advisoryContext?.status === 'available' && advisoryContext?.safe_for_live_advisory;
+  const snapshotLabel = snapshotAvailable ? 'available' : advisoryContextStatus === 'loading' ? 'loading' : 'missing';
+  const compactSnapshotId = formatDisplayId(advisoryContext?.snapshot_id || advisoryProposalMapping?.snapshot_id, 'scenario');
+  const compactSequenceId = formatDisplayId(advisoryContext?.sequence_id || advisoryProposalMapping?.sequence_id, 'scenario');
+  const liveButtonTitle = proposalCanEvaluate
+    ? 'Evaluate the selected station/scenario proposal with the advisory API.'
+    : (advisoryProposalMapping?.message || 'Live proposal mapping is unavailable for this selected context.');
+  const liveStatusDetail = proposalCanEvaluate
+    ? `Ready: ${advisoryProposalMapping.trace_step_count || 0} trace steps, snapshot ${compactSnapshotId}.`
+    : (advisoryProposalMapping?.message || 'Missing a required selected-station advisory field.');
+  const loadingMessage = advisoryLastKind === 'live_selected_station'
+    ? 'Evaluating live selected-station advisory request...'
+    : advisoryLastKind === 'live_ev_company_schedule'
+      ? 'Receiving and evaluating the external EV-company JSON schedule...'
+      : 'Evaluating predefined advisory fixture...';
+  const traceReady = Boolean(selectedAssetScope?.active_in_selected_scenario || advisoryProposalMapping?.trace_step_count);
+  const fallbackState = String(fallbackJob?.state || advisoryResult?.fallback?.state || '').toLowerCase();
+  const fallbackPhase = [...(fallbackJob?.events || [])].reverse().find((event) => event?.phase)?.phase || '';
+  const fallbackLifecycleStatus = fallbackState === 'complete'
+    ? 'complete'
+    : ['queued', 'running'].includes(fallbackState)
+      ? 'active'
+      : ['failed', 'cancelled'].includes(fallbackState)
+        ? 'blocked'
+        : 'pending';
+  const fallbackLifecycleDetail = fallbackState === 'running'
+    ? (fallbackPhase === 'validating_ac_pf_and_artifacts'
+      ? 'The OPF solve completed; nonlinear AC-PF and immutable artifacts are being validated.'
+      : fallbackPhase === 'preparing_isolated_scenario'
+        ? 'The worker is building a job-local exact-proposal scenario without mutating raw V3 data.'
+        : 'The dedicated worker is solving the all48 OPF.')
+    : fallbackState === 'queued'
+      ? 'Exact proposal hash is queued for the dedicated physics worker.'
+      : fallbackState === 'complete'
+        ? `Validated result${fallbackJob?.result_audit_id ? `; audit ${formatDisplayId(fallbackJob.result_audit_id, 'scenario')}` : ''}.`
+        : fallbackState === 'failed'
+          ? (fallbackJob?.error || fallbackJob?.reason_codes?.join(', ') || 'Fallback worker failed closed.')
+          : fallbackState === 'cancelled'
+            ? 'Fallback job was cancelled.'
+            : 'No exact proposal-hash fallback job is active.';
+  const lifecycleItems = [
+    {
+      title: 'Station selected',
+      detail: formatDisplayId(asset?.station_id || asset?.asset_id, 'station'),
+      status: asset ? 'complete' : 'blocked',
+      icon: 'route',
+    },
+    {
+      title: 'Grid context loaded',
+      detail: traceReady
+        ? `${advisoryProposalMapping?.trace_step_count || 'scenario'} trace steps available for proposal context.`
+        : 'Station/PCC trace is required before live evaluation.',
+      status: traceReady ? 'complete' : 'blocked',
+      icon: 'pending',
+    },
+    {
+      title: 'Snapshot bridge',
+      detail: snapshotAvailable ? `Snapshot ${compactSnapshotId}; sequence ${compactSequenceId}.` : 'Exact advisory snapshot context is missing or loading.',
+      status: snapshotAvailable ? 'complete' : advisoryContextStatus === 'loading' ? 'active' : 'blocked',
+      icon: 'gate',
+    },
+    {
+      title: 'Proposal evaluate',
+      detail: proposalCanEvaluate ? 'Ready for /v1/proposals/evaluate.' : proposalStatus.replaceAll('_', ' '),
+      status: proposalCanEvaluate ? 'complete' : 'blocked',
+      icon: 'gate',
+    },
+    {
+      title: fallbackState === 'running' && fallbackPhase === 'validating_ac_pf_and_artifacts'
+        ? 'AC-PF validating'
+        : fallbackState === 'running'
+          ? 'Fallback solving'
+          : 'Physics fallback',
+      detail: fallbackLifecycleDetail,
+      status: fallbackLifecycleStatus,
+      icon: 'gate',
+    },
+    {
+      title: 'Audit result',
+      detail: auditId ? `Audit ${formatDisplayId(auditId, 'scenario')}` : 'Audit ID appears after live API response.',
+      status: auditId ? 'complete' : advisoryStatus === 'loading' ? 'active' : 'pending',
+      icon: 'audit',
+    },
+  ];
+  return (
+    <section className="rounded-3xl border border-[#424655]/35 bg-[#101722] p-5">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#93a3bd]">Advisory contract</div>
+          <h3 className="mt-2 text-lg font-black text-[#eaffff]">
+            {advisoryReady ? `${advisoryResult.verdict} advisory response` : 'No station advisory response attached'}
+          </h3>
+          <p className="mt-2 max-w-3xl text-xs leading-relaxed text-[#c8d0e6]">
+            The selected station can seed an advisory proposal, but this workspace labels demo fixture checks separately and will not treat them as station-specific operational approval.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => onEvaluateLiveAdvisory?.(advisoryProposalMapping)}
+            disabled={!proposalCanEvaluate || advisoryStatus === 'loading'}
+            title={liveButtonTitle}
+            className={`min-h-10 rounded-xl border px-3 py-2 text-[10px] font-black uppercase tracking-[0.14em] transition-colors ${
+              proposalCanEvaluate
+                ? 'cursor-pointer border-[#22c55e]/35 bg-[#22c55e]/10 text-[#bbf7d0] hover:border-[#22c55e]/70'
+                : 'cursor-not-allowed border-[#64748b]/35 bg-[#64748b]/10 text-[#cbd5e1]/75'
+            }`}
+          >
+            Run live advisory
+          </button>
+          {['OK', 'CAUTIOUS', 'REJECT', 'OOD'].map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              onClick={() => onEvaluateAdvisory?.(kind)}
+              className="min-h-10 cursor-pointer rounded-xl border border-[#60a5fa]/25 bg-[#60a5fa]/10 px-3 py-2 text-[10px] font-black uppercase tracking-[0.14em] text-[#dbeafe] transition-colors hover:border-[#60a5fa]/70"
+            >
+              Demo {kind}
+            </button>
+          ))}
+          <a
+            href="/advisory-runtime"
+            className="inline-flex min-h-10 items-center justify-center rounded-xl border border-[#60a5fa]/35 bg-[#60a5fa]/10 px-3 py-2 text-[10px] font-black uppercase tracking-[0.14em] text-[#dbeafe] transition-colors hover:border-[#60a5fa]/70"
+          >
+            Open runtime
+          </a>
+        </div>
+      </div>
+      <div className="mt-4 rounded-2xl border border-[#22c55e]/25 bg-[#22c55e]/10 p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <div>
+            <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#bbf7d0]">Live selected-station status</div>
+            <div className="mt-1 text-sm font-black text-[#eaffff]">
+              {proposalCanEvaluate ? 'Ready to evaluate live' : `Blocked: ${proposalKind}`}
+            </div>
+            <p className="mt-2 max-w-4xl text-xs leading-relaxed text-[#c8d0e6]">{liveStatusDetail}</p>
+          </div>
+          <DataSourceChip
+            kind={advisoryReady ? advisorySource : proposalCanEvaluate ? 'valid proposal' : proposalKind}
+            label={advisoryReady ? advisoryDisplaySourceLabel(advisoryResult) : proposalCanEvaluate ? 'Live-ready' : 'Blocked'}
+            detail={advisoryReady ? `Response status ${advisoryStatus || 'loaded'}; audit ${auditId || 'n/a'}.` : liveStatusDetail}
+          />
+        </div>
+      </div>
+      <div className="mt-4 grid gap-3 md:grid-cols-3">
+        <AvailabilityChip label="Proposal mapper" status={statusChipMeta(proposalKind).status} detail={advisoryProposalMapping?.message || statusChipMeta(proposalKind).detail} />
+        <AvailabilityChip
+          label="Snapshot context"
+          status={snapshotAvailable ? 'safe' : advisoryContextStatus === 'loading' ? 'loading' : 'missing'}
+          detail={snapshotAvailable
+            ? `Snapshot ${compactSnapshotId}; sequence ${compactSequenceId}; ${advisoryContext?.match_status || 'exact'} bridge.`
+            : (advisoryContextError || advisoryContext?.message || 'No exact advisory runtime snapshot bridge is attached.')}
+        />
+        <AvailabilityChip label="Verdict" status={advisoryReady ? verdictStatus : 'missing'} detail={advisoryReady ? `${advisoryResult.verdict} (${advisorySource})` : 'Unavailable until proposal evaluation returns.'} />
+        <AvailabilityChip label="Allowed max kW" status={allowedKw === null ? 'missing' : 'info'} detail={allowedKw === null ? (selectedAssetScope?.active_in_selected_scenario ? `Current replay P ${number(selectedAssetScope.current_p_kw, 1)} kW` : 'No replay trace loaded.') : `${number(allowedKw, 1)} kW from advisory response`} />
+        <AvailabilityChip label="Audit ID" status={auditId ? 'safe' : 'missing'} detail={auditId || 'Unavailable until live evaluation returns.'} />
+        <AvailabilityChip label="Response status" status={advisoryStatus === 'loaded' ? 'safe' : advisoryStatus === 'loading' ? 'loading' : advisoryReady ? 'info' : 'missing'} detail={advisoryReady ? `${advisoryStatus || 'loaded'}; source ${advisorySource}` : (advisoryError || 'No response attached.')} />
+        <AvailabilityChip label="Model status" status={modelStatus === 'mock' || modelStatus === 'checkpoint_provisional' ? 'partial' : modelStatus ? 'safe' : 'missing'} detail={modelStatus || 'Unavailable until response returns.'} />
+        <AvailabilityChip label="Promotion status" status={promotionStatus === 'approved' ? 'safe' : promotionStatus === 'provisional' ? 'partial' : promotionStatus ? 'info' : 'missing'} detail={promotionStatus || 'Unavailable until response returns.'} />
+        <AvailabilityChip label="Decision source" status={decisionSource === 'physics_fallback' ? 'partial' : decisionSource ? 'info' : 'missing'} detail={decisionSource === 'physics_fallback' ? 'Physics fallback (scenario-level evidence; no station schedule fabricated).' : (decisionSource || 'Unavailable until response returns.')} />
+        <AvailabilityChip label="Promotion limitation" status={promotionLimitation ? 'partial' : 'missing'} detail={promotionLimitation || 'No promotion limitation is attached.'} />
+        <AvailabilityChip label="UQ gate" status={advisoryGateStatus(advisoryResult, 'uq')} detail={advisoryGateDetail(advisoryResult, 'uq')} />
+        <AvailabilityChip label="OOD gate" status={advisoryGateStatus(advisoryResult, 'ood')} detail={advisoryGateDetail(advisoryResult, 'ood')} />
+        <AvailabilityChip label="OPF overlays" status={opfStatus?.opf_controls_enabled ? 'safe' : 'near'} detail={opfStatus?.operator_label || 'OPF action disabled until validated overlays exist.'} />
+        <AvailabilityChip
+          label="Selected OPF evidence"
+          status={opfEvidence?.status === 'available' ? 'safe' : opfEvidence?.status === 'ambiguous' ? 'near' : 'missing'}
+          detail={opfEvidence?.status === 'available'
+            ? `${opfEvidence?.summary?.post_control_primary_class_canonical || 'Solved'}; ${number(opfEvidence?.summary?.post_control_v_min_pu, 4)} p.u.; ${number(opfEvidence?.summary?.post_control_max_trafo_loading_percent, 1)}% transformer loading.`
+            : (opfEvidence?.message || 'No unique solved OPF/AC-PF evidence is bridged to this selected PF scenario.')}
+        />
+        <AvailabilityChip label="Reason codes" status={reasonCodes.length ? verdictStatus : 'missing'} detail={reasonCodes.length ? reasonCodes.join(', ') : 'No runtime policy decision is attached to this selected station.'} />
+        <AvailabilityChip label="Counter-offer" status={advisoryResult?.counter_offer ? 'info' : 'missing'} detail={advisoryResult?.counter_offer?.counter_offer_status || 'Unavailable until the advisory service evaluates a 48-step proposal.'} />
+        <AvailabilityChip label="Requires reevaluation" status={advisoryResult?.counter_offer?.requires_reevaluation ? 'near' : advisoryReady ? 'safe' : 'near'} detail={advisoryReady ? String(Boolean(advisoryResult?.counter_offer?.requires_reevaluation)) : 'Any generated schedule must be reevaluated by the runtime advisory gates.'} />
+      </div>
+      <div className="mt-4">
+        <StatusChipRow
+          items={[
+            { kind: advisorySource, label: 'Advisory source', detail: advisoryReady ? `Proposal ${advisoryResult?.proposal_id || 'n/a'}; audit ${advisoryResult?.audit_id || 'n/a'}` : advisoryError || `API base ${getAdvisoryApiBaseUrl()}` },
+            { kind: proposalKind, label: 'Selected station mapper', detail: advisoryProposalMapping?.safe_to_evaluate ? `Snapshot ${formatDisplayId(advisoryProposalMapping.snapshot_id, 'scenario')}; ${advisoryProposalMapping.trace_step_count || 0} trace steps.` : advisoryProposalMapping?.message },
+            { kind: snapshotAvailable ? 'support api' : snapshotLabel, label: 'Snapshot bridge', detail: snapshotAvailable ? `${advisoryContext?.source_kind || 'bridge'} / ${advisoryContext?.match_status || 'exact'}` : (advisoryContext?.match_status || 'No exact mapping loaded.') },
+            { kind: fixtureKind ? 'fixture' : 'missing', label: 'Fixture mode', detail: fixtureKind ? `Demo fixture ${fixtureKind}; not station-specific approval.` : 'No fixture or signed advisory result attached.' },
+            { kind: 'scenario-derived', label: 'Station trace context', detail: selectedAssetScope?.active_in_selected_scenario ? `Replay P ${number(selectedAssetScope.current_p_kw, 1)} kW at selected step.` : 'No selected station replay trace loaded.' },
+          ]}
+        />
+      </div>
+      <div className="mt-4">
+        <AdvisoryLifecycleTimeline items={lifecycleItems} />
+      </div>
+      <EvCompanyScheduleIntakePanel
+        advisoryProposalMapping={advisoryProposalMapping}
+        advisoryStatus={advisoryStatus}
+        onEvaluate={onEvaluateEvCompanySchedule}
+      />
+      <div className="mt-4">
+        <OpfOverlayPanel
+          overlay={opfOverlay}
+          overlayStatus={opfOverlayStatus}
+          fallbackJob={fallbackJob}
+          error={fallbackJobError || opfOverlayError}
+          onCancel={onCancelFallback}
+          showRaw={roleMode === 'admin'}
+        />
+      </div>
+      {advisoryStatus === 'loading' && (
+        <div className="mt-4 rounded-2xl border border-[#38bdf8]/25 bg-[#38bdf8]/10 p-4 text-xs font-bold text-[#bae6fd]">
+          {loadingMessage}
+        </div>
+      )}
+      {advisoryError && (
+        <div className="mt-4 rounded-2xl border border-[#f59e0b]/25 bg-[#f59e0b]/10 p-4 text-xs leading-relaxed text-[#ffe8bd]">
+          Advisory API unavailable or rejected the request: {advisoryError}. Saved fixture response remains labeled as fixture/demo evidence.
+        </div>
+      )}
+      <div className="mt-4 rounded-2xl border border-[#f59e0b]/25 bg-[#f59e0b]/10 p-4 text-xs leading-relaxed text-[#ffe8bd]">
+        Station: {formatDisplayId(asset?.station_id || asset?.asset_id, 'station')}. Runtime advisory verdicts stay separate from `/final-twin`; `/advisory-runtime` remains the contract dashboard.
+      </div>
+      {roleMode === 'admin' && advisoryContext && (
+        <AdminAdvisoryRawPanel
+          advisoryContext={advisoryContext}
+          advisoryProposalMapping={advisoryProposalMapping}
+          advisoryResult={advisoryResult}
+          fallbackJob={fallbackJob}
+        />
+      )}
+    </section>
+  );
+}
+
+function StationNetworkPlacementPanel({ asset, topologyMetadata, roleMode }) {
+  const ctx = { objectType: 'public_ev_station', asset };
+  const summaryRows = [
+    ['station_id', asset?.station_id],
+    ['secondary_area_id', asset?.secondary_area_id || topologyMetadata?.secondary_area_id],
+    ['asset_pcc_synthetic_bus_id', asset?.asset_pcc_synthetic_bus_id],
+    ['electrical_node_id', asset?.electrical_node_id],
+  ];
+  const advancedRows = [
+    ['asset_id', asset?.asset_id],
+    ['synthetic_bus_id', asset?.synthetic_bus_id],
+    ['feeder_synthetic_bus_id', asset?.feeder_synthetic_bus_id],
+    ['topology_candidate_id', asset?.topology_candidate_id],
+    ['placement_truth_status', asset?.placement_truth_status],
+    ['route_truth_status', topologyMetadata?.route_truth_status],
+    ['electrical_truth_status', topologyMetadata?.electrical_truth_status],
+  ].filter(([, value]) => hasDisplayValue(value));
+  const showAdvancedOpen = roleMode === 'admin';
+  return (
+    <div className="grid gap-4">
+      <section className="rounded-3xl border border-[#424655]/35 bg-[#101722] p-5">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <div>
+            <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#93a3bd]">Network placement</div>
+            <h3 className="mt-2 text-lg font-black text-[#eaffff]">Station-to-grid attachment summary</h3>
+            <p className="mt-2 max-w-3xl text-xs leading-relaxed text-[#c8d0e6]">
+              Public EV stations attach as EV-only load terminals. PCC and node IDs are shortened here; full values remain copyable and visible in Admin/raw views.
+            </p>
+          </div>
+          <DataSourceChip kind="static topology" label="Placement source" detail="Static topology is valid for map and station placement. It is not a solved voltage/loading timeline." />
+        </div>
+        <div className="mt-4">
+          <StatusChipRow
+            items={[
+              { kind: 'static topology', label: 'Placement truth', detail: asset?.placement_truth_status || 'Placement row loaded from station asset topology.' },
+              { kind: 'not modeled', label: 'Premises base load', detail: publicStationBaseLoadLabel(asset) },
+              { kind: roleMode === 'admin' ? 'raw/debug' : 'partial', label: 'Exact IDs', detail: roleMode === 'admin' ? 'Admin can inspect full raw/source IDs.' : 'Exact IDs stay behind copy buttons/tooltips to keep the operator view readable.' },
+            ]}
+          />
+        </div>
+        <div className="mt-4 grid gap-2">
+          {summaryRows.map(([key, value]) => <StationFieldRow key={key} fieldKey={key} value={value} context={ctx} />)}
+        </div>
+        <details open={showAdvancedOpen} className="mt-4 rounded-2xl border border-[#424655]/30 bg-[#0d1117] p-4">
+          <summary className="cursor-pointer text-[10px] font-black uppercase tracking-[0.18em] text-[#93a3bd]">
+            {roleMode === 'admin' ? 'Admin exact placement and provenance' : 'Advanced exact placement IDs'}
+          </summary>
+          <div className="mt-4 grid gap-2">
+            {advancedRows.map(([key, value]) => (
+              (roleMode === 'admin' || isFieldVisibleForRole(key, roleMode, { advanced: true }))
+                ? <StationFieldRow key={key} fieldKey={key} value={value} context={ctx} />
+                : null
+            ))}
+          </div>
+        </details>
+      </section>
+      <TopologyMetadataBlock metadata={topologyMetadata} />
+    </div>
+  );
+}
+
+function StressKpiStrip({ scenario, stepLoad }) {
+  const tier = scenario?.overall_tier || 'unknown';
+  return (
+    <div className="mt-4 rounded-2xl border border-[#424655]/30 bg-[#0d1117]/70 p-3">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <span className="text-[10px] font-black uppercase tracking-[0.18em] text-[#7f8aa3]">Operator severity index</span>
+        <span
+          className="rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-[0.16em]"
+          style={{ color: tierAccent(tier), backgroundColor: `${tierAccent(tier)}22`, border: `1px solid ${tierAccent(tier)}55` }}
+        >
+          {tierLabel(tier)}
+        </span>
+      </div>
+      <div className="grid grid-cols-3 gap-2 text-xs">
+        <Stat label="Severity" value={stressDisplay(scenario)} />
+        <Stat label="Min V" value={`${number(scenario?.v_min_pu, 3)} p.u.`} />
+        <Stat label="Max Thermal" value={`${number(scenario?.max_loading_percent, 1)}%`} />
+        <Stat label="Step P" value={`${number(stepLoad?.active_power_kw, 1)} kW`} />
+        <Stat label="Step Q" value={`${number(stepLoad?.reactive_power_kvar, 1)} kvar`} />
+        <Stat label="Raw Penalty" value={number(scenario?.stress_max, 1)} />
+      </div>
+    </div>
+  );
+}
+
+function compactValue(value) {
+  if (value === null || value === undefined || value === '') return 'n/a';
+  if (typeof value === 'number') return Number.isFinite(value) ? number(value, 4) : 'n/a';
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return text && text.length > 180 ? `${text.slice(0, 180)}...` : text;
+}
+
+function compactLabel(label, max = 28) {
+  return registryCompactLabel(label, max);
+}
+
+function rawActionLabel(title) {
+  return compactLabel(title, 34)
+    .replace(/row$/i, '')
+    .replace(/rows$/i, '')
+    .trim();
+}
+
+function KeyValueGrid({ record = {}, maxItems = 80 }) {
+  const entries = Object.entries(record || {}).filter(([, value]) => value !== null && value !== undefined && value !== '').slice(0, maxItems);
+  if (!entries.length) {
+    return <div className="text-xs text-[#7f8aa3]">No row data available.</div>;
+  }
+  return (
+    <div className="grid min-w-0 gap-2 text-xs md:grid-cols-2">
+      {entries.map(([key, value]) => {
+        const formatted = formatFieldValue(key, value, { objectType: record.asset_type || record.object_type });
+        const displayValue = formatted.hidden ? compactValue(value) : formatted.displayValue;
+        return (
+          <div key={key} className="min-w-0 rounded-xl border border-[#424655]/25 bg-[#0d1117] p-3">
+            <div title={key} className="min-w-0 overflow-hidden break-words text-[9px] font-black uppercase tracking-[0.08em] text-[#7f8aa3]">
+              {compactLabel(key)}
+            </div>
+            <div className="mt-1 flex min-w-0 items-start gap-1 overflow-hidden break-words font-mono text-[11px] text-[#dfe2eb] [overflow-wrap:anywhere]">
+              <span title={formatted.fullValue || String(value)}>{displayValue}</span>
+              {formatted.copyFullValue && <CopyFullValueButton value={formatted.fullValue} />}
+            </div>
+            {formatted.semanticChip && (
+              <div className="mt-2 rounded-full border border-[#22c55e]/25 bg-[#22c55e]/10 px-2 py-1 text-[10px] font-bold text-[#bbf7d0]">
+                {formatted.semanticChip}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function RawRecordsViewer({ title, records = [], maxRows = 8 }) {
+  const rows = Array.isArray(records) ? records.slice(0, maxRows) : [];
+  return (
+    <div className="space-y-4">
+      {rows.length ? rows.map((row, index) => (
+        <div key={`${title}-${index}`} className="rounded-2xl border border-[#424655]/25 bg-[#151a22] p-3">
+          <div className="mb-2 text-[9px] font-black uppercase tracking-[0.16em] text-[#7f8aa3]">Row {index + 1}</div>
+          <KeyValueGrid record={row} maxItems={60} />
+        </div>
+      )) : <div className="rounded-2xl border border-[#424655]/30 bg-[#101722] p-5 text-sm text-[#93a3bd]">No records in this table.</div>}
+      {Array.isArray(records) && records.length > maxRows && (
+        <div className="rounded-xl border border-[#f59e0b]/25 bg-[#f59e0b]/10 p-3 text-xs text-[#ffe8bd]">
+          Showing {number(maxRows)} preview rows. The chunk contains {number(records.length)} rows.
+        </div>
+      )}
+    </div>
+  );
+}
+
