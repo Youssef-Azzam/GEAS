@@ -1134,3 +1134,396 @@ def generate_figures(
         skipped["figure_4_kpi_cards"] = "No numeric KPI evidence was available."
 
     return generated, skipped
+
+
+def save_figure(fig: Any, output_dir: Path, stem: str, plt: Any) -> list[str]:
+    png = output_dir / f"{stem}.png"
+    svg = output_dir / f"{stem}.svg"
+    fig.savefig(png, dpi=300, bbox_inches="tight", facecolor=fig.get_facecolor())
+    fig.savefig(svg, bbox_inches="tight", facecolor=fig.get_facecolor())
+    plt.close(fig)
+    return [png.name, svg.name]
+
+
+def write_design_philosophy(output_dir: Path) -> None:
+    text = """# Figure Design Philosophy
+
+These figures use a dark engineering-poster palette so that schedule, voltage, and
+thermal evidence read as one visual system rather than unrelated default charts.
+The original case is cyan; the proposed schedule is amber; failed gates are red.
+
+The main figure gives each physical quantity its own axis. This avoids false visual
+equivalence between per-unit voltage and percentage loading. Shared half-hour steps
+retain the 48-step temporal context.
+
+The visual hierarchy puts the final verdict above optimization completion. A solved
+SOCP is therefore shown as an intermediate event, while nonlinear AC-PF and physical
+constraint checks remain visible before the policy verdict.
+
+The case is a rejected candidate repair. Every figure uses that wording and avoids
+calling it an advisory response. No-op metrics are placed in a separate panel because
+they evaluate surrogate checkpoints, not the selected exact fallback case.
+
+Limit lines use the OPF engine's configured hard operational constraints: 0.95 p.u.
+minimum voltage and 100% line/transformer loading. They are modelling constraints and
+are not presented as a replacement for statutory voltage reporting.
+"""
+    (output_dir / "FIGURE_DESIGN_PHILOSOPHY.md").write_text(text, encoding="utf-8")
+
+
+def write_missing_fields(
+    output_dir: Path,
+    missing: list[str],
+    metadata: dict[str, Any],
+    skipped_figures: dict[str, str],
+) -> None:
+    if missing:
+        field_lines = "\n".join(
+            f"- `{field}`: regenerate an exact job containing both `pf_input/per_step_summary.parquet` "
+            "and the corresponding OPF terminal/constraint outputs."
+            for field in missing
+        )
+    else:
+        field_lines = "- None. All requested 48-step table fields and required metadata were found."
+    skipped = (
+        "\n".join(f"- `{name}`: {reason}" for name, reason in skipped_figures.items())
+        if skipped_figures
+        else "- None."
+    )
+    text = f"""# Missing Fields
+
+## Required normalized fields
+
+{field_lines}
+
+## Evidence limitation that remains
+
+- The selected exact case is a **rejected candidate repair**, not a successful advisory.
+- Its SOCP schedule solved and all 48 nonlinear AC-PF checks converged, but post-control
+  thermal constraints failed. A separate accepted exact proposal would be required for
+  a poster claim that the fallback repaired the feeder successfully.
+- `parent_audit_id` and `result_audit_id` are null in this historical smoke artifact.
+  They are not required for the requested table, but a new API-driven run would persist them.
+
+## Figures not generated
+
+{skipped}
+
+Current data state: `{metadata.get('data_state')}`.
+"""
+    (output_dir / "MISSING_FIELDS.md").write_text(text, encoding="utf-8")
+
+
+def write_regeneration_plan(
+    output_dir: Path,
+    workspace: Path,
+    metadata: dict[str, Any],
+    missing: list[str],
+) -> None:
+    extractor = relative_or_absolute(
+        output_dir / "extract_feeder_impact_case.py", workspace
+    )
+    scenario = metadata.get("scenario_id") or "<scenario_id>"
+    station = metadata.get("station_id") or "<station_id>"
+    text = f"""# Regeneration Plan
+
+## Current result
+
+No solver regeneration is required for the requested normalized table. The selected
+job already contains complete original PF, SOCP schedule, and post-control nonlinear
+AC-PF traces for 48 steps. Missing required fields: `{len(missing)}`.
+
+## Re-run the extraction
+
+```powershell
+.\\.venv\\Scripts\\python.exe {extractor} --scenario-id "{scenario}" --station-id "{station}"
+```
+
+This is cheap and safe locally: it reads small packaged JSON/parquet artifacts and
+usually completes in seconds without Docker.
+
+## Generate a new exact fallback case
+
+- **Runtime entry point:** `scripts/run_opf_fallback_worker.py`
+- **Orchestration:** `POST /v1/fallback/jobs` queues the proposal through Redis/RQ.
+- **Solver:** `implementation_root/solver/run_pylovo_backbone_uprn_simbench_opf_ac_ev_labels.py`
+  using `all48_radial_branch_flow_socp`, followed by nonlinear pandapower AC-PF.
+- **Required inputs:** a typed 48-step station proposal, exact station/PCC mapping,
+  baseline scenario root, topology, and injection time series.
+- **Expected outputs:** a new `outputs/advisory/fallback_jobs/<job_id>/` directory with
+  `pf_input`, `opf_output`, job JSON, and immutable result manifest.
+- **Observed single-case runtime:** about 16.7 seconds for the selected smoke case.
+  The configured solver timeout is 120 seconds and the job cap is 300 seconds.
+- **Raw data:** no raw V3 mutation is required; the adapter creates a job-local isolated root.
+- **Local safety:** run one worker only. Docker is not needed for the current extraction.
+  If a new solve is needed, use the compose memory limits and stop the worker afterward.
+
+```powershell
+docker compose -f docker-compose.advisory.yml up -d postgres redis advisory-api opf-fallback-worker
+```
+
+Submit a proposal to `POST http://127.0.0.1:8088/v1/fallback/jobs`, poll the returned
+job ID, then stop the expensive worker:
+
+```powershell
+docker compose -f docker-compose.advisory.yml stop opf-fallback-worker
+```
+
+After completion, rerun the extractor with the new scenario/station IDs. Do not call a
+case accepted merely because SOCP solved or AC-PF converged; all physical and policy
+gates must pass.
+"""
+    (output_dir / "REGENERATION_PLAN.md").write_text(text, encoding="utf-8")
+
+
+def write_readme(
+    output_dir: Path,
+    metadata: dict[str, Any],
+    generated_figures: list[str],
+    skipped_figures: dict[str, str],
+    missing: list[str],
+    warnings: list[str],
+) -> None:
+    figure_lines = (
+        "\n".join(f"- `{name}`" for name in generated_figures) if generated_figures else "- None."
+    )
+    skipped_lines = (
+        "\n".join(f"- `{name}`: {reason}" for name, reason in skipped_figures.items())
+        if skipped_figures
+        else "- None."
+    )
+    warning_lines = (
+        "\n".join(f"- {warning}" for warning in dict.fromkeys(warnings))
+        if warnings
+        else "- None."
+    )
+    direct_use = [
+        name
+        for name in generated_figures
+        if name.endswith(".png") or name.endswith(".svg")
+    ]
+    direct_lines = "\n".join(f"- `{name}`" for name in direct_use) or "- None."
+    text = f"""# Feeder impact evidence report
+
+## Generated files
+
+- `feeder_impact_timeseries.csv`: normalized 48-step original/candidate and PF table.
+- `feeder_impact_metadata.json`: scenario, station, feeder, lifecycle, verdict, hashes,
+  source files, completeness, and truth boundaries.
+- `MISSING_FIELDS.md`: required-field audit and remaining evidence limitation.
+- `REGENERATION_PLAN.md`: exact commands and solver path if another case is needed.
+- `FIGURE_DESIGN_PHILOSOPHY.md`: visual and truth-labelling rules.
+
+Generated figures:
+
+{figure_lines}
+
+Skipped figures:
+
+{skipped_lines}
+
+## What the selected data means
+
+- Scenario: `{metadata.get('scenario_id')}`
+- Station: `{metadata.get('station_id')}`
+- Feeder: `{metadata.get('feeder_id')}`
+- Data state: `{metadata.get('data_state')}`
+- Original verdict: `{metadata.get('original_verdict')}`
+- Post-control physical class: `{metadata.get('after_verdict')}`
+- Final advisory verdict: `{metadata.get('final_verdict')}`
+- Rejection reason: `{metadata.get('rejection_reason')}`
+
+The table is actual project evidence from a job-local original AC-PF run, a 48-step
+SOCP candidate schedule, and 48 nonlinear post-control AC-PF runs. The candidate is
+not an accepted advisory: the exact acceptance contract rejected it after thermal
+constraints failed.
+
+## Charts usable directly in the poster
+
+{direct_lines}
+
+Use Figure 1 as a safety-gating result: the system did not approve a solver-complete
+candidate after exact AC-PF exposed thermal infeasibility. Use Figure 2 to explain the
+decision chain. Use Figure 4 for compact measured KPIs. Figure 3 combines the exact
+fallback contract with a clearly separated OPF-surrogate no-op comparison.
+
+## Missing evidence
+
+- Required normalized fields missing: `{len(missing)}` ({", ".join(missing) if missing else "none"}).
+- A successful exact fallback case that passes every gate is still missing. The current
+  evidence demonstrates safe rejection, not successful control.
+- Historical parent/result audit IDs are null for this smoke artifact.
+
+## Dangerous overclaims to avoid
+
+- Do not say the candidate was accepted or repaired the feeder.
+- Do not equate SOCP completion with physical feasibility.
+- Do not equate AC-PF convergence with constraint satisfaction.
+- Do not call the OPF surrogate no-op chart exact physics.
+- Do not call a model prediction an OPF/AC-PF result.
+- Do not use a dashboard screenshot as deployment proof.
+- Do not describe a station power trace as a per-car session ledger.
+
+## Extraction warnings
+
+{warning_lines}
+"""
+    (output_dir / "README_FOR_CHATGPT.md").write_text(text, encoding="utf-8")
+
+
+def missing_required_fields(frame: pd.DataFrame, metadata: dict[str, Any]) -> list[str]:
+    missing: list[str] = []
+    for column in NORMALIZED_COLUMNS[1:]:
+        if column not in frame or not frame[column].notna().all():
+            missing.append(column)
+    for field in [
+        "scenario_id",
+        "station_id",
+        "feeder_id",
+        "source_files",
+        "original_verdict",
+        "after_verdict",
+        "final_verdict",
+        "SOCP_completion",
+        "ACPF_validation_completion",
+        "runtime_seconds",
+        "data_state",
+    ]:
+        value = metadata.get(field)
+        if value is None or value == "" or value == []:
+            missing.append(field)
+    return missing
+
+
+def aggregate_steps(frame: pd.DataFrame, aggregations: dict[str, str]) -> pd.DataFrame:
+    if frame.empty or "time_index" not in frame:
+        return pd.DataFrame(columns=["time_index", *aggregations])
+    available = {key: value for key, value in aggregations.items() if key in frame.columns}
+    if not available:
+        return pd.DataFrame(columns=["time_index", *aggregations])
+    working = frame[["time_index", *available]].copy()
+    working["time_index"] = pd.to_numeric(working["time_index"], errors="coerce")
+    for column in available:
+        working[column] = pd.to_numeric(working[column], errors="coerce")
+    return working.groupby("time_index", as_index=False).agg(available)
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"Expected JSON object: {path}")
+    return payload
+
+
+def first_record(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        frame = pd.read_parquet(path)
+    except Exception:
+        return {}
+    if frame.empty:
+        return {}
+    return json_ready(frame.iloc[0].to_dict())
+
+
+def identifier_matches(value: Any, requested: str | None) -> bool:
+    if requested is None:
+        return True
+    if value is None:
+        return False
+    return str(requested) == str(value) or str(requested) in str(value)
+
+
+def first_non_null(*values: Any) -> Any:
+    for value in values:
+        if value is None:
+            continue
+        if isinstance(value, float) and math.isnan(value):
+            continue
+        return value
+    return None
+
+
+def truthy_column_all(frame: pd.DataFrame, column: str) -> bool:
+    if column not in frame or len(frame) == 0:
+        return False
+    values = frame[column].dropna()
+    return len(values) == len(frame) and bool(values.astype(bool).all())
+
+
+def mode_string(series: pd.Series | None) -> str | None:
+    if series is None:
+        return None
+    values = series.dropna().astype(str)
+    if values.empty:
+        return None
+    return str(values.mode().iloc[0])
+
+
+def integer_or_none(value: Any) -> int | None:
+    number = number_or_none(value)
+    return None if number is None else int(number)
+
+
+def number_or_none(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def energy_from_kw(series: pd.Series) -> float | None:
+    values = pd.to_numeric(series, errors="coerce")
+    if values.isna().any():
+        return None
+    return float(values.sum() * TIME_STEP_HOURS)
+
+
+def series_min(series: pd.Series) -> float | None:
+    values = pd.to_numeric(series, errors="coerce").dropna()
+    return None if values.empty else float(values.min())
+
+
+def series_max(series: pd.Series) -> float | None:
+    values = pd.to_numeric(series, errors="coerce").dropna()
+    return None if values.empty else float(values.max())
+
+
+def format_number(value: Any, suffix: str, decimals: int = 0) -> str:
+    number = number_or_none(value)
+    if number is None:
+        return "NA"
+    return f"{number:,.{decimals}f}{suffix}"
+
+
+def relative_or_absolute(path: Path, workspace: Path) -> str:
+    try:
+        return path.resolve().relative_to(workspace.resolve()).as_posix()
+    except ValueError:
+        return str(path.resolve())
+
+
+def json_ready(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(key): json_ready(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_ready(item) for item in value]
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, np.generic):
+        value = value.item()
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if not isinstance(value, (dict, list, tuple, str)):
+        try:
+            if bool(pd.isna(value)):
+                return None
+        except (TypeError, ValueError):
+            pass
+    return value
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
