@@ -1569,3 +1569,745 @@ def build_ev_assignment_table(
             )
         )
     return pd.DataFrame(rows)
+
+
+def containing_polygons(point: Point | None, polygon_items: list[tuple[str, Any]]) -> list[str]:
+    if point is None:
+        return []
+    containing: list[str] = []
+    px = float(point.x)
+    py = float(point.y)
+    for secondary_area_id, polygon in polygon_items:
+        if not str(secondary_area_id).startswith("phase3_9_secondary_area:"):
+            continue
+        try:
+            minx, miny, maxx, maxy = polygon.bounds
+            if px < minx or px > maxx or py < miny or py > maxy:
+                continue
+            if polygon.contains(point) or polygon.touches(point):
+                containing.append(str(secondary_area_id))
+        except Exception:
+            continue
+    return containing
+
+
+def nearest_same_secondary_load_bus(load_nodes: pd.DataFrame, secondary_area_id: str, source_row: dict[str, Any], x: float | None, y: float | None) -> dict[str, Any]:
+    if not secondary_area_id or x is None or y is None:
+        return {}
+    subset = load_nodes[load_nodes["secondary_area_id"].astype(str).eq(str(secondary_area_id))].copy()
+    if subset.empty:
+        return {}
+    demand_id = str(source_row.get("demand_point_id") or "")
+    linked = subset[subset.get("linked_demand_point_id", pd.Series(dtype=str)).astype(str).eq(demand_id)]
+    if not linked.empty:
+        subset = linked.copy()
+    subset = subset[subset["x_num"].notna() & subset["y_num"].notna()].copy()
+    if subset.empty:
+        return {}
+    distances = np.hypot(subset["x_num"].astype(float).to_numpy() - float(x), subset["y_num"].astype(float).to_numpy() - float(y))
+    best_position = int(np.argmin(distances))
+    best = subset.iloc[best_position]
+    return {
+        "assigned_bus_id": str(best.get("electrical_node_id")),
+        "assigned_bus_x": float(best["x_num"]),
+        "assigned_bus_y": float(best["y_num"]),
+        "assigned_bus_secondary_area_id": str(best.get("secondary_area_id")),
+        "station_to_bus_distance_m": float(distances[best_position]),
+    }
+
+
+def infer_station_rating_kw(row: dict[str, Any]) -> tuple[float | None, str]:
+    public_capacity = numeric_or_none(row.get("public_ev_capacity_kw"))
+    if public_capacity is not None and public_capacity > 0:
+        return public_capacity, "public_ev_capacity_kw"
+    return None, "missing_connector_rating_infer_from_dundee"
+
+
+def generate_initial_scenarios(
+    *,
+    eligible: pd.DataFrame,
+    ev_assignment: pd.DataFrame,
+    dundee_prior: pd.DataFrame,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    manifest_rows: list[dict[str, Any]] = []
+    profile_rows: list[dict[str, Any]] = []
+    injection_rows: list[dict[str, Any]] = []
+
+    valid_assignments = ev_assignment[ev_assignment["assignment_valid_for_labels"].fillna(False).astype(bool)].copy()
+    for row in eligible.sort_values("area_functional_location").to_dict(orient="records"):
+        candidate_id = str(row["topology_candidate_id"])
+        secondary_area_id = str(row["secondary_area_id"])
+        area = area_name(row)
+        station_rows = valid_assignments[valid_assignments["assigned_secondary_area_id"].astype(str).eq(secondary_area_id)].copy()
+        for family in INITIAL_SCENARIO_FAMILIES:
+            scenario_id = scenario_id_for(area, family)
+            seed = stable_seed(f"{scenario_id}:{RANDOM_SEED}")
+            scenario_profile_rows = generate_station_profile_rows(
+                scenario_id=scenario_id,
+                scenario_family=family,
+                station_rows=station_rows,
+                dundee_prior=dundee_prior,
+                random_seed=seed,
+                alpha=1.0,
+                target_sigma=None,
+                source_scenario_id="",
+            )
+            scenario_injections = aggregate_bus_injections(
+                scenario_id=scenario_id,
+                topology_candidate_id=candidate_id,
+                secondary_area_id=secondary_area_id,
+                area=area,
+                scenario_family=family,
+                profiles=pd.DataFrame(scenario_profile_rows),
+                station_rows=station_rows,
+            )
+            profile_rows.extend(scenario_profile_rows)
+            injection_rows.extend(scenario_injections)
+            total_energy = sum(float(item.get("p_kw") or 0.0) * DELTA_T_HOURS for item in scenario_profile_rows)
+            manifest_rows.append(
+                clean(
+                    {
+                        "scenario_id": scenario_id,
+                        "scenario_family": family,
+                        "topology_candidate_id": candidate_id,
+                        "secondary_area_id": secondary_area_id,
+                        "area_functional_location": area,
+                        "topology_snapshot_id": V3_SNAPSHOT_ID,
+                        "station_count": int(len(station_rows)),
+                        "valid_station_count": int(len(station_rows)),
+                        "total_ev_energy_kwh": total_energy,
+                        "alpha": 1.0,
+                        "target_sigma": None,
+                        "achieved_sigma": None,
+                        "binary_search_iterations": None,
+                        "source_scenario_id": "",
+                        "source_method": "Dundee empirical public EV sessions",
+                        "sampled_from_dataset": "Dundee",
+                        "caveat": "behavioural prior, not London/UKPN ground truth",
+                        "random_seed": seed,
+                        "base_multiplier": BASE_MULTIPLIERS[family],
+                    }
+                )
+            )
+
+    return (
+        pd.DataFrame(manifest_rows),
+        ensure_profile_schema(pd.DataFrame(profile_rows)),
+        ensure_bus_injection_schema(pd.DataFrame(injection_rows)),
+    )
+
+
+def generate_station_profile_rows(
+    *,
+    scenario_id: str,
+    scenario_family: str,
+    station_rows: pd.DataFrame,
+    dundee_prior: pd.DataFrame,
+    random_seed: int,
+    alpha: float,
+    target_sigma: float | None,
+    source_scenario_id: str,
+) -> list[dict[str, Any]]:
+    if scenario_family == "base_no_ev" or station_rows.empty:
+        return []
+    rng = np.random.default_rng(random_seed)
+    rows: list[dict[str, Any]] = []
+    for station in station_rows.to_dict(orient="records"):
+        rating_kw = numeric_or_none(station.get("station_connector_rating_kw"))
+        charger_class = station_charger_class(station)
+        session_count = session_count_for_station(scenario_family, station)
+        for session_number in range(session_count):
+            params = sample_session_params(dundee_prior, rng, charger_class, scenario_family)
+            pmax_kw, pmax_source = choose_pmax_kw(
+                station=station,
+                dundee_prior=dundee_prior,
+                charger_class=charger_class,
+                scenario_family=scenario_family,
+                station_rating_kw=rating_kw,
+            )
+            session = make_session_profile(
+                scenario_id=scenario_id,
+                scenario_family=scenario_family,
+                station=station,
+                session_number=session_number,
+                params=params,
+                pmax_kw=pmax_kw,
+                pmax_source=pmax_source,
+                alpha=alpha,
+                target_sigma=target_sigma,
+                source_scenario_id=source_scenario_id,
+            )
+            rows.extend(session)
+    return rows
+
+
+def sample_session_params(dundee_prior: pd.DataFrame, rng: np.random.Generator, charger_class: str, scenario_family: str) -> dict[str, Any]:
+    subset = dundee_prior[dundee_prior["charger_class"].astype(str).eq(charger_class)]
+    if subset.empty:
+        subset = dundee_prior
+    if scenario_family == "rapid_charger_cluster":
+        rapid = dundee_prior[dundee_prior["charger_class"].astype(str).isin(["Rapid", "Ultra-Rapid"])]
+        if not rapid.empty:
+            subset = rapid
+    idx = int(rng.integers(0, len(subset)))
+    base = subset.iloc[idx].to_dict()
+    if scenario_family == "evening_peak_cluster":
+        base["arrival_hour"] = float(np.clip(rng.normal(18.2, 1.1), 15.5, 22.5))
+    elif scenario_family == "rapid_charger_cluster":
+        base["duration_h"] = float(np.clip(base["duration_h"], 0.25, 2.25))
+        base["arrival_hour"] = float(np.clip(rng.normal(16.5, 3.0), 8.0, 23.5))
+    elif scenario_family == "low_public_ev":
+        base["delivered_energy_kwh"] = float(max(2.0, base["delivered_energy_kwh"] * 0.55))
+    elif scenario_family == "high_public_ev":
+        base["delivered_energy_kwh"] = float(base["delivered_energy_kwh"] * 1.25)
+    return base
+
+
+def make_session_profile(
+    *,
+    scenario_id: str,
+    scenario_family: str,
+    station: dict[str, Any],
+    session_number: int,
+    params: dict[str, Any],
+    pmax_kw: float,
+    pmax_source: str,
+    alpha: float,
+    target_sigma: float | None,
+    source_scenario_id: str,
+) -> list[dict[str, Any]]:
+    station_id = str(station["station_id"])
+    arrival = float(params["arrival_hour"]) % 24.0
+    duration = float(np.clip(params["duration_h"], DELTA_T_HOURS, 24.0))
+    requested_energy = max(0.0, float(params["delivered_energy_kwh"]) * alpha)
+    pmax = max(0.1, float(pmax_kw) * alpha)
+    profile_kw, delivered, missing, truncated = allocate_session_profile(arrival, duration, requested_energy, pmax)
+    departure = arrival + duration
+    session_id = f"{scenario_id}__{safe_name(station_id)}__s{session_number:02d}"
+    rows: list[dict[str, Any]] = []
+    for time_index, p_kw in enumerate(profile_kw):
+        rows.append(
+            clean(
+                {
+                    "scenario_id": scenario_id,
+                    "scenario_family": scenario_family,
+                    "session_id": session_id,
+                    "station_id": station_id,
+                    "assigned_bus_id": station.get("assigned_bus_id"),
+                    "secondary_area_id": station.get("assigned_secondary_area_id"),
+                    "area_functional_location": station.get("area_functional_location"),
+                    "time_index": int(time_index),
+                    "delta_t_hours": DELTA_T_HOURS,
+                    "arrival_time_h": arrival,
+                    "departure_time_h": departure,
+                    "duration_h": duration,
+                    "requested_energy_kwh": requested_energy,
+                    "delivered_energy_kwh": delivered,
+                    "missing_energy_kwh": missing,
+                    "max_power_kw": pmax,
+                    "p_kw": float(p_kw),
+                    "q_kvar": float(p_kw * math.tan(math.acos(POWER_FACTOR))),
+                    "energy_truncated": truncated,
+                    "connector_power_source": pmax_source,
+                    "source_method": "Dundee empirical public EV session synthesis",
+                    "sampled_from_dataset": "Dundee",
+                    "caveat": "behavioural prior, not London/UKPN ground truth",
+                    "random_seed": stable_seed(session_id),
+                    "alpha": alpha,
+                    "target_sigma": target_sigma,
+                    "source_scenario_id": source_scenario_id,
+                }
+            )
+        )
+    return rows
+
+
+def allocate_session_profile(arrival_h: float, duration_h: float, energy_kwh: float, pmax_kw: float) -> tuple[np.ndarray, float, float, bool]:
+    profile = np.zeros(TIMESTEPS, dtype=float)
+    if energy_kwh <= 0 or pmax_kw <= 0:
+        return profile, 0.0, 0.0, False
+    overlaps = session_overlaps(arrival_h, duration_h)
+    if not overlaps:
+        overlaps[int(math.floor(arrival_h / DELTA_T_HOURS)) % TIMESTEPS] = DELTA_T_HOURS
+    p_flat = min(pmax_kw, energy_kwh / max(duration_h, 1e-9))
+    delivered = 0.0
+    for step, hours in overlaps.items():
+        step_energy = min(p_flat * hours, pmax_kw * hours)
+        profile[step] += step_energy / DELTA_T_HOURS
+        delivered += step_energy
+    remaining = max(0.0, energy_kwh - delivered)
+    if remaining > 1e-9:
+        for step, hours in sorted(overlaps.items()):
+            headroom = max(0.0, pmax_kw * hours - profile[step] * DELTA_T_HOURS)
+            if headroom <= 0:
+                continue
+            add = min(headroom, remaining)
+            profile[step] += add / DELTA_T_HOURS
+            remaining -= add
+            delivered += add
+            if remaining <= 1e-9:
+                break
+    missing = max(0.0, energy_kwh - delivered)
+    return profile, delivered, missing, missing > 1e-6
+
+
+def session_overlaps(arrival_h: float, duration_h: float) -> dict[int, float]:
+    intervals: list[tuple[float, float]] = []
+    end = arrival_h + duration_h
+    if end <= 24.0:
+        intervals.append((arrival_h, end))
+    else:
+        intervals.append((arrival_h, 24.0))
+        intervals.append((0.0, end - 24.0))
+    overlaps: dict[int, float] = {}
+    for start, end in intervals:
+        for step in range(TIMESTEPS):
+            step_start = step * DELTA_T_HOURS
+            step_end = step_start + DELTA_T_HOURS
+            overlap = max(0.0, min(end, step_end) - max(start, step_start))
+            if overlap > 1e-9:
+                overlaps[step] = overlaps.get(step, 0.0) + overlap
+    return overlaps
+
+
+def aggregate_bus_injections(
+    *,
+    scenario_id: str,
+    topology_candidate_id: str,
+    secondary_area_id: str,
+    area: str,
+    scenario_family: str,
+    profiles: pd.DataFrame,
+    station_rows: pd.DataFrame,
+) -> list[dict[str, Any]]:
+    if profiles.empty:
+        return []
+    grouped = profiles.groupby(["assigned_bus_id", "time_index"], dropna=False).agg(
+        p_ev_kw=("p_kw", "sum"),
+        q_ev_kvar=("q_kvar", "sum"),
+        ev_energy_kwh=("p_kw", lambda s: float(s.sum()) * DELTA_T_HOURS),
+        session_count=("session_id", "nunique"),
+        station_count=("station_id", "nunique"),
+    ).reset_index()
+    bus_coords = station_rows.drop_duplicates("assigned_bus_id").set_index("assigned_bus_id").to_dict(orient="index") if not station_rows.empty else {}
+    rows: list[dict[str, Any]] = []
+    for row in grouped.to_dict(orient="records"):
+        bus = bus_coords.get(row["assigned_bus_id"], {})
+        rows.append(
+            clean(
+                {
+                    "scenario_id": scenario_id,
+                    "scenario_family": scenario_family,
+                    "topology_candidate_id": topology_candidate_id,
+                    "secondary_area_id": secondary_area_id,
+                    "area_functional_location": area,
+                    "assigned_bus_id": row["assigned_bus_id"],
+                    "assigned_bus_x": bus.get("assigned_bus_x"),
+                    "assigned_bus_y": bus.get("assigned_bus_y"),
+                    "time_index": int(row["time_index"]),
+                    "p_ev_kw": float(row["p_ev_kw"]),
+                    "q_ev_kvar": float(row["q_ev_kvar"]),
+                    "ev_energy_kwh": float(row["ev_energy_kwh"]),
+                    "session_count": int(row["session_count"]),
+                    "station_count": int(row["station_count"]),
+                    "source_method": "aggregated_synthetic_public_ev_sessions",
+                    "sampled_from_dataset": "Dundee",
+                    "caveat": "behavioural prior, not London/UKPN ground truth",
+                }
+            )
+        )
+    return rows
+
+
+def generate_boundary_scenarios(
+    *,
+    pf3: Any,
+    eligible: pd.DataFrame,
+    contexts: dict[str, dict[str, Any]],
+    base_manifest: pd.DataFrame,
+    base_station_profiles: pd.DataFrame,
+    base_bus_injections: pd.DataFrame,
+    profiles: dict[str, np.ndarray],
+    thresholds: dict[str, float],
+    boundary_targets: list[float] | None = None,
+    boundary_iterations: int = 10,
+    max_boundary_areas: int | None = None,
+    completed_boundary: set[str] | None = None,
+    logger: RunLogger | None = None,
+    run_config: RunConfig | None = None,
+    start_time: float | None = None,
+    existing_labels: list[dict[str, Any]] | None = None,
+    existing_steps: list[dict[str, Any]] | None = None,
+    existing_events: list[dict[str, Any]] | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    manifest_rows: list[dict[str, Any]] = []
+    profile_frames: list[pd.DataFrame] = []
+    injection_frames: list[pd.DataFrame] = []
+    labels: list[dict[str, Any]] = []
+    steps: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+
+    targets = boundary_targets or BOUNDARY_TARGETS
+    completed_boundary = completed_boundary or set()
+    medium_manifest = base_manifest[base_manifest["scenario_family"].astype(str).eq("medium_public_ev")].copy()
+    if max_boundary_areas is not None and len(medium_manifest) > max_boundary_areas:
+        medium_manifest["boundary_rank"] = pd.to_numeric(medium_manifest.get("achieved_sigma", pd.Series(dtype=float)), errors="coerce").fillna(-1.0)
+        medium_manifest = medium_manifest.sort_values(["boundary_rank", "area_functional_location"], ascending=[False, True]).head(max_boundary_areas)
+    total_boundary = int(len(medium_manifest) * len(targets))
+    completed_count = 0
+    for row in medium_manifest.to_dict(orient="records"):
+        source_id = str(row["scenario_id"])
+        source_injections = base_bus_injections[base_bus_injections["scenario_id"].astype(str).eq(source_id)].copy()
+        if source_injections.empty or float(source_injections["p_ev_kw"].sum()) <= 0:
+            continue
+        context = contexts.get(str(row["topology_candidate_id"]))
+        if context is None:
+            continue
+        source_profiles = base_station_profiles[base_station_profiles["scenario_id"].astype(str).eq(source_id)].copy()
+        base_sigma = numeric_or_none(row.get("achieved_sigma"))
+        for target in targets:
+            scenario_id = scenario_id_for(row["area_functional_location"], f"boundary_near_limit_search_sigma_{int(target * 100):03d}")
+            if scenario_id in completed_boundary:
+                if logger is not None:
+                    logger.log(f"[resume] boundary scenario already completed {scenario_id}")
+                continue
+            if run_config is not None and start_time is not None and timed_out(run_config, start_time):
+                if logger is not None:
+                    logger.log("[timeout] stopping cleanly before next boundary scenario")
+                break
+            alpha, achieved, iterations, label, step_rows, event = binary_search_boundary_alpha(
+                pf3=pf3,
+                context=context,
+                source_manifest=row,
+                source_injections=source_injections,
+                target_sigma=target,
+                scenario_id=scenario_id,
+                profiles=profiles,
+                thresholds=thresholds,
+                boundary_iterations=boundary_iterations,
+            )
+            scaled_injections = scale_injection_frame(source_injections, scenario_id, "boundary_near_limit_search", alpha, target, source_id)
+            scaled_profiles = scale_profile_frame(source_profiles, scenario_id, "boundary_near_limit_search", alpha, target, source_id)
+            manifest_rows.append(
+                clean(
+                    {
+                        "scenario_id": scenario_id,
+                        "scenario_family": "boundary_near_limit_search",
+                        "topology_candidate_id": row["topology_candidate_id"],
+                        "secondary_area_id": row["secondary_area_id"],
+                        "area_functional_location": row["area_functional_location"],
+                        "topology_snapshot_id": V3_SNAPSHOT_ID,
+                        "station_count": row.get("station_count"),
+                        "valid_station_count": row.get("valid_station_count"),
+                        "total_ev_energy_kwh": float(scaled_injections["ev_energy_kwh"].sum()) if not scaled_injections.empty else 0.0,
+                        "alpha": alpha,
+                        "target_sigma": target,
+                        "achieved_sigma": achieved,
+                        "binary_search_iterations": iterations,
+                        "source_scenario_id": source_id,
+                        "source_method": "binary_search_scaled_ev_load_to_stress_boundary",
+                        "sampled_from_dataset": "Dundee",
+                        "caveat": "behavioural prior, not London/UKPN ground truth",
+                        "random_seed": stable_seed(scenario_id),
+                        "base_multiplier": BASE_MULTIPLIERS["boundary_near_limit_search"],
+                        "source_sigma": base_sigma,
+                    }
+                )
+            )
+            if not scaled_injections.empty:
+                injection_frames.append(scaled_injections)
+            if not scaled_profiles.empty:
+                profile_frames.append(scaled_profiles)
+            labels.append(label)
+            steps.extend(step_rows)
+            events.append(event)
+            completed_boundary.add(scenario_id)
+            completed_count += 1
+            if logger is not None and start_time is not None:
+                log_scenario_progress(logger, "boundary", completed_count, total_boundary, start_time, {"scenario_id": scenario_id, "area_functional_location": row["area_functional_location"], "scenario_family": "boundary_near_limit_search"}, label, LABELS_PARTIAL)
+            write_json(BOUNDARY_COMPLETED_SCENARIOS_JSON, {"completed_scenario_ids": sorted(completed_boundary), "updated_at_utc": now_utc()})
+            if labels and logger is not None and run_config is not None and start_time is not None:
+                combined_labels = list(existing_labels or []) + labels
+                combined_steps = list(existing_steps or []) + steps
+                combined_events = list(existing_events or []) + events
+                write_pf_checkpoints(
+                    combined_labels,
+                    combined_steps,
+                    combined_events,
+                    set(pd.DataFrame(combined_labels)["scenario_id"].astype(str)) if combined_labels else set(),
+                    logger,
+                    run_config,
+                    stage="boundary",
+                    total=total_boundary,
+                    start_time=start_time,
+                    scenario={"scenario_id": scenario_id, "area_functional_location": row["area_functional_location"]},
+                )
+                write_progress_status(run_config, "boundary", completed_count, total_boundary, completed_count, total_boundary, start_time, {"scenario_id": scenario_id, "area_functional_location": row["area_functional_location"]}, "PARTIAL")
+
+    return (
+        pd.DataFrame(manifest_rows),
+        ensure_profile_schema(pd.concat(profile_frames, ignore_index=True) if profile_frames else pd.DataFrame()),
+        ensure_bus_injection_schema(pd.concat(injection_frames, ignore_index=True) if injection_frames else pd.DataFrame()),
+        labels,
+        steps,
+        events,
+    )
+
+
+def binary_search_boundary_alpha(
+    *,
+    pf3: Any,
+    context: dict[str, Any],
+    source_manifest: dict[str, Any],
+    source_injections: pd.DataFrame,
+    target_sigma: float,
+    scenario_id: str,
+    profiles: dict[str, np.ndarray],
+    thresholds: dict[str, float],
+    boundary_iterations: int = 10,
+) -> tuple[float, float, int, dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
+    def evaluate(alpha_value: float) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
+        scaled = scale_injection_frame(source_injections, scenario_id, "boundary_near_limit_search", alpha_value, target_sigma, str(source_manifest["scenario_id"]))
+        scenario = dict(source_manifest)
+        scenario.update(
+            {
+                "scenario_id": scenario_id,
+                "scenario_family": "boundary_near_limit_search",
+                "alpha": alpha_value,
+                "target_sigma": target_sigma,
+                "source_scenario_id": source_manifest["scenario_id"],
+                "base_multiplier": BASE_MULTIPLIERS["boundary_near_limit_search"],
+            }
+        )
+        return run_pf_scenario(
+            pf3=pf3,
+            context=context,
+            scenario=scenario,
+            bus_injections=scaled,
+            profiles=profiles,
+            thresholds=thresholds,
+        )
+
+    low = 0.0
+    high = 1.0
+    low_label, _, _ = evaluate(low)
+    low_sigma = float(low_label["sigma_max"])
+    high_label, _, _ = evaluate(high)
+    high_sigma = float(high_label["sigma_max"])
+    grow_iterations = 0
+    while high_sigma < target_sigma and high < 8.0:
+        high *= 2.0
+        high_label, _, _ = evaluate(high)
+        high_sigma = float(high_label["sigma_max"])
+        grow_iterations += 1
+
+    if low_sigma >= target_sigma:
+        final_alpha = 0.0
+        iterations = grow_iterations
+    else:
+        iterations = grow_iterations
+        for _ in range(boundary_iterations):
+            mid = (low + high) / 2.0
+            mid_label, _, _ = evaluate(mid)
+            mid_sigma = float(mid_label["sigma_max"])
+            if mid_sigma < target_sigma:
+                low = mid
+            else:
+                high = mid
+            iterations += 1
+        final_alpha = high
+    label, steps, event = evaluate(final_alpha)
+    achieved = float(label["sigma_max"])
+    label["alpha"] = final_alpha
+    label["target_sigma"] = target_sigma
+    label["achieved_sigma"] = achieved
+    label["binary_search_iterations"] = iterations
+    label["source_scenario_id"] = source_manifest["scenario_id"]
+    event["alpha"] = final_alpha
+    event["target_sigma"] = target_sigma
+    event["achieved_sigma"] = achieved
+    event["binary_search_iterations"] = iterations
+    event["source_scenario_id"] = source_manifest["scenario_id"]
+    return final_alpha, achieved, iterations, label, steps, event
+
+
+def scale_injection_frame(source: pd.DataFrame, scenario_id: str, family: str, alpha: float, target_sigma: float | None, source_scenario_id: str) -> pd.DataFrame:
+    if source.empty:
+        return source.copy()
+    frame = source.copy()
+    frame["scenario_id"] = scenario_id
+    frame["scenario_family"] = family
+    for col in ["p_ev_kw", "q_ev_kvar", "ev_energy_kwh"]:
+        frame[col] = pd.to_numeric(frame[col], errors="coerce").fillna(0.0) * alpha
+    frame["alpha"] = alpha
+    frame["target_sigma"] = target_sigma
+    frame["source_scenario_id"] = source_scenario_id
+    return frame
+
+
+def scale_profile_frame(source: pd.DataFrame, scenario_id: str, family: str, alpha: float, target_sigma: float | None, source_scenario_id: str) -> pd.DataFrame:
+    if source.empty:
+        return source.copy()
+    frame = source.copy()
+    frame["scenario_id"] = scenario_id
+    frame["scenario_family"] = family
+    frame["session_id"] = frame["session_id"].astype(str).map(lambda value: f"{scenario_id}__{safe_name(value)[-48:]}")
+    for col in ["p_kw", "q_kvar", "requested_energy_kwh", "delivered_energy_kwh", "missing_energy_kwh", "max_power_kw"]:
+        if col in frame.columns:
+            frame[col] = pd.to_numeric(frame[col], errors="coerce").fillna(0.0) * alpha
+    frame["alpha"] = alpha
+    frame["target_sigma"] = target_sigma
+    frame["source_scenario_id"] = source_scenario_id
+    return frame
+
+
+def build_pf_contexts(
+    eligible: pd.DataFrame,
+    candidates: pd.DataFrame,
+    nodes: pd.DataFrame,
+    edges: pd.DataFrame,
+    demands: pd.DataFrame,
+    pandapower_builder: Any,
+    pf3: Any,
+) -> dict[str, dict[str, Any]]:
+    contexts: dict[str, dict[str, Any]] = {}
+    for row in eligible.to_dict(orient="records"):
+        candidate_id = str(row["topology_candidate_id"])
+        candidate = candidates[candidates["topology_candidate_id"].astype(str).eq(candidate_id)]
+        if candidate.empty:
+            continue
+        candidate_nodes = nodes[nodes["topology_candidate_id"].astype(str).eq(candidate_id)].copy()
+        candidate_edges = edges[edges["topology_candidate_id"].astype(str).eq(candidate_id)].copy()
+        candidate_demands = demands[demands["secondary_area_id"].astype(str).eq(str(row["secondary_area_id"]))].copy()
+        base_net, build_issues, load_audit = pandapower_builder.build_net(
+            candidate.iloc[0].to_dict(),
+            candidate_nodes,
+            candidate_edges,
+            candidate_demands,
+        )
+        if build_issues:
+            contexts[candidate_id] = {"build_issues": build_issues, "selection_row": row}
+            continue
+        contexts[candidate_id] = {
+            "base_net": base_net,
+            "load_meta": pf3.build_load_metadata(base_net, candidate_demands),
+            "selection_row": row,
+            "build_issues": [],
+            "load_audit": load_audit,
+            "bus_by_node_id": {
+                str(bus.get("electrical_node_id", bus.get("name", idx))): int(idx)
+                for idx, bus in base_net.bus.iterrows()
+            },
+        }
+    return contexts
+
+
+def run_pf_scenario(
+    *,
+    pf3: Any,
+    context: dict[str, Any],
+    scenario: dict[str, Any],
+    bus_injections: pd.DataFrame,
+    profiles: dict[str, np.ndarray],
+    thresholds: dict[str, float],
+) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
+    if context.get("build_issues"):
+        return build_missing_context_label(scenario, thresholds)
+    net = copy.deepcopy(context["base_net"])
+    scenario_id = str(scenario["scenario_id"])
+    scenario_family = str(scenario["scenario_family"])
+    load_meta = context["load_meta"]
+    bus_by_node_id = context["bus_by_node_id"]
+    ev_load_indices = create_ev_loads(net, bus_by_node_id, bus_injections)
+    injection_by_step = build_injection_lookup(bus_injections)
+
+    steps: list[dict[str, Any]] = []
+    stress_candidates: list[dict[str, Any]] = []
+    nonconverged = False
+    first_failure_step: int | None = None
+    for time_index in range(TIMESTEPS):
+        apply_base_loads_for_ev_scenario(net, load_meta, scenario_family, profiles, time_index)
+        apply_ev_injections(net, ev_load_indices, injection_by_step.get(time_index, {}))
+        solve = pf3.solve_step(net, thresholds)
+        if not solve.pf_converged:
+            nonconverged = True
+            if first_failure_step is None:
+                first_failure_step = time_index
+        critical = {"time_index": time_index, **solve.critical}
+        stress_candidates.append(critical)
+        steps.append(
+            clean(
+                {
+                    "scenario_id": scenario_id,
+                    "time_index": time_index,
+                    "sigma_t": solve.sigma_t,
+                    "v_min_pu": solve.v_min_pu,
+                    "v_max_pu": solve.v_max_pu,
+                    "max_line_loading_percent": solve.max_line_loading_percent,
+                    "max_trafo_loading_percent": solve.max_trafo_loading_percent,
+                    "critical_asset_id": solve.critical.get("critical_asset_id"),
+                    "critical_asset_type": solve.critical.get("critical_asset_type"),
+                    "critical_constraint_family": solve.critical.get("critical_constraint_family"),
+                    "pf_converged": solve.pf_converged,
+                    "solver_error": solve.error,
+                    "topology_candidate_id": scenario["topology_candidate_id"],
+                    "secondary_area_id": scenario["secondary_area_id"],
+                    "scenario_family": scenario_family,
+                    "alpha": scenario.get("alpha"),
+                    "target_sigma": scenario.get("target_sigma"),
+                }
+            )
+        )
+
+    if nonconverged:
+        critical = {
+            "time_index": first_failure_step,
+            "critical_constraint_family": "nonconvergence",
+            "critical_asset_id": scenario["topology_candidate_id"],
+            "critical_asset_type": "network",
+            "raw_margin": None,
+            "normalized_stress": thresholds["SIGMA_FAIL"],
+        }
+        sigma_max = thresholds["SIGMA_FAIL"]
+        primary_class = "INFEASIBLE"
+        subtier = None
+        label_valid = False
+        reason = "PF did not converge for at least one timestep; stored as INFEASIBLE, not physical VIOLATION."
+    else:
+        critical = max(stress_candidates, key=lambda item: float(item.get("normalized_stress") or 0.0))
+        sigma_max = float(critical.get("normalized_stress") or 0.0)
+        primary_class, subtier = pf3.classify_stress(sigma_max, stress_candidates, thresholds)
+        label_valid = True
+        reason = ""
+
+    step_df = pd.DataFrame(steps)
+    label = {
+        "scenario_id": scenario_id,
+        "topology_candidate_id": scenario["topology_candidate_id"],
+        "secondary_area_id": scenario["secondary_area_id"],
+        "topology_snapshot_id": V3_SNAPSHOT_ID,
+        "pf_converged": not nonconverged,
+        "primary_class": primary_class,
+        "subtier": subtier,
+        "sigma_max": sigma_max,
+        "critical_time_index": critical.get("time_index"),
+        "critical_constraint_family": critical.get("critical_constraint_family"),
+        "critical_asset_id": critical.get("critical_asset_id"),
+        "critical_asset_type": critical.get("critical_asset_type"),
+        "raw_margin": critical.get("raw_margin"),
+        "normalized_stress": critical.get("normalized_stress"),
+        "v_min_pu": min_nullable(step_df["v_min_pu"]),
+        "v_max_pu": max_nullable(step_df["v_max_pu"]),
+        "max_line_loading_percent": max_nullable(step_df["max_line_loading_percent"]),
+        "max_trafo_loading_percent": max_nullable(step_df["max_trafo_loading_percent"]),
+        "label_valid_for_gnn": label_valid,
+        "reason_if_not_valid": reason,
+        "scenario_family": scenario_family,
+        "area_functional_location": scenario.get("area_functional_location"),
+        "candidate_class": scenario.get("candidate_class") or context["selection_row"].get("candidate_class"),
+        "alpha": scenario.get("alpha"),
+        "target_sigma": scenario.get("target_sigma"),
+        "source_scenario_id": scenario.get("source_scenario_id"),
+    }
+    event = {**label, "critical_event_kind": "scenario_argmax_stress"}
+    return clean(label), steps, clean(event)
