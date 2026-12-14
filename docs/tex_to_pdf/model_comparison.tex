@@ -1,0 +1,29 @@
+\begingroup
+\setlength{\tabcolsep}{2pt}
+\tiny
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.18\linewidth}>{\raggedright\arraybackslash}p{0.12\linewidth}>{\raggedright\arraybackslash}p{0.06\linewidth}>{\raggedright\arraybackslash}p{0.07\linewidth}>{\raggedright\arraybackslash}p{0.07\linewidth}>{\raggedright\arraybackslash}p{0.07\linewidth}>{\raggedright\arraybackslash}p{0.07\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.10\linewidth}@{}}
+\caption{Model comparison with false-\allowbreak{}safe rate}\label{tab:model_comparison}\\
+\toprule
+\textbf{Model} & \textbf{Split} & \textbf{V MAE} & \textbf{Line MAE} & \textbf{Trafo MAE} & \textbf{Macro F1} & \textbf{Near F1} & \textbf{Violation recall} & \textbf{False-\allowbreak{}safe} & \textbf{Status}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Model} & \textbf{Split} & \textbf{V MAE} & \textbf{Line MAE} & \textbf{Trafo MAE} & \textbf{Macro F1} & \textbf{Near F1} & \textbf{Violation recall} & \textbf{False-\allowbreak{}safe} & \textbf{Status}\\
+\midrule
+\endhead
+persistence\_\allowbreak{}last\_\allowbreak{}value & area-\allowbreak{}held-\allowbreak{}out test/\allowbreak{}capped evaluation & 0.0083 & 17.7488 & 19.8625 & 0.2359 & 0.0000 & 0.0000 & 1.0000 & measured\\
+time\_\allowbreak{}index\_\allowbreak{}mean & area-\allowbreak{}held-\allowbreak{}out test/\allowbreak{}capped evaluation & 0.0076 & 16.4686 & 15.1914 & 0.2359 & 0.0000 & 0.0000 & 1.0000 & measured\\
+ridge\_\allowbreak{}sequence & area-\allowbreak{}held-\allowbreak{}out test/\allowbreak{}capped evaluation & 0.0063 & 13.3232 & 11.0664 & 0.3506 & 0.0822 & 0.2622 & 0.6975 & measured\\
+hist\_\allowbreak{}gradient\_\allowbreak{}boosting\_\allowbreak{}sequence & area-\allowbreak{}held-\allowbreak{}out test/\allowbreak{}capped evaluation & 0.0063 & 13.2150 & 8.9560 & 0.3222 & 0.1244 & 0.1255 & 0.7503 & measured\\
+gconv\_\allowbreak{}gru\_\allowbreak{}tgcn & area-\allowbreak{}held-\allowbreak{}out test/\allowbreak{}capped evaluation & 0.0109 & 5.2507 & 9.9474 & 0.4917 & 0.3003 & 0.6598 & 0.3206 & measured\\
+persistence\_\allowbreak{}last\_\allowbreak{}value & area-\allowbreak{}held-\allowbreak{}out test/\allowbreak{}capped evaluation & 0.0083 & 17.7488 & 19.8625 & 0.2359 & 0.0000 & 0.0000 & 1.0000 & measured\\
+time\_\allowbreak{}index\_\allowbreak{}mean & area-\allowbreak{}held-\allowbreak{}out test/\allowbreak{}capped evaluation & 0.0076 & 16.4686 & 15.1914 & 0.2359 & 0.0000 & 0.0000 & 1.0000 & measured\\
+ridge\_\allowbreak{}sequence & area-\allowbreak{}held-\allowbreak{}out test/\allowbreak{}capped evaluation & 0.0063 & 13.3232 & 11.0664 & 0.3506 & 0.0822 & 0.2622 & 0.6975 & measured\\
+hist\_\allowbreak{}gradient\_\allowbreak{}boosting\_\allowbreak{}sequence & area-\allowbreak{}held-\allowbreak{}out test/\allowbreak{}capped evaluation & 0.0063 & 13.2150 & 8.9560 & 0.3222 & 0.1244 & 0.1255 & 0.7503 & measured\\
+edge\_\allowbreak{}temporal\_\allowbreak{}pfnet & area-\allowbreak{}held-\allowbreak{}out test/\allowbreak{}capped evaluation & 0.0099 & 6.2354 & 9.9982 & 0.4979 & 0.3068 & 0.6981 & 0.3012 & measured\\
+Notebook30 static GraphMLPBaseline & static smoke test & 0.4316 & 39.2252 & 77.5717 & 0.1818 & 0.7273 & 0.0000 & 0.1429 & measured\_\allowbreak{}smoke\\
+Accepted temporal ensemble target & area-\allowbreak{}held-\allowbreak{}out final test & \textless{}=0.0060 & \textless{}=5.0000 & \textless{}=8.0000 & \textgreater{}=0.9000 & \textgreater{}=0.9000 & \textgreater{}=0.9900 & \textless{}=0.0100 & acceptance\_\allowbreak{}target\\
+\bottomrule
+\end{longtable}
+\normalsize
+\endgroup

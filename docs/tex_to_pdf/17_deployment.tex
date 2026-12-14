@@ -1,0 +1,9 @@
+\section{Deployment, Docker, Versioning, and Reproducibility}
+The final deployment needs a reproducibility snapshot that binds data version, model version, OPF version, API version, Docker image/version, and run time. This report generates that table at build time from available artifacts. If a final Docker image or accepted model has not been promoted, the table says so explicitly rather than inventing a value.
+
+\input{tables/reproducibility_snapshot.tex}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/deployment_versioning.pdf}
+\caption{Versioned data, model, OPF contract, API, and Docker deployment reproducibility flow.}
+\end{figure}

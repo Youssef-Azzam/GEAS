@@ -1,0 +1,9 @@
+\section{UQ, OOD, and Policy Gates}
+Uncertainty and OOD gates are treated as runtime safety controls. A model prediction near a voltage or thermal limit should not be approved unless the uncertainty interval leaves enough margin. A schedule outside training support should not receive a confident OK. The policy engine combines model status, predictions, UQ, OOD, physics sanity checks, and counter-offer availability into the final verdict.
+
+The consolidated UQ and OOD tables are included in the final evaluation section to keep measured and projected rows in one authoritative place.
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/rendered/uq_ood_policy_flow.pdf}
+\caption{Runtime UQ, OOD, minimal-physics, policy, and counter-offer decision flow.}
+\end{figure}

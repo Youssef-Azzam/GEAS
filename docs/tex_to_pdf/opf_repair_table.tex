@@ -1,0 +1,23 @@
+\begingroup
+\setlength{\tabcolsep}{2pt}
+\tiny
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.16\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.12\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.09\linewidth}@{}}
+\caption{OPF repair and post-\allowbreak{}AC-\allowbreak{}PF feasibility table}\label{tab:opf_repair}\\
+\toprule
+\textbf{Case} & \textbf{Pre class} & \textbf{Post class} & \textbf{Pre feasible} & \textbf{Post feasible} & \textbf{Served kWh} & \textbf{Unserved kWh} & \textbf{Solver status} & \textbf{Valid training} & \textbf{Status}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Case} & \textbf{Pre class} & \textbf{Post class} & \textbf{Pre feasible} & \textbf{Post feasible} & \textbf{Served kWh} & \textbf{Unserved kWh} & \textbf{Solver status} & \textbf{Valid training} & \textbf{Status}\\
+\midrule
+\endhead
+active\_\allowbreak{}learning\_\allowbreak{}boundary\_\allowbreak{}uncertain & NEAR & NEAR & no/\allowbreak{}caution & yes & 758.61 & 0.0001 & solved & True & measured\_\allowbreak{}canary\\
+boundary\_\allowbreak{}near\_\allowbreak{}fleet\_\allowbreak{}mix & NEAR & NEAR & no/\allowbreak{}caution & yes & 889.26 & 0.0001 & solved & True & measured\_\allowbreak{}canary\\
+active\_\allowbreak{}learning\_\allowbreak{}boundary\_\allowbreak{}uncertain & NEAR & VIOLATION & no/\allowbreak{}caution & no & 2,257.5 & 0.0000 & post\_\allowbreak{}pf\_\allowbreak{}infeasible & False & measured\_\allowbreak{}canary\\
+boundary\_\allowbreak{}violation\_\allowbreak{}thermal\_\allowbreak{}2 & NEAR & VIOLATION & no/\allowbreak{}caution & no & 1,624.3 & 0.0001 & relaxation\_\allowbreak{}failed\_\allowbreak{}validation & False & measured\_\allowbreak{}canary\\
+boundary\_\allowbreak{}violation\_\allowbreak{}voltage\_\allowbreak{}evening & NEAR & NEAR & no/\allowbreak{}caution & no & 1,707.7 & 0.0002 & relaxation\_\allowbreak{}failed\_\allowbreak{}validation & False & measured\_\allowbreak{}canary\\
+final\_\allowbreak{}full\_\allowbreak{}fleet\_\allowbreak{}acceptance & SAFE/\allowbreak{}NEAR/\allowbreak{}VIOLATION & SAFE or justified rejection & mixed & \textgreater{}=50\% training-\allowbreak{}valid labels & reported & reported & solved or explicit rejection taxonomy & contract-\allowbreak{}gated & acceptance\_\allowbreak{}target\\
+\bottomrule
+\end{longtable}
+\normalsize
+\endgroup

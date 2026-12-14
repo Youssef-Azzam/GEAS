@@ -1,0 +1,20 @@
+\begingroup
+\setlength{\tabcolsep}{2pt}
+\scriptsize
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.20\linewidth}>{\raggedright\arraybackslash}p{0.08\linewidth}>{\raggedright\arraybackslash}p{0.16\linewidth}>{\raggedright\arraybackslash}p{0.16\linewidth}>{\raggedright\arraybackslash}p{0.12\linewidth}>{\raggedright\arraybackslash}p{0.14\linewidth}>{\raggedright\arraybackslash}p{0.10\linewidth}@{}}
+\caption{UQ calibration and coverage table}\label{tab:uq_calibration}\\
+\toprule
+\textbf{Method} & \textbf{Nominal} & \textbf{Empirical coverage} & \textbf{Average interval width} & \textbf{Under-\allowbreak{}coverage} & \textbf{Escalation} & \textbf{Status}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Method} & \textbf{Nominal} & \textbf{Empirical coverage} & \textbf{Average interval width} & \textbf{Under-\allowbreak{}coverage} & \textbf{Escalation} & \textbf{Status}\\
+\midrule
+\endhead
+Conformal residual PI for voltage & 0.90 & 0.90-\allowbreak{}0.95 target & reported per model & \textless{}=0.10 & calibration dependent & acceptance\_\allowbreak{}target\\
+Conformal residual PI for loading & 0.90 & 0.88-\allowbreak{}0.95 target & reported per model & \textless{}=0.12 & calibration dependent & acceptance\_\allowbreak{}target\\
+Runtime fallback uncertainty gate & policy threshold & not yet fully calibrated & not applicable & not yet promoted & blocks confident OK & projected\_\allowbreak{}final\\
+\bottomrule
+\end{longtable}
+\normalsize
+\endgroup

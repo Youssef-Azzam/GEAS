@@ -1,0 +1,4 @@
+\section{Canonical Class Policy and Safety Metrics}
+The canonical classes are SAFE, NEAR, VIOLATION, and INFEASIBLE. SAFE means a converged PF result is comfortably inside voltage and loading limits. NEAR means the system is close to a warning band or operational boundary. VIOLATION means the solved state violates voltage or thermal constraints. INFEASIBLE means solver non-convergence or a diagnostic failure state, and it is classification evidence but not voltage/loading regression supervision.
+
+The key safety metrics are macro F1, near F1, violation recall, and false-safe rate. False-safe rate is treated as a first-class safety metric because predicting SAFE for a non-safe schedule is the most dangerous classifier failure. Ordinary accuracy is included for completeness but never used alone as an acceptance gate.
