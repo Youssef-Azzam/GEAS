@@ -588,3 +588,588 @@ def _build_depot_to_ukpn_tables(
         "depot_to_ukpn_overrides": overrides.reset_index(drop=True),
         "depot_to_ukpn_review_queue": review.reset_index(drop=True),
     }
+
+
+def _build_public_station_to_ukpn_tables(
+    *,
+    graph_frames: dict[str, pd.DataFrame],
+    node_region_map: dict[str, str],
+    region_features: pd.DataFrame,
+    bridge_snapshot_id: str,
+) -> dict[str, pd.DataFrame]:
+    nodes = graph_frames["nodes"].copy()
+    edges = graph_frames["edges"].copy()
+    station_nodes = nodes[nodes["node_type"] == "public_ev_station"].copy()
+    station_edges = edges[edges["edge_type"] == "public_station_attachment"].copy()
+    station_edge_by_node = {str(row["from_node_id"]): row for _, row in station_edges.iterrows()}
+    region_coords = region_features[["ukpn_region_id", "mean_latitude", "mean_longitude"]].copy()
+
+    candidate_rows: list[dict[str, Any]] = []
+    final_rows: list[dict[str, Any]] = []
+
+    for _, station in station_nodes.iterrows():
+        edge = station_edge_by_node.get(str(station["node_id"]))
+        target_node_id = str(edge["to_node_id"]) if edge is not None else ""
+        target_node = _lookup_node(nodes, target_node_id)
+        ukpn_region_id = _infer_asset_region_id(
+            asset_node_id=str(station["node_id"]),
+            target_node_id=target_node_id,
+            asset_lat=_safe_float(station.get("latitude")),
+            asset_lon=_safe_float(station.get("longitude")),
+            node_region_map=node_region_map,
+            region_coords=region_coords,
+        )
+        estimated_kw = _estimate_public_station_kw(station)
+        confidence = _safe_float(edge.get("confidence")) if edge is not None else 0.0
+        review_required = bool(edge.get("review_required")) if edge is not None else True
+        review_required = review_required or confidence < 0.7 or not ukpn_region_id
+
+        candidate_rows.append(
+            {
+                "bridge_snapshot_id": bridge_snapshot_id,
+                "candidate_id": _stable_id("public_station_candidate", station["node_id"], target_node_id),
+                "public_station_id": str(station["native_id"]),
+                "public_station_node_id": str(station["node_id"]),
+                "candidate_rank": 1,
+                "ukpn_node_id": target_node_id,
+                "ukpn_native_id": str(target_node.get("native_id", "")) if target_node is not None else "",
+                "ukpn_node_type": str(target_node.get("node_type", "")) if target_node is not None else "",
+                "ukpn_region_id": ukpn_region_id,
+                "distance_km": _safe_float(edge.get("distance_km")) if edge is not None else np.nan,
+                "confidence": confidence,
+                "relationship_status": "spatial_contextual_attachment",
+                "source_bridge_kind": "anchored_inferred_join",
+                "review_required": review_required,
+                "estimated_public_ev_kw": estimated_kw,
+                "provenance_json": _json_dumps({"source": "phase2_public_station_attachment_edge"}),
+            }
+        )
+        final_rows.append(
+            {
+                "bridge_snapshot_id": bridge_snapshot_id,
+                "bridge_id": _stable_id("public_station_final", station["node_id"], target_node_id),
+                "public_station_id": str(station["native_id"]),
+                "public_station_name": str(station.get("display_name", "")),
+                "public_station_node_id": str(station["node_id"]),
+                "ukpn_node_id": target_node_id,
+                "ukpn_native_id": str(target_node.get("native_id", "")) if target_node is not None else "",
+                "ukpn_node_type": str(target_node.get("node_type", "")) if target_node is not None else "",
+                "ukpn_region_id": ukpn_region_id,
+                "source_bridge_kind": "anchored_inferred_join",
+                "relationship_status": "spatial_contextual_attachment",
+                "confidence": confidence,
+                "review_required": review_required,
+                "review_reason": _review_reason(review_required, confidence, ukpn_region_id),
+                "estimated_public_ev_kw": estimated_kw,
+                "provenance_json": _json_dumps({"source": "phase2_public_station_attachment_edge"}),
+            }
+        )
+
+    candidates = pd.DataFrame(candidate_rows)
+    final = pd.DataFrame(final_rows)
+    review = final[final["review_required"]].copy()
+    review.insert(0, "review_id", [_stable_id("public_station_review", x) for x in review["bridge_id"]])
+    review["review_queue"] = "public_station_to_ukpn"
+    review["blocking_severity"] = np.where(review["ukpn_region_id"].astype(str).eq(""), "medium", "low")
+
+    overrides = pd.DataFrame(
+        columns=[
+            "bridge_snapshot_id",
+            "override_id",
+            "public_station_id",
+            "ukpn_node_id",
+            "override_status",
+            "author",
+            "override_date_utc",
+            "rationale",
+            "supersession_policy",
+        ]
+    )
+    return {
+        "public_station_to_ukpn_candidates": candidates.reset_index(drop=True),
+        "public_station_to_ukpn_final": final.reset_index(drop=True),
+        "public_station_to_ukpn_overrides": overrides,
+        "public_station_to_ukpn_review_queue": review.reset_index(drop=True),
+    }
+
+
+def _attach_asset_pressure_to_regions(
+    region_features: pd.DataFrame,
+    depot_final: pd.DataFrame,
+    public_station_final: pd.DataFrame,
+) -> pd.DataFrame:
+    regions = region_features.copy()
+    depot_pressure = depot_final.groupby("ukpn_region_id", dropna=False).agg(
+        phase3_depot_count=("depot_id", "nunique"),
+        estimated_depot_ev_kw=("estimated_depot_kw", "sum"),
+    ).reset_index()
+    public_pressure = public_station_final.groupby("ukpn_region_id", dropna=False).agg(
+        phase3_public_station_count=("public_station_id", "nunique"),
+        estimated_public_ev_kw=("estimated_public_ev_kw", "sum"),
+    ).reset_index()
+    regions = regions.merge(depot_pressure, on="ukpn_region_id", how="left")
+    regions = regions.merge(public_pressure, on="ukpn_region_id", how="left")
+    for column in [
+        "phase3_depot_count",
+        "estimated_depot_ev_kw",
+        "phase3_public_station_count",
+        "estimated_public_ev_kw",
+    ]:
+        regions[column] = pd.to_numeric(regions[column], errors="coerce").fillna(0)
+    regions["ev_pressure_kw"] = regions["estimated_depot_ev_kw"] + regions["estimated_public_ev_kw"]
+    regions["demand_proxy_kva"] = np.maximum(
+        regions["demand_proxy_kva"],
+        regions["ev_pressure_kw"].mul(1.3).clip(lower=50.0),
+    )
+    regions["region_required_capacity_kva"] = np.maximum(
+        regions["observed_capacity_kva"],
+        regions["demand_proxy_kva"].mul(1.2),
+    ).clip(lower=MIN_REGION_CAPACITY_KVA)
+    return regions
+
+
+def _build_region_to_simbench_candidates(
+    region_features: pd.DataFrame,
+    candidate_library: pd.DataFrame,
+    *,
+    bridge_snapshot_id: str,
+) -> pd.DataFrame:
+    candidate_rows: list[dict[str, Any]] = []
+    candidates = candidate_library.copy()
+    for _, region in region_features.iterrows():
+        scored_rows: list[dict[str, Any]] = []
+        for _, candidate in candidates.iterrows():
+            score_parts = _score_region_candidate(region, candidate)
+            hard_reject_reason = _region_candidate_hard_reject_reason(region, candidate)
+            score = score_parts["score"]
+            if hard_reject_reason:
+                score = max(0.0, score - 0.35)
+            scored_rows.append(
+                {
+                    "bridge_snapshot_id": bridge_snapshot_id,
+                    "candidate_id": _stable_id(
+                        "region_simbench_candidate",
+                        region["ukpn_region_id"],
+                        candidate["simbench_network_id"],
+                    ),
+                    "ukpn_region_id": region["ukpn_region_id"],
+                    "simbench_network_id": candidate["simbench_network_id"],
+                    "candidate_rank": 0,
+                    "score": score,
+                    "voltage_match_score": score_parts["voltage_match_score"],
+                    "transformer_capacity_score": score_parts["transformer_capacity_score"],
+                    "load_scale_score": score_parts["load_scale_score"],
+                    "graph_topology_similarity": score_parts["graph_topology_similarity"],
+                    "ev_pressure_support_score": score_parts["ev_pressure_support_score"],
+                    "headroom_margin_score": score_parts["headroom_margin_score"],
+                    "undersized_penalty": score_parts["undersized_penalty"],
+                    "hard_reject_reason": hard_reject_reason,
+                    "region_required_capacity_kva": region["region_required_capacity_kva"],
+                    "candidate_capacity_kva": candidate["candidate_capacity_kva"],
+                    "region_member_node_count": region["member_node_count"],
+                    "candidate_node_count": candidate["simbench_node_count"],
+                    "completion_kind": "surrogate_completion_join",
+                    "provenance_json": _json_dumps(
+                        {
+                            "method": "region_first_topk_simbench_scoring",
+                            "score_formula": "weighted similarity with hard undersize penalty",
+                        }
+                    ),
+                }
+            )
+        scored = pd.DataFrame(scored_rows)
+        scored = scored.sort_values(["score", "candidate_capacity_kva"], ascending=[False, False]).head(
+            TOP_K_REGION_SIMBENCH_CANDIDATES
+        )
+        scored["candidate_rank"] = range(1, len(scored) + 1)
+        candidate_rows.extend(scored.to_dict("records"))
+    return pd.DataFrame(candidate_rows).reset_index(drop=True)
+
+
+def _select_region_to_simbench_final(
+    candidates: pd.DataFrame,
+    region_features: pd.DataFrame,
+    candidate_library: pd.DataFrame,
+    *,
+    bridge_snapshot_id: str,
+) -> pd.DataFrame:
+    final_rows: list[dict[str, Any]] = []
+    reuse_counts: dict[str, int] = {}
+    regions_by_id = region_features.set_index("ukpn_region_id")
+    candidates_by_id = candidate_library.set_index("simbench_network_id")
+
+    region_order = region_features.sort_values(
+        ["region_required_capacity_kva", "member_node_count"],
+        ascending=[False, False],
+    )["ukpn_region_id"].astype(str)
+    for region_id in region_order:
+        subset = candidates[candidates["ukpn_region_id"].astype(str) == region_id].copy()
+        if subset.empty:
+            continue
+        subset["reuse_penalty_applied"] = subset["simbench_network_id"].map(
+            lambda value: min(0.20, reuse_counts.get(str(value), 0) * 0.01)
+        )
+        subset["adjusted_score"] = subset["score"] - subset["reuse_penalty_applied"]
+        selected = subset.sort_values(["adjusted_score", "candidate_rank"], ascending=[False, True]).iloc[0]
+        simbench_id = str(selected["simbench_network_id"])
+        reuse_counts[simbench_id] = reuse_counts.get(simbench_id, 0) + 1
+        region = regions_by_id.loc[region_id]
+        candidate = candidates_by_id.loc[simbench_id]
+        composition_count, composition_reason = _composition_decision(region, candidate)
+        confidence = float(max(0.0, min(1.0, selected["adjusted_score"])))
+        if composition_count > 1:
+            confidence = max(0.0, confidence - min(0.15, 0.015 * (composition_count - 1)))
+        review_required = (
+            confidence < MANUAL_REVIEW_CONFIDENCE_THRESHOLD
+            or composition_count > 5
+            or bool(selected["hard_reject_reason"])
+        )
+        final_rows.append(
+            {
+                "bridge_snapshot_id": bridge_snapshot_id,
+                "bridge_id": _stable_id("region_to_simbench_final", region_id, simbench_id),
+                "ukpn_region_id": region_id,
+                "simbench_network_id": simbench_id,
+                "selected_candidate_rank": int(selected["candidate_rank"]),
+                "selection_score": float(selected["score"]),
+                "reuse_penalty_applied": float(selected["reuse_penalty_applied"]),
+                "confidence": confidence,
+                "completion_mode": "multi_network_composition" if composition_count > 1 else "single_network",
+                "composition_count": int(composition_count),
+                "composition_reason": composition_reason,
+                "review_required": bool(review_required),
+                "review_reason": _region_review_reason(review_required, confidence, composition_count, selected),
+                "region_required_capacity_kva": float(region["region_required_capacity_kva"]),
+                "candidate_capacity_kva": float(candidate["candidate_capacity_kva"]),
+                "region_member_node_count": int(region["member_node_count"]),
+                "candidate_node_count": int(candidate["simbench_node_count"]),
+                "relationship_status": "selected_surrogate_completion",
+                "source_bridge_kind": "surrogate_completion_join",
+                "provenance_json": _json_dumps(
+                    {
+                        "phase": "Phase 3C",
+                        "method": "region_first_topk_selection_with_reuse_penalty",
+                        "hard_reject_reason": selected["hard_reject_reason"],
+                    }
+                ),
+            }
+        )
+    return pd.DataFrame(final_rows).sort_values("ukpn_region_id").reset_index(drop=True)
+
+
+def _build_completed_region_references(region_final: pd.DataFrame, *, bridge_snapshot_id: str) -> pd.DataFrame:
+    rows: list[dict[str, Any]] = []
+    for _, row in region_final.iterrows():
+        for slot in range(1, int(row["composition_count"]) + 1):
+            rows.append(
+                {
+                    "bridge_snapshot_id": bridge_snapshot_id,
+                    "completed_region_reference_id": _stable_id(
+                        "completed_region_reference",
+                        row["ukpn_region_id"],
+                        row["simbench_network_id"],
+                        slot,
+                    ),
+                    "ukpn_region_id": row["ukpn_region_id"],
+                    "simbench_network_id": row["simbench_network_id"],
+                    "composition_slot": slot,
+                    "completion_mode": row["completion_mode"],
+                    "reference_kind": "virtual_completed_graph_reference",
+                    "materialization_policy": "instantiate_from_simbench_template_when_solver_case_is_built",
+                    "provenance_json": _json_dumps(
+                        {
+                            "phase": "Phase 3C",
+                            "note": "References avoid copying SimBench node/edge tables thousands of times.",
+                        }
+                    ),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def _build_asset_node_placements(
+    *,
+    depot_final: pd.DataFrame,
+    public_station_final: pd.DataFrame,
+    region_final: pd.DataFrame,
+    simbench_load_nodes: pd.DataFrame,
+    bridge_snapshot_id: str,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    region_lookup = region_final.set_index("ukpn_region_id").to_dict("index")
+    load_nodes_by_network = {
+        key: frame.sort_values("node_headroom_kva_proxy", ascending=False).reset_index(drop=True)
+        for key, frame in simbench_load_nodes.groupby("simbench_network_id")
+    }
+    assets = _asset_frame_for_placement(depot_final, public_station_final)
+    candidate_rows: list[dict[str, Any]] = []
+    placement_rows: list[dict[str, Any]] = []
+
+    for _, asset in assets.iterrows():
+        region = region_lookup.get(str(asset["ukpn_region_id"]))
+        if region is None:
+            placement_rows.append(_unplaced_asset_row(asset, bridge_snapshot_id, "missing_region_completion"))
+            continue
+        network_id = str(region["simbench_network_id"])
+        load_nodes = load_nodes_by_network.get(network_id)
+        if load_nodes is None or load_nodes.empty:
+            placement_rows.append(_unplaced_asset_row(asset, bridge_snapshot_id, "missing_simbench_load_nodes"))
+            continue
+
+        selected_candidates = _candidate_placement_nodes(asset, load_nodes, TOP_K_PLACEMENT_CANDIDATES)
+        for rank, (_, node) in enumerate(selected_candidates.iterrows(), start=1):
+            candidate_rows.append(
+                {
+                    "bridge_snapshot_id": bridge_snapshot_id,
+                    "placement_candidate_id": _stable_id(
+                        "placement_candidate",
+                        asset["asset_node_id"],
+                        node["placement_node_id"],
+                        rank,
+                    ),
+                    "asset_id": asset["asset_id"],
+                    "asset_type": asset["asset_type"],
+                    "asset_node_id": asset["asset_node_id"],
+                    "ukpn_region_id": asset["ukpn_region_id"],
+                    "simbench_network_id": network_id,
+                    "candidate_rank": rank,
+                    "simbench_node_id": node["simbench_node_id"],
+                    "placement_node_id": node["placement_node_id"],
+                    "node_headroom_kva_proxy": float(node["node_headroom_kva_proxy"]),
+                    "estimated_asset_kw": float(asset["estimated_kw"]),
+                    "capacity_score": _bounded_similarity(asset["estimated_kw"], node["node_headroom_kva_proxy"]),
+                    "relationship_status": "placement_candidate",
+                }
+            )
+
+        placement_parts = _final_placement_parts(asset, selected_candidates, region)
+        for part in placement_parts:
+            placement_rows.append({**part, "bridge_snapshot_id": bridge_snapshot_id})
+
+    placements = pd.DataFrame(placement_rows)
+    candidates = pd.DataFrame(candidate_rows)
+    review = placements[placements["review_required"]].copy() if not placements.empty else pd.DataFrame()
+    if not review.empty:
+        review.insert(0, "review_id", [_stable_id("placement_review", x) for x in review["placement_id"]])
+        review["review_queue"] = "asset_node_placement"
+        review["blocking_severity"] = np.where(review["placement_mode"].eq("unplaced"), "high", "medium")
+    else:
+        review = pd.DataFrame(
+            columns=[
+                "review_id",
+                "review_queue",
+                "blocking_severity",
+                "placement_id",
+                "asset_id",
+                "asset_type",
+                "ukpn_region_id",
+                "review_reason",
+            ]
+        )
+    return candidates.reset_index(drop=True), placements.reset_index(drop=True), review.reset_index(drop=True)
+
+
+def _asset_frame_for_placement(depot_final: pd.DataFrame, public_station_final: pd.DataFrame) -> pd.DataFrame:
+    depot_assets = depot_final.rename(
+        columns={
+            "depot_id": "asset_id",
+            "depot_node_id": "asset_node_id",
+            "estimated_depot_kw": "estimated_kw",
+        }
+    ).copy()
+    depot_assets["asset_type"] = "depot"
+    depot_assets["asset_confidence"] = depot_assets["confidence"]
+    depot_assets = depot_assets[
+        ["asset_id", "asset_type", "asset_node_id", "ukpn_region_id", "estimated_kw", "asset_confidence"]
+    ]
+
+    public_assets = public_station_final.rename(
+        columns={
+            "public_station_id": "asset_id",
+            "public_station_node_id": "asset_node_id",
+            "estimated_public_ev_kw": "estimated_kw",
+        }
+    ).copy()
+    public_assets["asset_type"] = "public_ev_station"
+    public_assets["asset_confidence"] = public_assets["confidence"]
+    public_assets = public_assets[
+        ["asset_id", "asset_type", "asset_node_id", "ukpn_region_id", "estimated_kw", "asset_confidence"]
+    ]
+    return pd.concat([depot_assets, public_assets], ignore_index=True)
+
+
+def _candidate_placement_nodes(asset: pd.Series, load_nodes: pd.DataFrame, top_k: int) -> pd.DataFrame:
+    if asset["asset_type"] == "depot":
+        return load_nodes.sort_values("node_headroom_kva_proxy", ascending=False).head(top_k).copy()
+    if len(load_nodes) <= top_k:
+        return load_nodes.copy()
+    start = _stable_int(asset["asset_id"]) % len(load_nodes)
+    indices = [(start + offset) % len(load_nodes) for offset in range(top_k)]
+    return load_nodes.iloc[indices].copy()
+
+
+def _final_placement_parts(asset: pd.Series, selected_candidates: pd.DataFrame, region: dict[str, Any]) -> list[dict[str, Any]]:
+    estimated_kw = float(asset["estimated_kw"])
+    region_confidence = float(region.get("confidence", 0.0))
+    asset_confidence = float(asset.get("asset_confidence", 0.0))
+    selected_candidates = selected_candidates.sort_values("node_headroom_kva_proxy", ascending=False).reset_index(drop=True)
+    top_headroom = float(selected_candidates.iloc[0]["node_headroom_kva_proxy"])
+    if estimated_kw <= max(25.0, top_headroom * 0.85):
+        mode = "single_node"
+        split_count = 1
+    elif estimated_kw <= float(selected_candidates["node_headroom_kva_proxy"].head(2).sum()) * 0.85:
+        mode = "split_node"
+        split_count = min(2, len(selected_candidates))
+    else:
+        mode = "multi_node_composition"
+        split_count = min(len(selected_candidates), TOP_K_PLACEMENT_CANDIDATES)
+
+    parts: list[dict[str, Any]] = []
+    total_headroom = float(selected_candidates["node_headroom_kva_proxy"].head(split_count).sum())
+    for part_index, (_, node) in enumerate(selected_candidates.head(split_count).iterrows(), start=1):
+        share = float(node["node_headroom_kva_proxy"]) / total_headroom if total_headroom > 0 else 1.0 / split_count
+        capacity_score = min(1.0, float(node["node_headroom_kva_proxy"]) / max(estimated_kw * share, 1.0))
+        confidence = max(0.0, min(1.0, region_confidence * 0.55 + asset_confidence * 0.30 + capacity_score * 0.15))
+        review_required = confidence < MANUAL_REVIEW_CONFIDENCE_THRESHOLD or mode == "multi_node_composition"
+        parts.append(
+            {
+                "placement_id": _stable_id(
+                    "asset_node_placement",
+                    asset["asset_node_id"],
+                    node["placement_node_id"],
+                    part_index,
+                ),
+                "asset_id": asset["asset_id"],
+                "asset_type": asset["asset_type"],
+                "asset_node_id": asset["asset_node_id"],
+                "ukpn_region_id": asset["ukpn_region_id"],
+                "simbench_network_id": region["simbench_network_id"],
+                "simbench_node_id": node["simbench_node_id"],
+                "placement_node_id": node["placement_node_id"],
+                "placement_mode": mode,
+                "placement_part_index": part_index,
+                "placement_part_count": split_count,
+                "assigned_kw": estimated_kw * share,
+                "assigned_fraction": share,
+                "node_headroom_kva_proxy": float(node["node_headroom_kva_proxy"]),
+                "confidence": confidence,
+                "review_required": bool(review_required),
+                "review_reason": "low_confidence_or_multi_node" if review_required else "",
+                "relationship_status": "synthetic_scenario_mapping",
+                "source_bridge_kind": "synthetic_scenario_mapping",
+                "provenance_json": _json_dumps(
+                    {
+                        "phase": "Phase 3D",
+                        "method": "joint_region_asset_placement",
+                        "note": "Depot and public station assets are placed only after UKPN region completion.",
+                    }
+                ),
+            }
+        )
+    return parts
+
+
+def _unplaced_asset_row(asset: pd.Series, bridge_snapshot_id: str, reason: str) -> dict[str, Any]:
+    return {
+        "bridge_snapshot_id": bridge_snapshot_id,
+        "placement_id": _stable_id("asset_node_placement_unplaced", asset["asset_node_id"], reason),
+        "asset_id": asset["asset_id"],
+        "asset_type": asset["asset_type"],
+        "asset_node_id": asset["asset_node_id"],
+        "ukpn_region_id": asset.get("ukpn_region_id", ""),
+        "simbench_network_id": "",
+        "simbench_node_id": "",
+        "placement_node_id": "",
+        "placement_mode": "unplaced",
+        "placement_part_index": 0,
+        "placement_part_count": 0,
+        "assigned_kw": 0.0,
+        "assigned_fraction": 0.0,
+        "node_headroom_kva_proxy": 0.0,
+        "confidence": 0.0,
+        "review_required": True,
+        "review_reason": reason,
+        "relationship_status": "unplaced_review_required",
+        "source_bridge_kind": "synthetic_scenario_mapping",
+        "provenance_json": _json_dumps({"phase": "Phase 3D", "reason": reason}),
+    }
+
+
+def _build_region_review_queue(region_final: pd.DataFrame, bridge_snapshot_id: str) -> pd.DataFrame:
+    review = region_final[region_final["review_required"]].copy()
+    if review.empty:
+        return pd.DataFrame(
+            columns=[
+                "review_id",
+                "bridge_snapshot_id",
+                "review_queue",
+                "blocking_severity",
+                "ukpn_region_id",
+                "simbench_network_id",
+                "review_reason",
+            ]
+        )
+    review.insert(0, "review_id", [_stable_id("region_review", x) for x in review["bridge_id"]])
+    review["review_queue"] = "ukpn_region_to_simbench"
+    review["blocking_severity"] = np.where(review["completion_mode"].eq("multi_network_composition"), "medium", "low")
+    return review[
+        [
+            "review_id",
+            "bridge_snapshot_id",
+            "review_queue",
+            "blocking_severity",
+            "ukpn_region_id",
+            "simbench_network_id",
+            "review_reason",
+            "confidence",
+            "completion_mode",
+            "composition_count",
+        ]
+    ].reset_index(drop=True)
+
+
+def _empty_region_override_table(bridge_snapshot_id: str) -> pd.DataFrame:
+    return pd.DataFrame(
+        columns=[
+            "bridge_snapshot_id",
+            "override_id",
+            "ukpn_region_id",
+            "simbench_network_id",
+            "override_status",
+            "author",
+            "override_date_utc",
+            "rationale",
+            "supersession_policy",
+        ]
+    ).assign(bridge_snapshot_id=pd.Series(dtype=str))
+
+
+def _empty_placement_override_table(bridge_snapshot_id: str) -> pd.DataFrame:
+    return pd.DataFrame(
+        columns=[
+            "bridge_snapshot_id",
+            "override_id",
+            "asset_id",
+            "asset_type",
+            "ukpn_region_id",
+            "simbench_node_id",
+            "override_status",
+            "author",
+            "override_date_utc",
+            "rationale",
+            "supersession_policy",
+        ]
+    ).assign(bridge_snapshot_id=pd.Series(dtype=str))
+
+
+def _write_phase3_tables(tables: dict[str, pd.DataFrame], bridge_root: Path) -> dict[str, Path]:
+    paths: dict[str, Path] = {}
+    for table_name in PHASE3_TABLE_ORDER:
+        frame = tables[table_name].copy()
+        frame = _normalize_for_storage(frame)
+        csv_path = bridge_root / f"{table_name}.csv"
+        parquet_path = bridge_root / f"{table_name}.parquet"
+        frame.to_csv(csv_path, index=False)
+        frame.to_parquet(parquet_path, index=False)
+        paths[f"{table_name}_csv"] = csv_path
+        paths[f"{table_name}_parquet"] = parquet_path
+    return paths
