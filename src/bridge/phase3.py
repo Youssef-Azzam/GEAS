@@ -1167,3 +1167,563 @@ def _build_depot_to_node_bridge(
         ]
     ].copy()
     return public, frame
+
+
+def _rank_nodes_for_depot(
+    *,
+    node_features: pd.DataFrame,
+    service_token: str,
+    sb_substation_id: str,
+    required_kva: Any,
+    candidate_class: str,
+) -> pd.DataFrame:
+    pool = node_features[node_features["service_token"] == service_token].copy()
+    if pool.empty:
+        return pool
+
+    required_mva = float(required_kva) / 1_000.0 if pd.notna(required_kva) and required_kva else 0.15
+    pool["node_type_normalized"] = pool["node_type"].astype("string").str.lower()
+    pool["has_load_proxy"] = pool["total_s_r_mva"].fillna(0.0) > 0
+    load_ratio = pool["total_s_r_mva"].fillna(pool["total_p_load_mw"].abs()) / required_mva if required_mva > 0 else np.nan
+    pool["load_match_score"] = _capacity_ratio_score(pd.Series(load_ratio, index=pool.index))
+
+    is_large = candidate_class == "primary" or required_mva >= 1.0
+    if is_large:
+        pool["placement_preference"] = np.where(
+            pool["node_type_normalized"].eq("busbar") | pool["substation_id"].fillna("").eq(sb_substation_id),
+            1.0,
+            0.55,
+        )
+        pool["node_match_score"] = 0.55 * pool["placement_preference"] + 0.25 * pool["load_match_score"] + 0.20 * np.where(pool["volt_lvl"].fillna(0) >= 4, 1.0, 0.6)
+        pool["assignment_method"] = np.where(
+            pool["node_type_normalized"].eq("busbar"),
+            "substation_busbar_proxy",
+            "high_capacity_node_proxy",
+        )
+    else:
+        pool["placement_preference"] = np.where(pool["has_load_proxy"], 1.0, 0.35)
+        pool["node_match_score"] = 0.50 * pool["placement_preference"] + 0.35 * pool["load_match_score"] + 0.15 * np.where(pool["node_type_normalized"].eq("busbar"), 0.6, 1.0)
+        pool["assignment_method"] = np.where(
+            pool["has_load_proxy"],
+            "load_node_capacity_match",
+            "substation_busbar_fallback",
+        )
+
+    return pool.sort_values(
+        ["node_match_score", "placement_preference", "load_match_score", "node_id"],
+        ascending=[False, False, False, True],
+    ).reset_index(drop=True)
+
+
+def _build_socket_level_bridge(
+    depot_node_internal: pd.DataFrame,
+    selected_assignments: pd.DataFrame,
+    chargepoint_sockets: pd.DataFrame,
+    chargepoints: pd.DataFrame,
+    snapshot_ts: Any,
+) -> pd.DataFrame:
+    if depot_node_internal.empty or chargepoint_sockets.empty:
+        return pd.DataFrame(
+            columns=[
+                "assignment_id",
+                "chargepoint_id",
+                "socket_id",
+                "sb_node_id",
+                "ukpn_assignment_id",
+                "assignment_method",
+                "confidence_score",
+                "notes",
+            ]
+        )
+
+    depot_assignment_meta = selected_assignments[["assignment_id", "depot_id", "review_required"]].rename(
+        columns={"assignment_id": "ukpn_assignment_id"}
+    )
+    depot_node_meta = depot_node_internal.merge(
+        depot_assignment_meta,
+        on=["ukpn_assignment_id", "depot_id"],
+        how="left",
+    )
+    depot_node_meta = depot_node_meta[
+        (~depot_node_meta["_review_required"])
+        & (depot_node_meta["confidence_score"] >= AUTO_SOCKET_CONFIDENCE_THRESHOLD)
+        & (depot_node_meta["_chargepoint_count"].fillna(0) <= AUTO_SOCKET_MAX_CHARGEPOINTS)
+    ].copy()
+    if depot_node_meta.empty:
+        return pd.DataFrame(columns=["assignment_id", "chargepoint_id", "socket_id", "sb_node_id", "ukpn_assignment_id", "assignment_method", "confidence_score", "notes"])
+
+    socket_frame = chargepoint_sockets.merge(
+        chargepoints[["chargepoint_id", "depot_id"]],
+        on="chargepoint_id",
+        how="left",
+    ).merge(
+        depot_node_meta[["depot_id", "sb_node_id", "ukpn_assignment_id", "confidence_score"]],
+        on="depot_id",
+        how="inner",
+    )
+    if socket_frame.empty:
+        return pd.DataFrame(columns=["assignment_id", "chargepoint_id", "socket_id", "sb_node_id", "ukpn_assignment_id", "assignment_method", "confidence_score", "notes"])
+
+    socket_frame["assignment_id"] = socket_frame.apply(
+        lambda row: stable_positive_int("phase3-socket-node", row["chargepoint_id"], row["socket_id"], row["sb_node_id"]),
+        axis=1,
+    )
+    socket_frame["assignment_method"] = "inherits_depot_node_proxy"
+    socket_frame["confidence_score"] = np.clip(socket_frame["confidence_score"] * 0.95, 0.0, 1.0)
+    socket_frame["notes"] = "Inherited from the depot-level node bridge because the depot assignment exceeded the socket confidence threshold."
+    socket_frame["_snapshot_ts"] = snapshot_ts
+    return socket_frame[
+        [
+            "assignment_id",
+            "chargepoint_id",
+            "socket_id",
+            "sb_node_id",
+            "ukpn_assignment_id",
+            "assignment_method",
+            "confidence_score",
+            "notes",
+        ]
+    ].drop_duplicates().reset_index(drop=True)
+
+
+def _build_non_ev_load_allocation(
+    secondary_bridge_internal: pd.DataFrame,
+    secondary_candidates: pd.DataFrame,
+    load_features: pd.DataFrame,
+) -> pd.DataFrame:
+    if secondary_bridge_internal.empty:
+        return pd.DataFrame(
+            columns=[
+                "allocation_id",
+                "secondary_site_id",
+                "lv_feeder_id",
+                "sb_load_id",
+                "allocation_weight",
+                "basis",
+                "notes",
+            ]
+        )
+
+    candidate_lookup = secondary_candidates.set_index("secondary_site_id").to_dict(orient="index")
+    rows = []
+    for _, bridge_row in secondary_bridge_internal.iterrows():
+        service_token = bridge_row["_service_token"]
+        load_pool = load_features[load_features["service_token"] == service_token].copy()
+        if load_pool.empty:
+            continue
+        load_pool["basis_value"] = load_pool["s_r_mva"].fillna(load_pool["p_load_mw"].abs())
+        total_basis = load_pool["basis_value"].fillna(0.0).sum()
+        if total_basis <= 0:
+            continue
+
+        candidate = candidate_lookup.get(bridge_row["secondary_site_id"], {})
+        feeder_id = candidate.get("primaryfeederfunctionallocation") or service_token
+        for load_row in load_pool.itertuples(index=False):
+            rows.append(
+                {
+                    "allocation_id": stable_positive_int("phase3-load-allocation", bridge_row["secondary_site_id"], load_row.load_id),
+                    "secondary_site_id": bridge_row["secondary_site_id"],
+                    "lv_feeder_id": feeder_id,
+                    "sb_load_id": load_row.load_id,
+                    "allocation_weight": float(load_row.basis_value) / float(total_basis),
+                    "basis": "simbench_nominal_load_share_by_service_token",
+                    "notes": f"Representative load-share allocation using SimBench service token {service_token}.",
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def _write_background_load_series(
+    config: Config,
+    writer: CanonicalWriter,
+    spec: TableSpec,
+    building_sites: pd.DataFrame,
+) -> None:
+    site_map = (
+        building_sites[["site_id", "linked_depot_id"]]
+        .dropna(subset=["site_id", "linked_depot_id"])
+        .drop_duplicates()
+    )
+    if site_map.empty:
+        writer.write_table(
+            spec,
+            pd.DataFrame(
+                columns=[
+                    "depot_id",
+                    "ts_utc",
+                    "site_id",
+                    "background_power_kw",
+                    "background_energy_kwh",
+                    "avg_power_factor",
+                    "source_quality",
+                ]
+            ),
+        )
+        return
+
+    site_lookup = {int(row.site_id): int(row.linked_depot_id) for row in site_map.itertuples(index=False)}
+    dataset = ds.dataset(config.canonical_path / "optimise_prime" / "op_building_load_measurement", format="parquet")
+    writer.begin_table(spec)
+    scanner = dataset.scanner(
+        columns=["site_id", "measurement_time_utc", "power_w", "energy_wh", "power_factor"],
+        filter=ds.field("site_id").isin(sorted(site_lookup)),
+        batch_size=BACKGROUND_BATCH_SIZE,
+    )
+    for batch in scanner.to_batches():
+        frame = batch.to_pandas()
+        if frame.empty:
+            continue
+        frame["site_id"] = frame["site_id"].astype("Int64")
+        frame["depot_id"] = frame["site_id"].map(site_lookup).astype("Int64")
+        result = pd.DataFrame(
+            {
+                "depot_id": frame["depot_id"],
+                "ts_utc": parse_datetime_utc(frame["measurement_time_utc"]),
+                "site_id": frame["site_id"],
+                "background_power_kw": pd.to_numeric(frame["power_w"], errors="coerce") / 1_000.0,
+                "background_energy_kwh": pd.to_numeric(frame["energy_wh"], errors="coerce") / 1_000.0,
+                "avg_power_factor": pd.to_numeric(frame["power_factor"], errors="coerce"),
+                "source_quality": "metered_panoramic_1m",
+            }
+        )
+        writer.append_table(spec, result.dropna(subset=["depot_id", "ts_utc", "site_id"]))
+
+
+def _finalize_assignment_table(frame: pd.DataFrame) -> pd.DataFrame:
+    return ensure_columns(
+        frame[
+            [
+                "assignment_id",
+                "depot_id",
+                "secondary_site_id",
+                "primary_site_id",
+                "assignment_method",
+                "confidence_score",
+                "evidence_note",
+                "valid_from",
+                "valid_to",
+            ]
+        ],
+        [
+            "assignment_id",
+            "depot_id",
+            "secondary_site_id",
+            "primary_site_id",
+            "assignment_method",
+            "confidence_score",
+            "evidence_note",
+            "valid_from",
+            "valid_to",
+        ],
+    )
+
+
+def _finalize_secondary_bridge_table(frame: pd.DataFrame) -> pd.DataFrame:
+    if frame.empty:
+        return pd.DataFrame(columns=["assignment_id", "secondary_site_id", "sb_substation_id", "assignment_method", "confidence_score", "notes"])
+    return frame
+
+
+def _finalize_depot_node_table(frame: pd.DataFrame) -> pd.DataFrame:
+    if frame.empty:
+        return pd.DataFrame(columns=["assignment_id", "depot_id", "sb_node_id", "ukpn_assignment_id", "role", "assignment_method", "confidence_score", "notes"])
+    return frame
+
+
+def _finalize_socket_bridge_table(frame: pd.DataFrame) -> pd.DataFrame:
+    if frame.empty:
+        return pd.DataFrame(columns=["assignment_id", "chargepoint_id", "socket_id", "sb_node_id", "ukpn_assignment_id", "assignment_method", "confidence_score", "notes"])
+    return frame
+
+
+def _finalize_non_ev_load_table(frame: pd.DataFrame) -> pd.DataFrame:
+    if frame.empty:
+        return pd.DataFrame(columns=["allocation_id", "secondary_site_id", "lv_feeder_id", "sb_load_id", "allocation_weight", "basis", "notes"])
+    return frame
+
+
+def _write_phase3_artifacts(
+    results: List[TableResult],
+    config: Config,
+    selected_assignments: pd.DataFrame,
+    depot_features: pd.DataFrame,
+) -> Dict[str, Path]:
+    schema_path = config.schema_path / "bridge_schema.sql"
+    erd_path = config.erds_path / "bridge_erd_v1.0.dbml"
+    dictionary_path = config.data_dictionary_path / "bridge_entities.md"
+    assumptions_path = config.specs_path / "phase3_bridge_assumptions_v1.0.json"
+
+    _write_sql_schema(results, schema_path)
+    _write_dbml(results, erd_path)
+    _write_dictionary(results, dictionary_path)
+
+    with open(assumptions_path, "w", encoding="utf-8") as handle:
+        json.dump(
+            {
+                "phase": "phase_03_bridge_layer",
+                "digital_twin_target": "representative_hybrid_twin_bridge",
+                "mandatory_mapping_level": "depot",
+                "optional_mapping_level": "socket_only_if_confident",
+                "known_phase2_exception_strategy": "carry_forward_and_quarantine_cp_serials",
+                "bridge_constants": {
+                    "assumed_power_factor": ASSUMED_POWER_FACTOR,
+                    "derived_lv_boundary_kva": DERIVED_LV_BOUNDARY_KVA,
+                    "data_driven_strong_secondary_kva": DATA_DRIVEN_STRONG_SECONDARY_KVA,
+                    "primary_only_kva": PRIMARY_ONLY_KVA,
+                    "manual_review_confidence_threshold": MANUAL_REVIEW_CONFIDENCE_THRESHOLD,
+                    "manual_review_margin_threshold": MANUAL_REVIEW_MARGIN_THRESHOLD,
+                    "auto_socket_confidence_threshold": AUTO_SOCKET_CONFIDENCE_THRESHOLD,
+                    "auto_socket_max_chargepoints": AUTO_SOCKET_MAX_CHARGEPOINTS,
+                    "telemetry_serial_quarantine": TELEMETRY_SERIAL_QUARANTINE,
+                },
+                "assumptions": [
+                    "UKPN open data provide representative context, not exact feeder truth for each depot.",
+                    "SimBench is the executable electrical surrogate graph.",
+                    "Missing depot geography forces a confidence-scored non-geographic bridge.",
+                    "Background-load bridging reuses linked building-site telemetry when power_meter_id -> site_id exists.",
+                    "Socket mappings inherit the depot node only when the depot assignment is strong enough.",
+                ],
+                "measured_depot_feature_summary": depot_features[
+                    [
+                        "depot_id",
+                        "estimated_required_kva",
+                        "chargepoint_count",
+                        "peak_building_kw",
+                        "building_site_count",
+                    ]
+                ].to_dict(orient="records"),
+                "assignment_summary_preview": selected_assignments[
+                    [
+                        "depot_id",
+                        "candidate_class",
+                        "secondary_site_id",
+                        "primary_site_id",
+                        "confidence_score",
+                        "review_required",
+                    ]
+                ].to_dict(orient="records"),
+            },
+            handle,
+            indent=2,
+            default=str,
+        )
+
+    return {
+        "bridge_root": config.bridge_path,
+        "schema_sql": schema_path,
+        "erd_dbml": erd_path,
+        "dictionary": dictionary_path,
+        "assumptions_json": assumptions_path,
+    }
+
+
+def _write_phase3_validation_reports(
+    *,
+    config: Config,
+    results: List[TableResult],
+    selected_assignments: pd.DataFrame,
+    depot_features: pd.DataFrame,
+    candidate_rankings: pd.DataFrame,
+    manual_review_queue: pd.DataFrame,
+    secondary_bridge: pd.DataFrame,
+    depot_node_bridge: pd.DataFrame,
+    socket_bridge: pd.DataFrame,
+    non_ev_load_allocation: pd.DataFrame,
+    telemetry_exceptions: pd.DataFrame,
+    paths: Dict[str, Path],
+) -> Dict[str, Any]:
+    reports_dir = config.reports_path
+    validation_json_path = reports_dir / "phase3_bridge_validation_v1.0.json"
+    validation_md_path = reports_dir / "phase3_bridge_validation_v1.0.md"
+    manual_review_path = reports_dir / "phase3_manual_review_queue_v1.0.csv"
+    candidate_ranking_path = reports_dir / "phase3_candidate_rankings_v1.0.csv"
+    exceptions_path = reports_dir / "phase3_known_exceptions_v1.0.json"
+
+    candidate_rankings.to_csv(candidate_ranking_path, index=False)
+    manual_review_queue.to_csv(manual_review_path, index=False)
+    with open(exceptions_path, "w", encoding="utf-8") as handle:
+        json.dump(telemetry_exceptions.to_dict(orient="records"), handle, indent=2, default=str)
+
+    result_rows = {result.spec.name: int(result.stats.row_count) for result in results}
+    matched_mask = selected_assignments["candidate_id"].notna()
+    matched_depots = int(matched_mask.sum())
+    unmatched_depots = int((~matched_mask).sum())
+    manual_reviews = int(selected_assignments["review_required"].sum())
+    auto_accepted = int((matched_mask & ~selected_assignments["review_required"]).sum())
+
+    overall_status = "pass_with_review"
+    if matched_depots == 0 or depot_node_bridge.empty:
+        overall_status = "fail"
+
+    findings = [
+        {
+            "severity": "info",
+            "code": "representative_bridge_mode",
+            "message": "Phase 3 was built as a representative hybrid twin bridge, not an exact feeder twin.",
+        },
+        {
+            "severity": "warning",
+            "code": "missing_depot_geography",
+            "message": "Depot geography is still missing in the public Optimise Prime canonical layer, so all assignments use non-geographic confidence scoring.",
+        },
+        {
+            "severity": "warning",
+            "code": "telemetry_quarantine",
+            "message": f"{len(telemetry_exceptions)} known charge-point telemetry serials were quarantined and excluded from bridge evidence.",
+        },
+    ]
+    if unmatched_depots:
+        findings.append(
+            {
+                "severity": "warning",
+                "code": "unmatched_depots",
+                "message": f"{unmatched_depots} depot(s) remain unmatched and are routed into the manual review queue.",
+            }
+        )
+
+    payload = {
+        "overall_status": overall_status,
+        "digital_twin_target": "representative_hybrid_twin_bridge",
+        "mapping_scope": {
+            "mandatory": "depot",
+            "optional": "socket_only_if_confident",
+        },
+        "summary": {
+            "depot_count": int(len(depot_features)),
+            "matched_depot_count": matched_depots,
+            "unmatched_depot_count": unmatched_depots,
+            "manual_review_count": manual_reviews,
+            "automatic_accept_count": auto_accepted,
+            "secondary_assignment_count": int(selected_assignments["secondary_site_id"].notna().sum()),
+            "primary_assignment_count": int(selected_assignments["primary_site_id"].notna().sum()),
+            "secondary_to_substation_rows": int(len(secondary_bridge)),
+            "depot_node_rows": int(len(depot_node_bridge)),
+            "socket_node_rows": int(len(socket_bridge)),
+            "non_ev_load_allocation_rows": int(len(non_ev_load_allocation)),
+            "background_load_rows": int(result_rows.get("int_depot_background_load_1m", 0)),
+            "quarantined_serial_count": int(len(telemetry_exceptions)),
+            "quarantined_measurement_rows": int(telemetry_exceptions["measurement_rows"].sum()),
+        },
+        "confidence": {
+            "min": float(selected_assignments["confidence_score"].min()) if not selected_assignments.empty else 0.0,
+            "median": float(selected_assignments["confidence_score"].median()) if not selected_assignments.empty else 0.0,
+            "max": float(selected_assignments["confidence_score"].max()) if not selected_assignments.empty else 0.0,
+        },
+        "outputs": {
+            "bridge_tables": result_rows,
+        },
+        "findings": findings,
+        "paths": {
+            **{name: str(path) for name, path in paths.items()},
+            "validation_json": str(validation_json_path),
+            "validation_markdown": str(validation_md_path),
+            "manual_review_csv": str(manual_review_path),
+            "candidate_rankings_csv": str(candidate_ranking_path),
+            "known_exceptions_json": str(exceptions_path),
+        },
+    }
+
+    with open(validation_json_path, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, indent=2, default=str)
+
+    lines = [
+        "# Phase 3 Bridge Validation Report",
+        "",
+        f"- Overall Status: `{payload['overall_status']}`",
+        f"- Digital Twin Target: `{payload['digital_twin_target']}`",
+        f"- Depots Matched: `{matched_depots}` / `{len(depot_features)}`",
+        f"- Manual Review Queue: `{manual_reviews}`",
+        f"- Secondary Assignments: `{payload['summary']['secondary_assignment_count']}`",
+        f"- Primary Assignments: `{payload['summary']['primary_assignment_count']}`",
+        f"- Depot Node Rows: `{payload['summary']['depot_node_rows']}`",
+        f"- Socket Node Rows: `{payload['summary']['socket_node_rows']}`",
+        f"- Background Load Rows: `{payload['summary']['background_load_rows']}`",
+        "",
+        "## Findings",
+        "",
+    ]
+    for finding in findings:
+        lines.append(f"- `{finding['severity']}` `{finding['code']}`: {finding['message']}")
+
+    lines.extend(
+        [
+            "",
+            "## Confidence",
+            "",
+            f"- Min: `{_fmt_number(payload['confidence']['min'])}`",
+            f"- Median: `{_fmt_number(payload['confidence']['median'])}`",
+            f"- Max: `{_fmt_number(payload['confidence']['max'])}`",
+            "",
+            "## Known Exceptions",
+            "",
+        ]
+    )
+    for row in telemetry_exceptions.to_dict(orient="records"):
+        lines.append(f"- `{row['serial']}`: `{row['measurement_rows']}` quarantined telemetry rows")
+
+    lines.extend(["", "## Output Tables", ""])
+    for table_name, row_count in sorted(result_rows.items()):
+        lines.append(f"- `{table_name}`: `{row_count}` rows")
+
+    lines.extend(["", "## Manual Review Preview", ""])
+    if manual_review_queue.empty:
+        lines.append("- No depots require manual review.")
+    else:
+        preview = manual_review_queue.head(10).to_dict(orient="records")
+        for row in preview:
+            lines.append(
+                f"- `depot {row['depot_id']}` -> `{row['recommended_candidate_class']}` `{row['recommended_candidate_id']}` "
+                f"confidence `{_fmt_number(row['recommended_confidence'])}` because `{row['review_reason']}`"
+            )
+
+    with open(validation_md_path, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(lines) + "\n")
+
+    return payload
+
+
+def _write_phase3_run_summary(
+    results: List[TableResult],
+    validation_report: Dict[str, Any],
+    config: Config,
+    paths: Dict[str, Path],
+) -> None:
+    summary_path = config.reports_path / "phase3_bridge_run_summary_v1.0.json"
+    payload = {
+        "overall_status": validation_report["overall_status"],
+        "table_count": len(results),
+        "tables": [
+            {
+                "name": result.spec.name,
+                "family": result.spec.family,
+                "row_count": result.stats.row_count,
+                "file_count": result.stats.file_count,
+                "output_path": result.output_path,
+            }
+            for result in results
+        ],
+        "paths": {name: str(path) for name, path in paths.items()},
+        "validation_json": str(config.reports_path / "phase3_bridge_validation_v1.0.json"),
+    }
+    with open(summary_path, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, indent=2)
+
+
+def _normalize_dno(values: pd.Series) -> pd.Series:
+    return values.astype("string").str.extract(r"(EPN|LPN|SPN)", expand=False).str.upper()
+
+
+def _richness_score(frame: pd.DataFrame, columns: List[str]) -> pd.Series:
+    available = pd.DataFrame({column: frame[column].notna() if column in frame.columns else False for column in columns})
+    return available.sum(axis=1) / len(columns)
+
+
+def _first_non_null_value(values: pd.Series) -> Any:
+    non_null = pd.Series(values).dropna()
+    return non_null.iloc[0] if not non_null.empty else pd.NA
+
+
+def _fmt_number(value: Any) -> str:
+    if value is None or pd.isna(value):
+        return "na"
+    return f"{float(value):.2f}"
