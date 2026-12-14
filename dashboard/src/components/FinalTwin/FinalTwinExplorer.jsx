@@ -4894,3 +4894,2500 @@ function AssetDetailPanel({
   );
 }
 
+export default function FinalTwinExplorer() {
+  const { auth, hasPermission } = useAuth();
+  const [bundleKey, setBundleKeyState] = useState(() => getFinalTwinBundleKey());
+  const [startup, setStartup] = useState(null);
+  const [loadedRegions, setLoadedRegions] = useState({});
+  const [selectedRegionKey, setSelectedRegionKey] = useState('');
+  const [visibleRegionKeys, setVisibleRegionKeys] = useState([]);
+  const [layers, setLayers] = useState(() => {
+    const fromUrl = roleModeFromUrl();
+    if (!fromUrl) return DEFAULT_LAYERS;
+    const resolved = resolvePermittedRoleMode(fromUrl, auth, hasPermission);
+    return layersForViewScope(ROLE_MODES[resolved]?.defaultViewScope);
+  });
+  const [viewScope, setViewScope] = useState(() => {
+    const fromUrl = roleModeFromUrl();
+    if (!fromUrl) return 'scenario';
+    const resolved = resolvePermittedRoleMode(fromUrl, auth, hasPermission);
+    return ROLE_MODES[resolved]?.defaultViewScope || 'scenario';
+  });
+  const [panelMode, setPanelMode] = useState('full');
+  const [baseMap, setBaseMap] = useState('dark');
+  const [mapZoom, setMapZoom] = useState(8);
+  const [selectedAsset, setSelectedAsset] = useState(null);
+  const [selectedScenarioId, setSelectedScenarioId] = useState('');
+  const [regionScenarioCoverage, setRegionScenarioCoverage] = useState(null);
+  const [, setRegionScenarioCoverageStatus] = useState('');
+  const [, setRegionScenarioCoverageError] = useState('');
+  const [scenarioCoverage, setScenarioCoverage] = useState(null);
+  const [scenarioCoverageStatus, setScenarioCoverageStatus] = useState('');
+  const [scenarioCoverageError, setScenarioCoverageError] = useState('');
+  const [scenarioLoad, setScenarioLoad] = useState(null);
+  const [scenarioLoadStatus, setScenarioLoadStatus] = useState('');
+  const [scenarioLoadError, setScenarioLoadError] = useState('');
+  const [areaDetail, setAreaDetail] = useState(null);
+  const [areaDetailStatus, setAreaDetailStatus] = useState('');
+  const [objectDetail, setObjectDetail] = useState(null);
+  const [objectDetailStatus, setObjectDetailStatus] = useState('');
+  const [opfStatus, setOpfStatus] = useState(null);
+  const [opfEvidence, setOpfEvidence] = useState(null);
+  const [opfOverlay, setOpfOverlay] = useState(null);
+  const [opfOverlayStatus, setOpfOverlayStatus] = useState('');
+  const [opfOverlayError, setOpfOverlayError] = useState('');
+  const [fallbackJob, setFallbackJob] = useState(null);
+  const [fallbackJobError, setFallbackJobError] = useState('');
+  const [evsideRecommendation, setEvsideRecommendation] = useState(null);
+  const [evsideRecommendationRequest, setEvsideRecommendationRequest] = useState(null);
+  const [evsideRecommendationStatus, setEvsideRecommendationStatus] = useState('');
+  const [evsideRecommendationError, setEvsideRecommendationError] = useState('');
+  const [currentStep, setCurrentStep] = useState(() => Math.max(0, Math.min(47, finalTwinUrlNumberParam('step', finalTwinUrlNumberParam('time_index', 0)))));
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [error, setError] = useState('');
+  const [workspaceView, setWorkspaceView] = useState(() => {
+    const fromWorkspaceUrl = finalTwinUrlParam('workspace') || finalTwinUrlParam('view');
+    if (fromWorkspaceUrl && WORKSPACE_CATALOG[fromWorkspaceUrl]) return fromWorkspaceUrl;
+    const fromUrl = roleModeFromUrl();
+    if (fromUrl) {
+      const resolved = resolveRoleMode(fromUrl, auth);
+      return ROLE_MODES[resolved]?.defaultWorkspace || 'overview';
+    }
+    const saved = localStorage.getItem('geas_final_twin_workspace_view');
+    return saved || 'overview';
+  });
+  const [roleMode, setRoleMode] = useState(() => {
+    const fromUrl = roleModeFromUrl();
+    if (fromUrl) return resolvePermittedRoleMode(fromUrl, auth, hasPermission);
+    const saved = localStorage.getItem(ROLE_MODE_STORAGE_KEY);
+    return resolvePermittedRoleMode(saved, auth, hasPermission);
+  });
+  const [theme, setTheme] = useState(() => localStorage.getItem('geas_final_twin_theme') || 'dark');
+  const [stationTrace, setStationTrace] = useState(null);
+  const [stationTraceStatus, setStationTraceStatus] = useState('');
+  const [stationTraceError, setStationTraceError] = useState('');
+  const [advisoryContext, setAdvisoryContext] = useState(null);
+  const [advisoryContextStatus, setAdvisoryContextStatus] = useState('');
+  const [advisoryContextError, setAdvisoryContextError] = useState('');
+  const [advisoryResult, setAdvisoryResult] = useState(null);
+  const [advisoryStatus, setAdvisoryStatus] = useState('');
+  const [advisoryError, setAdvisoryError] = useState('');
+  const [advisoryLastKind, setAdvisoryLastKind] = useState('');
+  const bundleInfo = getFinalTwinBundleInfo(bundleKey);
+  const roleConfig = ROLE_MODES[roleMode] || ROLE_MODES.grid_operator;
+  const workspaceOptions = useMemo(() => workspaceOptionsForRole(roleMode, hasPermission), [roleMode, hasPermission]);
+  const demoPreset = normalizedDemoValue(finalTwinUrlParam('demo') || '');
+  const activeDemoPreset = useMemo(() => demoPresetConfig(demoPreset), [demoPreset]);
+  const [requestedAuditId] = useState(() => finalTwinUrlParam('audit_id'));
+  const [requestedFallbackJobId, setRequestedFallbackJobId] = useState(() => finalTwinUrlParam('fallback_job_id'));
+  const videoMode = finalTwinVideoMode();
+  const requestedDetailTab = finalTwinUrlParam('station_tab') || finalTwinUrlParam('tab') || null;
+  const [scenarioResolutionNotice, setScenarioResolutionNotice] = useState(null);
+  const [scenarioFilters, setScenarioFilters] = useState(() => ({
+    ...SCENARIO_FILTER_DEFAULTS,
+    search: finalTwinUrlParam('scenario_search') || SCENARIO_FILTER_DEFAULTS.search,
+    readiness: finalTwinUrlParam('scenario_filter') || SCENARIO_FILTER_DEFAULTS.readiness,
+    evBucket: finalTwinUrlParam('ev_bucket') || SCENARIO_FILTER_DEFAULTS.evBucket,
+    areaStress: finalTwinUrlParam('area_stress') || SCENARIO_FILTER_DEFAULTS.areaStress,
+    scenarioStress: finalTwinUrlParam('scenario_stress') || SCENARIO_FILTER_DEFAULTS.scenarioStress,
+    scenarioClass: finalTwinUrlParam('scenario_class') || SCENARIO_FILTER_DEFAULTS.scenarioClass,
+    familyType: finalTwinUrlParam('family_type') || SCENARIO_FILTER_DEFAULTS.familyType,
+  }));
+  const [scenarioFilterDraft, setScenarioFilterDraft] = useState(() => ({ ...scenarioFilters }));
+  const [regionSearch, setRegionSearch] = useState('');
+
+  const applyViewScope = useCallback((scope) => {
+    setViewScope(scope);
+    setLayers(layersForViewScope(scope));
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem('geas_final_twin_workspace_view', workspaceView);
+  }, [workspaceView]);
+
+  useEffect(() => {
+    localStorage.setItem(ROLE_MODE_STORAGE_KEY, roleMode);
+  }, [roleMode]);
+
+  useEffect(() => {
+    localStorage.setItem('geas_final_twin_theme', theme);
+    if (theme === 'light' || theme === 'ev-provider-light') setBaseMap('roads');
+    if (theme === 'dark' || theme === 'high-contrast') setBaseMap('dark');
+  }, [theme]);
+
+  useEffect(() => {
+    if (!activeDemoPreset) return;
+    if (activeDemoPreset.bundleKey && activeDemoPreset.bundleKey !== bundleKey) {
+      const resolved = setFinalTwinBundleKey(activeDemoPreset.bundleKey);
+      setBundleKeyState(resolved);
+    }
+    const permittedPresetRole = activeDemoPreset.role
+      ? resolvePermittedRoleMode(activeDemoPreset.role, auth, hasPermission)
+      : null;
+    if (permittedPresetRole && roleMode !== permittedPresetRole) {
+      setRoleMode(permittedPresetRole);
+    }
+    if (activeDemoPreset.workspace && WORKSPACE_CATALOG[activeDemoPreset.workspace] && workspaceView !== activeDemoPreset.workspace) {
+      setWorkspaceView(activeDemoPreset.workspace);
+    }
+    if (activeDemoPreset.viewScope && viewScope !== activeDemoPreset.viewScope) {
+      setViewScope(activeDemoPreset.viewScope);
+    }
+    if (activeDemoPreset.layerPreset && LAYER_PRESETS[activeDemoPreset.layerPreset]) {
+      setLayers(LAYER_PRESETS[activeDemoPreset.layerPreset]);
+    }
+    if (Number.isFinite(Number(activeDemoPreset.timeIndex)) && Number(currentStep) !== Number(activeDemoPreset.timeIndex)) {
+      setCurrentStep(Math.max(0, Math.min(47, Number(activeDemoPreset.timeIndex))));
+    }
+    writeFinalTwinUrlState({
+      role: permittedPresetRole || activeDemoPreset.role,
+      twin: activeDemoPreset.bundleKey,
+      region: activeDemoPreset.regionKey,
+      scenario: activeDemoPreset.scenarioId,
+      object_type: activeDemoPreset.objectType,
+      object_id: activeDemoPreset.stationId,
+      station_id: activeDemoPreset.stationId,
+      workspace: activeDemoPreset.workspace,
+      tab: activeDemoPreset.stationTab,
+      time_index: activeDemoPreset.timeIndex,
+      step: activeDemoPreset.timeIndex,
+      layer: activeDemoPreset.layerPreset,
+      advisory_kind: activeDemoPreset.advisoryKind,
+    });
+  }, [activeDemoPreset, auth, bundleKey, currentStep, hasPermission, roleMode, viewScope, workspaceView]);
+
+  useEffect(() => {
+    if (canUseRoleMode(roleMode, hasPermission)) return;
+    const fallbackRole = resolvePermittedRoleMode(null, auth, hasPermission);
+    const fallbackConfig = ROLE_MODES[fallbackRole] || ROLE_MODES.grid_operator;
+    setRoleMode(fallbackRole);
+    writeFinalTwinUrlState({ role: fallbackRole, workspace: fallbackConfig.defaultWorkspace });
+    applyViewScope(fallbackConfig.defaultViewScope || 'scenario');
+  }, [applyViewScope, auth, hasPermission, roleMode]);
+
+  useEffect(() => {
+    if (isPublicGuestAuth(auth)) {
+      setOpfStatus({
+        status: 'restricted',
+        opf_controls_enabled: false,
+        operator_label: 'OPF status restricted in public guest mode',
+        caveat: 'Sign in with elevated access to inspect OPF service status.',
+      });
+      return undefined;
+    }
+    let active = true;
+    loadFinalTwinOpfStatus()
+      .then((payload) => {
+        if (active) setOpfStatus(payload);
+      })
+      .catch((err) => {
+        if (active) {
+          setOpfStatus({
+            status: 'disabled',
+            opf_controls_enabled: false,
+            operator_label: 'OPF status unavailable',
+            caveat: err?.message || 'Local PF support API is not running.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [auth]);
+
+  useEffect(() => {
+    if (!selectedRegionKey || !selectedScenarioId || bundleKey !== 'v3') {
+      setOpfEvidence(null);
+      return undefined;
+    }
+    if (isPublicGuestAuth(auth)) {
+      setOpfEvidence({
+        status: 'restricted',
+        source_kind: 'opf_ac_pf_evidence',
+        safe_for_dashboard_overlay: false,
+        message: 'OPF evidence inspection requires elevated access.',
+      });
+      return undefined;
+    }
+    let active = true;
+    loadFinalTwinScenarioOpfEvidence(selectedRegionKey, selectedScenarioId)
+      .then((payload) => {
+        if (active) setOpfEvidence(payload);
+      })
+      .catch((err) => {
+        if (active) {
+          setOpfEvidence({
+            status: 'unavailable',
+            source_kind: 'opf_ac_pf_evidence',
+            safe_for_dashboard_overlay: false,
+            message: err?.message || 'Selected-scenario OPF evidence endpoint unavailable.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [auth, bundleKey, selectedRegionKey, selectedScenarioId]);
+
+  useEffect(() => {
+    if (!selectedRegionKey || !selectedScenarioId || bundleKey !== 'v3') {
+      setOpfOverlay(null);
+      setOpfOverlayStatus('');
+      setOpfOverlayError('');
+      return undefined;
+    }
+    if (isPublicGuestAuth(auth)) {
+      setOpfOverlay(null);
+      setOpfOverlayStatus('restricted');
+      setOpfOverlayError('OPF overlay inspection requires elevated access.');
+      return undefined;
+    }
+    let active = true;
+    setOpfOverlay(null);
+    setOpfOverlayStatus('loading');
+    setOpfOverlayError('');
+    loadScenarioOpfOverlay(selectedRegionKey, selectedScenarioId)
+      .then((payload) => {
+        if (!active) return;
+        setOpfOverlay(payload);
+        setOpfOverlayStatus(payload?.status || 'available');
+      })
+      .catch((err) => {
+        if (!active) return;
+        setOpfOverlay(null);
+        setOpfOverlayStatus('unavailable');
+        setOpfOverlayError(err?.message || 'Validated OPF overlay is unavailable for this scenario.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [auth, bundleKey, selectedRegionKey, selectedScenarioId]);
+
+  useEffect(() => {
+    if (!workspaceOptions.length) return;
+    if (!workspaceOptions.some((item) => item.key === workspaceView)) {
+      const preferred = workspaceOptions.find((item) => item.key === roleConfig.defaultWorkspace) || workspaceOptions[0];
+      setWorkspaceView(preferred.key);
+    }
+  }, [roleConfig.defaultWorkspace, workspaceOptions, workspaceView]);
+
+  useEffect(() => {
+    let active = true;
+    setStartup(null);
+    setLoadedRegions({});
+    setSelectedRegionKey('');
+    setVisibleRegionKeys([]);
+    setSelectedAsset(null);
+    setSelectedScenarioId('');
+    setRegionScenarioCoverage(null);
+    setRegionScenarioCoverageStatus('');
+    setRegionScenarioCoverageError('');
+    setScenarioCoverage(null);
+    setScenarioCoverageStatus('');
+    setScenarioCoverageError('');
+    setScenarioLoad(null);
+    setScenarioLoadStatus('');
+    setScenarioLoadError('');
+    setAreaDetail(null);
+    setAreaDetailStatus('');
+    setObjectDetail(null);
+    setObjectDetailStatus('');
+    setScenarioResolutionNotice(null);
+    setError('');
+    loadFinalTwinStartup(bundleKey)
+      .then(async (payload) => {
+        if (!active) return;
+        setStartup(payload);
+        const requestedScenarioId = activeDemoPreset?.scenarioId || finalTwinUrlParam('scenario') || finalTwinUrlParam('scenario_id');
+        const requestedRegionKey = activeDemoPreset?.regionKey || finalTwinUrlParam('region') || finalTwinUrlParam('region_key');
+        if (bundleKey === 'v3' && requestedScenarioId && requestedRegionKey) {
+          try {
+            const supportResolution = await resolveFinalTwinScenarioWithSupport(requestedRegionKey, requestedScenarioId, { bundleKey });
+            if (!active) return;
+            if (['exact', 'safe_key_exact', 'resolved'].includes(supportResolution?.status) && supportResolution.resolved_scenario_id) {
+              setSelectedScenarioId(supportResolution.resolved_scenario_id);
+              setSelectedRegionKey(requestedRegionKey);
+              setScenarioResolutionNotice(supportResolution.status === 'exact' ? null : {
+                status: supportResolution.status,
+                warning: supportResolution.message,
+                ambiguity: false,
+                candidateCount: supportResolution.candidate_count || 1,
+                candidates: supportResolution.candidates || [],
+              });
+              if (supportResolution.resolved_scenario_id !== requestedScenarioId) {
+                writeFinalTwinUrlState({ scenario: supportResolution.resolved_scenario_id, region: requestedRegionKey });
+              }
+              return;
+            }
+            if (['ambiguous', 'unresolved', 'index_missing'].includes(supportResolution?.status)) {
+              setSelectedScenarioId(requestedScenarioId);
+              setSelectedRegionKey(requestedRegionKey);
+              setScenarioResolutionNotice({
+                status: supportResolution.status,
+                warning: supportResolution.message,
+                ambiguity: supportResolution.status === 'ambiguous',
+                candidateCount: supportResolution.candidate_count || 0,
+                candidates: supportResolution.candidates || [],
+              });
+              return;
+            }
+          } catch {
+            // Fall back to static bundle resolution when the support API is not running.
+          }
+        }
+        const scenarioResolution = requestedScenarioId
+          ? resolveFinalTwinScenarioId(payload.scenarioIndex || [], requestedScenarioId, requestedRegionKey)
+          : null;
+        if (scenarioResolution?.scenario) {
+          setSelectedScenarioId(scenarioResolution.scenario.scenario_id);
+          setSelectedRegionKey(scenarioResolution.scenario.region_key);
+          setScenarioResolutionNotice(scenarioResolution.warning ? scenarioResolution : null);
+          if (scenarioResolution.scenario.scenario_id !== requestedScenarioId) {
+            writeFinalTwinUrlState({ scenario: scenarioResolution.scenario.scenario_id, region: scenarioResolution.scenario.region_key });
+          }
+          return;
+        }
+        if (scenarioResolution?.warning) {
+          setScenarioResolutionNotice(scenarioResolution);
+          if (requestedScenarioId && requestedRegionKey && ['ambiguous', 'unresolved'].includes(scenarioResolution.status)) {
+            setSelectedScenarioId(requestedScenarioId);
+            setSelectedRegionKey(requestedRegionKey);
+            return;
+          }
+        }
+        if (requestedRegionKey && (payload.regionIndex || []).some((region) => region.region_key === requestedRegionKey)) {
+          setSelectedRegionKey(requestedRegionKey);
+        }
+        const firstScenario = [...(payload.scenarioIndex || [])]
+          .filter((scenario) => !requestedRegionKey || scenario.region_key === requestedRegionKey)
+          .sort((a, b) => compareScenariosByTruth(a, b, { trainingBundle: bundleKey === 'empirical-balanced' }))[0];
+        if (firstScenario) {
+          setSelectedScenarioId(firstScenario.scenario_id);
+          if (!requestedRegionKey) setSelectedRegionKey(firstScenario.region_key);
+        } else {
+          const firstEvDenseRegion = [...payload.regionIndex]
+            .filter((region) => Number(region.public_station_count || 0) > 0)
+            .sort((a, b) => Number(b.public_station_count || 0) - Number(a.public_station_count || 0))[0];
+          const firstDepot = payload.regionIndex.find((region) => Number(region.depot_count || 0) > 0);
+          if (firstEvDenseRegion || firstDepot) setSelectedRegionKey((firstEvDenseRegion || firstDepot).region_key);
+        }
+      })
+      .catch((err) => setError(err.message));
+    return () => {
+      active = false;
+    };
+  }, [activeDemoPreset, bundleKey]);
+
+  useEffect(() => {
+    // Region markers are summary-only. Loading every visible topology chunk
+    // generated request storms and restarted the support service on the
+    // 8 GiB deployment. Load the selected region only.
+    const keys = Array.from(new Set([selectedRegionKey].filter(Boolean)));
+    keys.forEach((key) => {
+      if (loadedRegions[key]) return;
+      loadFinalTwinRegion(key, bundleKey)
+        .then((payload) => {
+          setLoadedRegions((current) => ({ ...current, [key]: payload }));
+        })
+        .catch((err) => setError(err.message));
+    });
+  }, [selectedRegionKey, loadedRegions, bundleKey]);
+
+  useEffect(() => {
+    if (!selectedRegionKey || bundleKey !== 'v3') {
+      setRegionScenarioCoverage(null);
+      setRegionScenarioCoverageStatus('');
+      setRegionScenarioCoverageError('');
+      return;
+    }
+    let active = true;
+    setRegionScenarioCoverageStatus('loading');
+    setRegionScenarioCoverageError('');
+    loadFinalTwinRegionScenarioCoverage(selectedRegionKey, { bundleKey })
+      .then((payload) => {
+        if (!active) return;
+        setRegionScenarioCoverage(payload);
+        setRegionScenarioCoverageStatus(payload?.status || 'loaded');
+      })
+      .catch((err) => {
+        if (!active) return;
+        setRegionScenarioCoverage(null);
+        setRegionScenarioCoverageStatus('unavailable');
+        setRegionScenarioCoverageError(err?.message || 'Scenario coverage unavailable');
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedRegionKey, bundleKey]);
+
+  useEffect(() => {
+    if (!selectedScenarioId || !selectedRegionKey || bundleKey !== 'v3') {
+      setScenarioCoverage(null);
+      setScenarioCoverageStatus('');
+      setScenarioCoverageError('');
+      return;
+    }
+    let active = true;
+    setScenarioCoverage(null);
+    setScenarioCoverageStatus('loading');
+    setScenarioCoverageError('');
+    loadFinalTwinScenarioCoverage(selectedRegionKey, selectedScenarioId, { bundleKey })
+      .then((payload) => {
+        if (!active) return;
+        setScenarioCoverage(payload);
+        setScenarioCoverageStatus(payload?.status || 'loaded');
+      })
+      .catch((err) => {
+        if (!active) return;
+        setScenarioCoverage(null);
+        setScenarioCoverageStatus('unavailable');
+        setScenarioCoverageError(err?.message || 'Scenario coverage unavailable');
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedRegionKey, selectedScenarioId, bundleKey]);
+
+  useEffect(() => {
+    if (!selectedScenarioId || !selectedRegionKey) {
+      return;
+    }
+    if (bundleKey === 'v3') {
+      if (scenarioCoverageStatus === 'loading') return;
+      if (!scenarioCoverage && scenarioCoverageStatus !== 'unavailable') return;
+      if (scenarioCoverage && !scenarioCoverage.support_payload_available) {
+        setScenarioLoad(null);
+        setScenarioLoadStatus('unavailable');
+        setScenarioLoadError(scenarioCoverage.message || `Scenario coverage is ${scenarioCoverage.status}; detailed PF chunks are not available.`);
+        return;
+      }
+      if (!scenarioCoverage && scenarioCoverageStatus === 'unavailable') {
+        setScenarioLoad(null);
+        setScenarioLoadStatus('unavailable');
+        setScenarioLoadError(scenarioCoverageError || 'Scenario coverage unavailable; skipping heavy PF payload load.');
+        return;
+      }
+    }
+    let active = true;
+    setScenarioLoad(null);
+    setScenarioLoadStatus('loading');
+    setScenarioLoadError('');
+    loadFinalTwinScenarioLoadForBundle(selectedRegionKey, selectedScenarioId, bundleKey)
+      .then((payload) => {
+        if (!active) return;
+        setScenarioLoad(payload);
+        setScenarioLoadStatus('loaded');
+        setScenarioLoadError('');
+      })
+      .catch((err) => {
+        if (!active) return;
+        setScenarioLoad(null);
+        setScenarioLoadStatus('unavailable');
+        setScenarioLoadError(err?.message || 'Scenario payload unavailable');
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedRegionKey, selectedScenarioId, bundleKey, scenarioCoverage, scenarioCoverageStatus, scenarioCoverageError]);
+
+  useEffect(() => {
+    if (!selectedRegionKey || roleMode !== 'admin') {
+      setAreaDetail(null);
+      setAreaDetailStatus(roleMode === 'admin' ? '' : 'deferred');
+      return;
+    }
+    let active = true;
+    setAreaDetailStatus('loading');
+    loadFinalTwinAreaDetailForBundle(selectedRegionKey, bundleKey)
+      .then((payload) => {
+        if (!active) return;
+        setAreaDetail(payload);
+        setAreaDetailStatus('loaded');
+      })
+      .catch(() => {
+        if (!active) return;
+        setAreaDetail(null);
+        setAreaDetailStatus('unavailable');
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedRegionKey, bundleKey, roleMode]);
+
+  const selectedObjectRequest = useMemo(
+    () => operatorObjectRequestForSelection(selectedAsset),
+    [selectedAsset],
+  );
+
+  useEffect(() => {
+    if (!selectedRegionKey || !selectedObjectRequest?.objectId || roleMode !== 'admin') {
+      setObjectDetail(null);
+      setObjectDetailStatus(roleMode === 'admin' ? '' : 'deferred');
+      return;
+    }
+    if (bundleKey !== 'v3') {
+      setObjectDetail(null);
+      setObjectDetailStatus('planned_topology_static');
+      return;
+    }
+    let active = true;
+    setObjectDetail(null);
+    setObjectDetailStatus('loading');
+    loadFinalTwinObjectDetailForBundle(selectedRegionKey, selectedObjectRequest.objectType, selectedObjectRequest.objectId, {
+      scenarioId: selectedScenarioId,
+      step: currentStep,
+      bundleKey,
+    })
+      .then((payload) => {
+        if (!active) return;
+        setObjectDetail(payload);
+        setObjectDetailStatus('loaded');
+      })
+      .catch((err) => {
+        if (!active) return;
+        const apiUnavailable = String(err?.message || '').includes('Local PF support API unavailable');
+        setObjectDetail({
+          object_type: selectedObjectRequest.objectType,
+          object_id: selectedObjectRequest.objectId,
+          role: roleForAuth(auth),
+          bundle_truth_status: {
+            label: apiUnavailable ? 'PF support API offline' : 'Local object endpoint unavailable',
+            has_local_pf_labels: bundleKey === 'v3',
+          },
+          availability: {
+            object_found: false,
+            api_unavailable: apiUnavailable,
+            scenario_error: apiUnavailable ? null : (err?.message || 'Object detail endpoint unavailable'),
+            hidden_missing_fields: true,
+          },
+          field_groups: [],
+          series: {},
+          simulation_capabilities: {},
+        });
+        setObjectDetailStatus('unavailable');
+      });
+    return () => {
+      active = false;
+    };
+  }, [auth, bundleKey, currentStep, roleMode, selectedObjectRequest, selectedRegionKey, selectedScenarioId]);
+
+  const selectedStationAsset = selectedAsset?.asset && isPublicEvStation(selectedAsset.asset) ? selectedAsset.asset : null;
+
+  useEffect(() => {
+    if (!fallbackJob || !selectedStationAsset || !selectedScenarioId) return;
+    const stationId = selectedStationAsset.station_id || selectedStationAsset.asset_id;
+    const stationMismatch = fallbackJob.station_id && String(fallbackJob.station_id) !== String(stationId);
+    const scenarioMismatch = fallbackJob.scenario_id && String(fallbackJob.scenario_id) !== String(selectedScenarioId);
+    if (!stationMismatch && !scenarioMismatch) return;
+    setFallbackJob(null);
+    setFallbackJobError('');
+    setRequestedFallbackJobId('');
+    writeFinalTwinUrlState({ fallback_job_id: null });
+  }, [fallbackJob, selectedScenarioId, selectedStationAsset]);
+
+  useEffect(() => {
+    if (!selectedRegionKey || !selectedScenarioId || !selectedStationAsset) {
+      setStationTrace(null);
+      setStationTraceStatus('');
+      setStationTraceError('');
+      setAdvisoryResult(null);
+      setAdvisoryStatus('');
+      setAdvisoryError('');
+      setAdvisoryLastKind('');
+      return;
+    }
+    let active = true;
+    setStationTrace(null);
+    setStationTraceStatus('loading');
+    setStationTraceError('');
+    loadFinalTwinStationSessionsForBundle(selectedRegionKey, selectedStationAsset.station_id || selectedStationAsset.asset_id, {
+      scenarioId: selectedScenarioId,
+      assetId: selectedStationAsset.asset_id,
+      syntheticBusId: selectedStationAsset.synthetic_bus_id,
+      pccBusId: selectedStationAsset.asset_pcc_synthetic_bus_id,
+      bundleKey,
+    })
+      .then((payload) => {
+        if (!active) return;
+        setStationTrace({
+          ...(payload?.trace || {}),
+          mode: payload?.mode || payload?.trace?.mode,
+          truth_label: payload?.truth_label || payload?.trace?.truth_label,
+          time_series: payload?.ledger_available
+            ? (payload?.timeline || []).map((row) => ({
+                step: row.time_index,
+                active_power_kw: row.p_ev_kw,
+                reactive_power_kvar: row.q_ev_kvar,
+                active_session_count: row.active_session_count,
+              }))
+            : payload?.trace?.time_series,
+          ledger_available: Boolean(payload?.ledger_available),
+          ledger_status: payload?.ledger_available ? 'available' : 'missing',
+          sessions: payload?.sessions || [],
+          join_diagnostics: payload?.join_diagnostics || null,
+          join_failure_sample: payload?.join_failure_sample || [],
+          sessions_mode: payload?.mode,
+          sessions_message: payload?.message,
+        });
+        setStationTraceStatus(payload?.data_status || payload?.trace?.source_status || 'loaded');
+        setStationTraceError('');
+      })
+      .catch((err) => {
+        if (!active) return;
+        setStationTrace(null);
+        setStationTraceStatus('frontend_fallback');
+        setStationTraceError(err?.message || 'Station trace endpoint unavailable');
+      });
+    return () => {
+      active = false;
+    };
+  }, [bundleKey, selectedRegionKey, selectedScenarioId, selectedStationAsset]);
+
+  useEffect(() => {
+    if (!selectedRegionKey || !selectedScenarioId) {
+      setAdvisoryContext(null);
+      setAdvisoryContextStatus('');
+      setAdvisoryContextError('');
+      return undefined;
+    }
+    let active = true;
+    setAdvisoryContext(null);
+    setAdvisoryContextStatus('loading');
+    setAdvisoryContextError('');
+    loadFinalTwinAdvisoryContextForBundle(selectedRegionKey, selectedScenarioId, { bundleKey })
+      .then((payload) => {
+        if (!active) return;
+        setAdvisoryContext(payload);
+        setAdvisoryContextStatus(payload?.status || 'loaded');
+        setAdvisoryContextError('');
+      })
+      .catch((err) => {
+        if (!active) return;
+        setAdvisoryContext(null);
+        setAdvisoryContextStatus('missing');
+        setAdvisoryContextError(err?.message || 'Advisory snapshot bridge unavailable');
+      });
+    return () => {
+      active = false;
+    };
+  }, [bundleKey, selectedRegionKey, selectedScenarioId]);
+
+  useEffect(() => {
+    if (!selectedStationAsset || !selectedScenarioId) return undefined;
+    if (demoPreset === 'advisory_fixture' || demoPreset === 'advisory') return undefined;
+    let active = true;
+    const stationId = selectedStationAsset.station_id || selectedStationAsset.asset_id;
+    setAdvisoryStatus('persisted_lookup');
+    restorePersistedAdvisory({
+      auditId: requestedAuditId,
+      stationId,
+      scenarioId: selectedScenarioId,
+    })
+      .then((persisted) => {
+        if (!active) return;
+        if (!persisted) {
+          setAdvisoryStatus('');
+          return;
+        }
+        setAdvisoryResult(persisted);
+        setAdvisoryStatus('persisted');
+        setAdvisoryError('');
+        setAdvisoryLastKind('persisted_exact');
+        writeFinalTwinUrlState({ audit_id: persisted.audit_id });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setAdvisoryStatus('persisted_unavailable');
+        setAdvisoryError(err?.message || 'Persisted advisory lookup unavailable.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [demoPreset, requestedAuditId, selectedScenarioId, selectedStationAsset]);
+
+  useEffect(() => {
+    const fallbackJobId = requestedFallbackJobId
+      || advisoryResult?.fallback?.job_id
+      || fallbackJob?.job_id;
+    if (!fallbackJobId || !selectedStationAsset || !selectedScenarioId) return undefined;
+    let active = true;
+    let timer = null;
+    const stationId = selectedStationAsset.station_id || selectedStationAsset.asset_id;
+    const poll = async () => {
+      try {
+        const job = await loadFallbackJob(fallbackJobId);
+        if (!active) return;
+        setFallbackJob(job);
+        setFallbackJobError('');
+        setRequestedFallbackJobId(job.job_id);
+        writeFinalTwinUrlState({ fallback_job_id: job.job_id });
+        if (job.state === 'complete' && job.result_audit_id && advisoryResult?.audit_id !== job.result_audit_id) {
+          const persisted = await restorePersistedAdvisory({
+            auditId: job.result_audit_id,
+            stationId,
+            scenarioId: selectedScenarioId,
+          });
+          if (active && persisted) {
+            setAdvisoryResult(persisted);
+            setAdvisoryStatus('persisted');
+            setAdvisoryError('');
+            setAdvisoryLastKind('persisted_fallback');
+            writeFinalTwinUrlState({ audit_id: persisted.audit_id || job.result_audit_id });
+          }
+        }
+        if (!fallbackJobTerminal(job)) {
+          timer = window.setTimeout(poll, 1500);
+        }
+      } catch (err) {
+        if (!active) return;
+        setFallbackJobError(err?.message || 'Fallback job polling failed.');
+      }
+    };
+    poll();
+    return () => {
+      active = false;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [
+    advisoryResult?.audit_id,
+    advisoryResult?.fallback?.job_id,
+    fallbackJob?.job_id,
+    requestedFallbackJobId,
+    selectedScenarioId,
+    selectedStationAsset,
+  ]);
+
+  const runStationAdvisoryFixture = useCallback(async (kind = 'OK') => {
+    const fixture = fixtureByKind(kind);
+    setAdvisoryStatus('loading');
+    setAdvisoryError('');
+    setAdvisoryLastKind(kind);
+    setFallbackJob(null);
+    setFallbackJobError('');
+    setRequestedFallbackJobId('');
+    writeFinalTwinUrlState({ audit_id: null, fallback_job_id: null });
+    try {
+      const advisory = await evaluateFixtureResponse(fixture);
+      setAdvisoryResult({
+        ...advisory,
+        fixture_kind: kind,
+        source_status: 'fixture',
+        api_evaluation_status: 'advisory_api_evaluated_fixture',
+      });
+      setAdvisoryStatus('loaded');
+    } catch (err) {
+      setAdvisoryResult({
+        ...fixture,
+        fixture_kind: kind,
+        source_status: 'fixture',
+        fallback_reason: err?.message || 'Advisory API unavailable',
+      });
+      setAdvisoryStatus('fixture_fallback');
+      setAdvisoryError(err?.message || 'Advisory API unavailable');
+    }
+  }, []);
+
+  const runSelectedStationAdvisoryProposal = useCallback(async (mapping) => {
+    setAdvisoryStatus('loading');
+    setAdvisoryError('');
+    setAdvisoryLastKind('live_selected_station');
+    try {
+      const { advisory } = await evaluateSelectedStationProposal(mapping);
+      setAdvisoryResult(advisory);
+      setAdvisoryStatus('loaded');
+      const fallbackJobId = advisory?.fallback?.job_id || null;
+      setRequestedFallbackJobId(fallbackJobId || '');
+      writeFinalTwinUrlState({
+        audit_id: advisory.audit_id || null,
+        fallback_job_id: fallbackJobId,
+      });
+      if (fallbackJobId) {
+        try {
+          const job = await loadFallbackJob(fallbackJobId);
+          setFallbackJob(job);
+          setFallbackJobError('');
+        } catch (jobError) {
+          setFallbackJob(null);
+          setFallbackJobError(jobError?.message || 'Fallback job was queued but could not be loaded.');
+        }
+      } else {
+        setFallbackJob(null);
+        setFallbackJobError('');
+      }
+    } catch (err) {
+      setAdvisoryStatus(err?.mapping?.status || 'advisory_error');
+      setAdvisoryError(err?.message || 'Selected station advisory proposal could not be evaluated.');
+      const failedMapping = err?.mapping || mapping || null;
+      setAdvisoryResult((current) => ({
+        ...(current || {}),
+        source_status: 'live advisory',
+        api_evaluation_status: 'live_selected_station_error',
+        raw_request_body: err?.requestBody || failedMapping?.proposal || null,
+        raw_response_body: err?.payload || null,
+        error_message: err?.message || 'Selected station advisory proposal could not be evaluated.',
+        proposal_mapping: failedMapping ? {
+          status: failedMapping.status,
+          source_mode: failedMapping.source_mode,
+          scenario_id: failedMapping.scenario_id,
+          station_id: failedMapping.station_id,
+          snapshot_id: failedMapping.snapshot_id,
+          sequence_id: failedMapping.sequence_id,
+          area_id: failedMapping.area_id,
+          snapshot_source_kind: failedMapping.snapshot_source_kind,
+        } : current?.proposal_mapping,
+      }));
+    }
+  }, []);
+
+  const runEvCompanySchedule = useCallback(async (requestBody) => {
+    setAdvisoryStatus('loading');
+    setAdvisoryError('');
+    setAdvisoryLastKind('live_ev_company_schedule');
+    setFallbackJob(null);
+    setFallbackJobError('');
+    try {
+      const advisory = await evaluateEvCompanySchedule(requestBody);
+      setAdvisoryResult(advisory);
+      setAdvisoryStatus('loaded');
+      const fallbackJobId = advisory?.fallback?.job_id || null;
+      setRequestedFallbackJobId(fallbackJobId || '');
+      writeFinalTwinUrlState({
+        audit_id: advisory.audit_id || null,
+        fallback_job_id: fallbackJobId,
+      });
+      if (fallbackJobId) {
+        const job = await loadFallbackJob(fallbackJobId);
+        setFallbackJob(job);
+      }
+      return advisory;
+    } catch (error) {
+      setAdvisoryStatus('external_schedule_error');
+      setAdvisoryError(error?.message || 'EV-company schedule evaluation failed.');
+      throw error;
+    }
+  }, []);
+
+  const cancelSelectedFallback = useCallback(async () => {
+    const jobId = fallbackJob?.job_id || requestedFallbackJobId;
+    if (!jobId) return;
+    try {
+      const cancelled = await cancelFallbackJob(jobId);
+      setFallbackJob(cancelled);
+      setFallbackJobError('');
+    } catch (err) {
+      setFallbackJobError(err?.message || 'Fallback job cancellation failed.');
+    }
+  }, [fallbackJob?.job_id, requestedFallbackJobId]);
+
+  useEffect(() => {
+    if (!selectedStationAsset) return;
+    const presetKind = advisoryKindForDemoPreset(demoPreset);
+    const shouldAutoRun = demoPreset === 'advisory_fixture'
+      || demoPreset === 'advisory'
+      || demoPreset === 'ev_station_advisory'
+      || Boolean(presetKind);
+    if (!shouldAutoRun || advisoryLastKind) return;
+    runStationAdvisoryFixture(finalTwinUrlParam('advisory_kind') || presetKind || 'OK');
+  }, [advisoryLastKind, demoPreset, runStationAdvisoryFixture, selectedStationAsset]);
+
+  const selectedRegion = useMemo(
+    () => startup?.regionIndex?.find((region) => region.region_key === selectedRegionKey),
+    [startup, selectedRegionKey],
+  );
+  const selectedRegionPayload = loadedRegions[selectedRegionKey] || null;
+  useEffect(() => {
+    const localScenarios = selectedRegionPayload?.scenarios || [];
+    if (!selectedRegionKey || !localScenarios.length) return;
+    if (scenarioResolutionNotice?.ambiguity || ['ambiguous', 'unresolved', 'index_missing'].includes(scenarioResolutionNotice?.status)) return;
+    const selectedIsLocal = localScenarios.some((scenario) => scenario.scenario_id === selectedScenarioId);
+    if (selectedIsLocal) return;
+    const coverageMap = new Map();
+    (regionScenarioCoverage?.records || []).forEach((record) => {
+      const scenarioId = record?.resolved_scenario_id || record?.requested_scenario_id;
+      if (scenarioId) coverageMap.set(scenarioId, record);
+      if (record?.safe_scenario_id) coverageMap.set(record.safe_scenario_id, record);
+    });
+    const firstLocalScenario = [...localScenarios]
+      .sort((a, b) => compareScenariosByCoverage(a, b, coverageMap, { trainingBundle: bundleKey === 'empirical-balanced' }))[0];
+    if (firstLocalScenario) {
+      setSelectedScenarioId(firstLocalScenario.scenario_id);
+      setScenarioLoadStatus('loading');
+    }
+  }, [bundleKey, regionScenarioCoverage, scenarioResolutionNotice, selectedRegionKey, selectedRegionPayload, selectedScenarioId]);
+  const selectedScenario = useMemo(
+    () => (
+      selectedRegionPayload?.scenarios?.find((scenario) => scenario.scenario_id === selectedScenarioId)
+      || startup?.scenarioIndex?.find((scenario) => scenario.scenario_id === selectedScenarioId)
+      || null
+    ),
+    [selectedRegionPayload, startup, selectedScenarioId],
+  );
+  const refreshEvsideRecommendation = useCallback(async () => {
+    const stations = (selectedRegionPayload?.assets || []).filter((asset) => isPublicEvStation(asset));
+    if (!stations.length || !selectedScenarioId) {
+      const fallback = portableEvsideFallback('No candidate station/scenario context is loaded.');
+      setEvsideRecommendation(fallback);
+      setEvsideRecommendationRequest(null);
+      setEvsideRecommendationStatus('portable');
+      setEvsideRecommendationError('');
+      return fallback;
+    }
+    const request = buildEvsideRecommendationRequest({
+      selectedStation: selectedStationAsset,
+      stations,
+      scenarioId: selectedScenarioId,
+      timeIndex: currentStep,
+      advisoryResult,
+      sessionContext: stationTrace?.ledger_available
+        ? { mode: 'full_session_ledger', station_id: selectedStationAsset?.station_id || selectedStationAsset?.asset_id }
+        : { mode: stationTrace?.mode || 'trace_only' },
+    });
+    setEvsideRecommendationRequest(request);
+    setEvsideRecommendationStatus('loading');
+    setEvsideRecommendationError('');
+    try {
+      const response = await loadEvsideRecommendation(request);
+      setEvsideRecommendation(response);
+      setEvsideRecommendationStatus(response?.mode || 'loaded');
+      return response;
+    } catch (err) {
+      const fallback = portableEvsideFallback(err);
+      setEvsideRecommendation(fallback);
+      setEvsideRecommendationStatus('portable');
+      setEvsideRecommendationError(err?.message || 'EV-side recommendation API unavailable.');
+      return fallback;
+    }
+  }, [
+    advisoryResult,
+    currentStep,
+    selectedRegionPayload,
+    selectedScenarioId,
+    selectedStationAsset,
+    stationTrace,
+  ]);
+  useEffect(() => {
+    refreshEvsideRecommendation();
+  }, [refreshEvsideRecommendation]);
+  const selectEvsideRecommendedStation = useCallback((stationId) => {
+    const station = (selectedRegionPayload?.assets || []).find((asset) => (
+      String(asset.station_id || asset.asset_id || '') === String(stationId)
+    ));
+    if (!station) return;
+    setSelectedAsset({ asset: station });
+    writeFinalTwinUrlState({
+      object_type: 'ev_station',
+      object_id: station.station_id || station.asset_id,
+      station_id: station.station_id || station.asset_id,
+      station_tab: 'advisory',
+      tab: 'advisory',
+    });
+  }, [selectedRegionPayload]);
+  const selectedScenarioQa = useMemo(() => scenarioQaFlags(selectedScenario), [selectedScenario]);
+  const scenarioCoverageById = useMemo(() => {
+    const map = new Map();
+    (regionScenarioCoverage?.records || []).forEach((record) => {
+      const scenarioId = record?.resolved_scenario_id || record?.requested_scenario_id;
+      if (scenarioId) map.set(scenarioId, record);
+      if (record?.safe_scenario_id) map.set(record.safe_scenario_id, record);
+    });
+    return map;
+  }, [regionScenarioCoverage]);
+  const scenarioCandidateOptions = useMemo(() => {
+    const scenarios = startup?.scenarioIndex || [];
+    const localScenarios = selectedRegionPayload?.scenarios || [];
+    return [...(localScenarios.length ? localScenarios : scenarios.slice(0, 50))]
+      .sort((a, b) => compareScenariosByCoverage(a, b, scenarioCoverageById, { trainingBundle: bundleKey === 'empirical-balanced' }));
+  }, [bundleKey, startup, selectedRegionPayload, scenarioCoverageById]);
+  const scenarioOptions = useMemo(() => {
+    return scenarioCandidateOptions.filter((scenario) => scenarioMatchesCleanFilters(
+      scenario,
+      coverageForScenario(scenarioCoverageById, scenario),
+      scenarioFilters,
+      { trainingBundle: bundleKey === 'empirical-balanced' },
+    ));
+  }, [bundleKey, scenarioCandidateOptions, scenarioCoverageById, scenarioFilters]);
+  useEffect(() => {
+    if (!scenarioOptions.length) return;
+    if (scenarioResolutionNotice?.ambiguity || ['ambiguous', 'unresolved', 'index_missing'].includes(scenarioResolutionNotice?.status)) return;
+    if (scenarioOptions.some((scenario) => scenario.scenario_id === selectedScenarioId)) return;
+    setSelectedScenarioId(scenarioOptions[0].scenario_id);
+    setScenarioLoadStatus('loading');
+  }, [scenarioOptions, scenarioResolutionNotice, selectedScenarioId]);
+  useEffect(() => {
+    const objectType = String(finalTwinUrlParam('object_type') || '').toLowerCase();
+    const wantsStation = objectType === 'ev_station'
+      || ['ev_station', 'ev_station_advisory', 'raw', 'timeline'].includes(String(demoPreset || '').toLowerCase())
+      || Boolean(finalTwinUrlParam('station_id'));
+    if (!wantsStation || !selectedRegionPayload?.assets?.length) return;
+    const requestedId = finalTwinUrlParam('object_id') || finalTwinUrlParam('station_id') || finalTwinUrlParam('asset_id');
+    const stationMatches = (station) => {
+      if (!requestedId) return false;
+      const id = String(requestedId);
+      return [
+        station.station_id,
+        station.asset_id,
+        station.synthetic_asset_placement_id,
+        station.synthetic_bus_id,
+        station.asset_pcc_synthetic_bus_id,
+      ].some((value) => String(value || '') === id);
+    };
+    const currentStation = selectedAsset?.asset && isPublicEvStation(selectedAsset.asset) ? selectedAsset.asset : null;
+    if (currentStation && (!requestedId || stationMatches(currentStation))) return;
+    const station = selectedRegionPayload.assets.find((asset) => isPublicEvStation(asset) && stationMatches(asset))
+      || selectedRegionPayload.assets.find((asset) => isPublicEvStation(asset));
+    if (!station) return;
+    const loadMaps = assetLoadMaps(selectedRegionPayload.loads);
+    const assetKeys = [station.asset_id, station.synthetic_bus_id, station.simbench_node_id, station.asset_pcc_synthetic_bus_id];
+    const load = firstById(loadMaps.totals, assetKeys);
+    const componentKey = assetKeys.map((key) => String(key || '')).find((key) => loadMaps.components.has(key));
+    const components = componentKey ? loadMaps.components.get(componentKey) || [] : [];
+    setSelectedAsset({ asset: station, load, components });
+    if (roleMode === 'ev_operator' && workspaceView !== 'ev') {
+      setWorkspaceView('ev');
+    }
+  }, [demoPreset, roleMode, selectedAsset, selectedRegionPayload, workspaceView]);
+  const scenarioLoadMatches = scenarioLoad
+    && scenarioLoad.scenario_id === selectedScenarioId
+    && scenarioLoad.ukpn_region_id === selectedRegion?.ukpn_region_id;
+  const selectedScenarioTruth = useMemo(() => scenarioTruthFor(selectedScenario, {
+    trainingBundle: bundleKey === 'empirical-balanced',
+    supportLoaded: scenarioLoadStatus === 'loaded' && scenarioLoadMatches,
+    supportReplayLoaded: scenarioLoadStatus === 'loaded' && scenarioLoadMatches && scenarioHasSolvedPfReplay(scenarioLoad),
+  }), [bundleKey, scenarioLoad, scenarioLoadMatches, scenarioLoadStatus, selectedScenario]);
+  const regionOptions = useMemo(() => {
+    const globalScenarios = startup?.scenarioIndex || [];
+    const hasGlobalPolicy = globalScenarios.some((scenario) => Object.prototype.hasOwnProperty.call(scenario, 'dashboard_primary'));
+    const globalMatches = new Set(
+      globalScenarios
+        .filter((scenario) => scenarioMatchesCleanFilters(
+          scenario,
+          Object.prototype.hasOwnProperty.call(scenario, 'dashboard_primary') ? scenario : null,
+          scenarioFilters,
+          { trainingBundle: bundleKey === 'empirical-balanced' },
+        ))
+      .map((scenario) => scenario.region_key),
+    );
+    const query = regionSearch.trim().toLowerCase();
+    return [...(startup?.regionIndex || [])]
+      .filter((region) => Number(region.public_station_count || 0) > 0)
+      .filter((region) => !hasGlobalPolicy || globalMatches.has(region.region_key))
+      .filter((region) => !query || [
+        region.region_key,
+        region.ukpn_region_id,
+        region.secondary_area_id,
+        regionDisplayCode(region),
+      ].some((value) => String(value || '').toLowerCase().includes(query)))
+      .sort((a, b) => (
+        compareRegionsByDisplayCode(a, b)
+        || Number(b.scenario_count || 0) - Number(a.scenario_count || 0)
+        || Number(b.public_station_count || 0) - Number(a.public_station_count || 0)
+        || Number(b.depot_count || 0) - Number(a.depot_count || 0)
+      ));
+  }, [bundleKey, regionSearch, scenarioFilters, startup]);
+  const selectedScenarioSeries = useMemo(
+    () => (scenarioLoadMatches ? scenarioTimeSeries(scenarioLoad) : []),
+    [scenarioLoad, scenarioLoadMatches],
+  );
+  const selectedScenarioMetrics = useMemo(
+    () => (scenarioLoadMatches ? scenarioMetricSeries(scenarioLoad) : []),
+    [scenarioLoad, scenarioLoadMatches],
+  );
+  const selectedTopologyMetadata = useMemo(
+    () => topologyMetadataFor(scenarioLoad, selectedScenario, startup?.summary || {}),
+    [scenarioLoad, selectedScenario, startup],
+  );
+  const selectedScenarioGlobal = useMemo(
+    () => scenarioGlobalScopeFor(scenarioLoad, selectedScenario, selectedScenarioMetrics),
+    [scenarioLoad, selectedScenario, selectedScenarioMetrics],
+  );
+  const selectedScenarioStep = selectedScenarioSeries.find((row) => Number(row.step) === Number(currentStep));
+  const selectedMetricStep = selectedScenarioMetrics.find((row) => Number(row.step) === Number(currentStep));
+  const selectedStepMaps = useMemo(
+    () => (scenarioLoadMatches ? scenarioStepMaps(scenarioLoad, currentStep) : emptyStepMaps()),
+    [scenarioLoad, scenarioLoadMatches, currentStep],
+  );
+  const scenarioChartSourceKind = scenarioChartSourceKindFor({
+    bundleKey,
+    scenarioLoadStatus,
+    scenarioLoadMatches,
+    scenarioLoad,
+    scenarioCoverage,
+  });
+  const scenarioChartEmptyReason = scenarioChartEmptyReasonFor({
+    bundleKey,
+    scenarioLoadStatus,
+    scenarioLoadError,
+    scenarioResolutionNotice,
+    scenarioCoverage,
+    scenarioCoverageError,
+  });
+  const selectedDetail = useMemo(() => {
+    if (!selectedAsset) return null;
+    if (selectedAsset.area) {
+      return {
+        area: selectedAsset.area,
+        serverObjectDetail: objectDetail,
+        objectDetailStatus,
+        metricSeries: selectedScenarioMetrics,
+        scenarioGlobal: selectedScenarioGlobal,
+        topologyMetadata: selectedTopologyMetadata,
+        areaDetail,
+        scenarioLoadStatus,
+        scenarioLoadError,
+        scenarioChartSourceKind,
+        scenarioChartEmptyReason,
+        currentStep,
+      };
+    }
+    if (selectedAsset.bus) {
+      const bus = selectedAsset.bus;
+      const timeSeries = busScenarioSeries(scenarioLoad, bus.synthetic_bus_id);
+      const rawNodeRows = (scenarioLoad?.raw_tables?.pf_node_labels || []).filter((row) => String(row.node_id || row.synthetic_bus_id || '') === String(bus.synthetic_bus_id));
+      const compactNodeRows = (scenarioLoad?.bus_step_results || []).filter((row) => String(row.node_id || row.synthetic_bus_id || '') === String(bus.synthetic_bus_id));
+      const rawInjectionRows = scenarioInjectionRows(scenarioLoad)
+        .map(normalizeInjectionRow)
+        .filter((row) => rowNodeId(row) === String(bus.synthetic_bus_id));
+      return {
+        bus,
+        serverObjectDetail: objectDetail,
+        objectDetailStatus,
+        busStepLoad: selectedStepMaps.busTotals.get(String(bus.synthetic_bus_id)),
+        busResult: selectedStepMaps.busResults.get(String(bus.synthetic_bus_id)),
+        timeSeries,
+        metricSeries: selectedScenarioMetrics,
+        selectedBusScope: selectedBusScopeFor(bus, timeSeries, currentStep),
+        localNetwork: localNetworkScopeFor(scenarioLoad, { bus }),
+        scenarioGlobal: selectedScenarioGlobal,
+        topologyMetadata: selectedTopologyMetadata,
+        areaDetail,
+        rawTopologyRecord: findAreaTableRow(areaDetail, 'electrical_nodes', (row) => String(row.electrical_node_id || '') === String(bus.synthetic_bus_id)),
+        rawScenarioRecords: { pf_node_labels: rawNodeRows.length ? rawNodeRows : compactNodeRows, injections: rawInjectionRows },
+        scenarioLoadStatus,
+        scenarioLoadError,
+        scenarioChartSourceKind,
+        scenarioChartEmptyReason,
+        currentStep,
+      };
+    }
+    if (selectedAsset.edge) {
+      const edge = selectedAsset.edge;
+      const edgeId = String(edge.synthetic_cable_id || edge.electrical_edge_id || '');
+      const rawEdgeRows = (scenarioLoad?.raw_tables?.pf_edge_labels || []).filter((row) => String(row.edge_id || row.synthetic_cable_id || '') === edgeId);
+      const compactEdgeRows = (scenarioLoad?.line_step_results || []).filter((row) => String(row.edge_id || row.synthetic_cable_id || '') === edgeId);
+      return {
+        edge,
+        serverObjectDetail: objectDetail,
+        objectDetailStatus,
+        metricSeries: selectedScenarioMetrics,
+        scenarioGlobal: selectedScenarioGlobal,
+        topologyMetadata: selectedTopologyMetadata,
+        areaDetail,
+        rawTopologyRecord: findAreaTableRow(areaDetail, 'electrical_edges', (row) => String(row.electrical_edge_id || '') === edgeId),
+        rawScenarioRecords: { line_step_results: rawEdgeRows.length ? rawEdgeRows : compactEdgeRows },
+        scenarioLoadStatus,
+        scenarioLoadError,
+        scenarioChartSourceKind,
+        scenarioChartEmptyReason,
+        currentStep,
+      };
+    }
+    if (selectedAsset.transformer) {
+      const transformer = selectedAsset.transformer;
+      const transformerId = String(transformer.synthetic_transformer_link_id || transformer.transformer_id || transformer.trafo_ref || '');
+      const rawTrafoRows = (scenarioLoad?.trafo_step_results || []).filter((row) => (
+        String(row.synthetic_transformer_link_id || row.transformer_id || row.trafo_ref || row.line_ref || '') === transformerId
+      ));
+      return {
+        edge: {
+          ...transformer,
+          synthetic_cable_id: transformer.synthetic_transformer_link_id || transformerId,
+          edge_type: 'transformer_link',
+          route_length_km: 0,
+          max_i_ka: transformer.rated_power_mva,
+        },
+        serverObjectDetail: objectDetail,
+        objectDetailStatus,
+        metricSeries: selectedScenarioMetrics,
+        scenarioGlobal: selectedScenarioGlobal,
+        topologyMetadata: selectedTopologyMetadata,
+        areaDetail,
+        rawTopologyRecord: findAreaTableRow(areaDetail, 'transformer_links', (row) => String(row.synthetic_transformer_link_id || '') === transformerId),
+        rawScenarioRecords: { line_step_results: rawTrafoRows },
+        scenarioLoadStatus,
+        scenarioLoadError,
+        scenarioChartSourceKind,
+        scenarioChartEmptyReason,
+        currentStep,
+      };
+    }
+    if (selectedAsset.asset) {
+      const asset = selectedAsset.asset;
+      const assetKeys = uniqueNonEmpty([asset.asset_id, asset.synthetic_bus_id, asset.simbench_node_id, asset.asset_pcc_synthetic_bus_id]);
+      const exactTimeSeries = assetScenarioSeries(scenarioLoad, assetKeys);
+      const frontendAssetTrace = selectedAssetTraceFor(asset, scenarioLoad, exactTimeSeries);
+      const fallbackSessionSummary = sessionTraceSummary(frontendAssetTrace, scenarioLoad);
+      const fallbackStationTrace = isPublicEvStation(asset)
+        ? stationTraceResponseFromFallback(asset, frontendAssetTrace, fallbackSessionSummary, scenarioLoadStatus, scenarioLoadError)
+        : null;
+      const resolvedStationTraceResponse = isPublicEvStation(asset) ? (stationTrace || fallbackStationTrace) : null;
+      const selectedAssetTrace = isPublicEvStation(asset)
+        ? traceFromStationTraceResponse(resolvedStationTraceResponse, frontendAssetTrace)
+        : frontendAssetTrace;
+      const resolvedSessionSummary = isPublicEvStation(asset)
+        ? sessionSummaryFromStationTraceResponse(resolvedStationTraceResponse, fallbackSessionSummary)
+        : fallbackSessionSummary;
+      const timeSeries = selectedAssetTrace.timeSeries;
+      const resolvedBusIds = assetBusIds(asset, selectedAssetTrace);
+      const assetIds = new Set(uniqueNonEmpty([asset.asset_id, asset.synthetic_bus_id, asset.simbench_node_id, asset.asset_pcc_synthetic_bus_id, ...traceBusIds(selectedAssetTrace)]));
+      const rawInjections = selectedAssetTrace.rows.length
+        ? selectedAssetTrace.rows
+        : (scenarioLoad?.node_step_loads || []).filter((row) => assetIds.has(String(row.simbench_node_id || row.asset_id || '')));
+      const traceCurrentRow = timeSeries.find((row) => Number(row.step) === Number(currentStep));
+      const traceStepRows = selectedAssetTrace.rows.filter((row) => Number(row.step ?? row.time_index) === Number(currentStep));
+      const exactStepComponents = selectedStepMaps.assetComponents.get(String(asset.asset_id)) || [];
+      const assetScope = selectedAssetScopeFor(asset, timeSeries, currentStep, {
+        status: scenarioLoadStatus,
+        error: scenarioLoadError,
+        matches: scenarioLoadMatches,
+        trace: selectedAssetTrace,
+      });
+      const advisoryProposalMapping = isPublicEvStation(asset)
+        ? buildSelectedStationAdvisoryProposal({
+            asset,
+            regionKey: selectedRegionKey,
+            scenarioId: selectedScenarioId,
+            timeIndex: currentStep,
+            stationTraceResponse: resolvedStationTraceResponse,
+            selectedAssetScope: assetScope,
+            scenarioLoad,
+            advisoryContext,
+          })
+        : null;
+      return {
+        asset,
+        serverObjectDetail: objectDetail,
+        objectDetailStatus,
+        load: selectedAsset.load,
+        components: selectedAsset.components || [],
+        stepLoad: firstById(selectedStepMaps.assetTotals, assetKeys) || firstById(selectedStepMaps.nodeTotals, assetKeys) || traceCurrentRow,
+        stepComponents: exactStepComponents.length ? exactStepComponents : traceStepRows,
+        nodeStepLoad: firstById(selectedStepMaps.nodeTotals, assetKeys) || firstById(selectedStepMaps.busTotals, resolvedBusIds) || traceCurrentRow,
+        busResult: firstById(selectedStepMaps.busResults, resolvedBusIds),
+        timeSeries,
+        metricSeries: selectedScenarioMetrics,
+        selectedAssetScope: assetScope,
+        selectedAssetTrace,
+        sessionTraceSummary: resolvedSessionSummary,
+        stationTraceResponse: resolvedStationTraceResponse,
+        stationTraceStatus,
+        stationTraceError,
+        advisoryResult,
+        advisoryStatus,
+        advisoryError,
+        advisoryProposalMapping,
+        advisoryContext,
+        advisoryContextStatus,
+        advisoryContextError,
+        localNetwork: localNetworkScopeFor(scenarioLoad, { asset, trace: selectedAssetTrace }),
+        scenarioGlobal: selectedScenarioGlobal,
+        topologyMetadata: selectedTopologyMetadata,
+        areaDetail,
+        rawTopologyRecord: findAreaTableRow(areaDetail, 'service_terminals', (row) => String(row.service_terminal_id || '') === String(asset.asset_id || asset.synthetic_bus_id)),
+        rawScenarioRecords: { injections: rawInjections },
+        scenarioLoadStatus,
+        scenarioLoadError,
+        scenarioChartSourceKind,
+        scenarioChartEmptyReason,
+        currentStep,
+      };
+    }
+    return null;
+  }, [advisoryContext, advisoryContextError, advisoryContextStatus, advisoryError, advisoryResult, advisoryStatus, areaDetail, currentStep, objectDetail, objectDetailStatus, scenarioChartEmptyReason, scenarioChartSourceKind, scenarioLoad, scenarioLoadError, scenarioLoadMatches, scenarioLoadStatus, selectedAsset, selectedRegionKey, selectedScenarioGlobal, selectedScenarioId, selectedScenarioMetrics, selectedStepMaps, selectedTopologyMetadata, stationTrace, stationTraceError, stationTraceStatus]);
+  const handleBundleChange = useCallback((nextBundleKey) => {
+    const resolved = setFinalTwinBundleKey(nextBundleKey);
+    setBundleKeyState(resolved);
+    const url = new URL(window.location.href);
+    url.searchParams.set('twin', resolved);
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  }, []);
+  const handleScenarioChange = useCallback((scenarioId) => {
+    setSelectedScenarioId(scenarioId);
+    setScenarioResolutionNotice(null);
+    setCurrentStep(0);
+    setSelectedAsset(null);
+    setScenarioLoad(null);
+    setScenarioLoadStatus('loading');
+    const scenario = startup?.scenarioIndex?.find((item) => item.scenario_id === scenarioId);
+    if (scenario?.region_key) setSelectedRegionKey(scenario.region_key);
+    writeFinalTwinUrlState({ scenario: scenarioId, region: scenario?.region_key || selectedRegionKey, step: 0 });
+  }, [selectedRegionKey, startup]);
+  const handleScenarioFilterChange = useCallback((key, value) => {
+    setScenarioFilterDraft((current) => ({
+      ...current,
+      [key]: key === 'search' ? String(value || '') : (value || 'all'),
+    }));
+  }, []);
+  const applyScenarioFilters = useCallback(() => {
+    const next = { ...scenarioFilterDraft };
+    setScenarioFilters(next);
+    writeFinalTwinUrlState({
+      scenario_search: next.search || null,
+      scenario_filter: next.readiness === SCENARIO_FILTER_DEFAULTS.readiness ? null : next.readiness,
+      ev_bucket: next.evBucket === 'all' ? null : next.evBucket,
+      area_stress: next.areaStress === 'all' ? null : next.areaStress,
+      scenario_stress: next.scenarioStress === 'all' ? null : next.scenarioStress,
+      scenario_class: next.scenarioClass === 'all' ? null : next.scenarioClass,
+      family_type: next.familyType === 'all' ? null : next.familyType,
+    });
+  }, [scenarioFilterDraft]);
+  const resetScenarioFilters = useCallback(() => {
+    const next = { ...SCENARIO_FILTER_DEFAULTS };
+    setScenarioFilterDraft(next);
+    setScenarioFilters(next);
+    setRegionSearch('');
+    writeFinalTwinUrlState({
+      scenario_search: null,
+      scenario_filter: null,
+      ev_bucket: null,
+      area_stress: null,
+      scenario_stress: null,
+      scenario_class: null,
+      family_type: null,
+    });
+  }, []);
+  const handleRegionChange = useCallback((regionKey) => {
+    setSelectedRegionKey(regionKey);
+    setSelectedAsset(null);
+    setScenarioLoad(null);
+    setScenarioLoadStatus('loading');
+    const localScenarios = loadedRegions[regionKey]?.scenarios || [];
+    const scenario = [...(localScenarios.length ? localScenarios : startup?.scenarioIndex || [])]
+      .filter((item) => item.region_key === regionKey)
+      .filter((item) => scenarioMatchesCleanFilters(
+        item,
+        Object.prototype.hasOwnProperty.call(item, 'dashboard_primary') ? item : null,
+        scenarioFilters,
+        { trainingBundle: bundleKey === 'empirical-balanced' },
+      ))
+      .sort((a, b) => compareScenariosByTruth(a, b, { trainingBundle: bundleKey === 'empirical-balanced' }))[0];
+    if (scenario) {
+      setSelectedScenarioId(scenario.scenario_id);
+    } else {
+      setSelectedScenarioId('');
+      setScenarioLoadStatus('unavailable');
+    }
+    setCurrentStep(0);
+    writeFinalTwinUrlState({ region: regionKey, scenario: scenario?.scenario_id || null, step: 0 });
+  }, [bundleKey, loadedRegions, scenarioFilters, startup]);
+  useEffect(() => {
+    if (!regionOptions.length || regionOptions.some((region) => region.region_key === selectedRegionKey)) return;
+    handleRegionChange(regionOptions[0].region_key);
+  }, [handleRegionChange, regionOptions, selectedRegionKey]);
+  const handleWorkspaceViewChange = useCallback((workspaceKey) => {
+    setWorkspaceView(workspaceKey);
+    writeFinalTwinUrlState({ workspace: workspaceKey });
+  }, []);
+  const handleStepChange = useCallback((step) => {
+    setCurrentStep(step);
+    writeFinalTwinUrlState({ step });
+  }, []);
+  const handleRoleModeChange = useCallback((nextRoleMode) => {
+    const nextConfig = ROLE_MODES[nextRoleMode];
+    if (!nextConfig || nextConfig.disabled) return;
+    if (!canUseRoleMode(nextRoleMode, hasPermission)) return;
+    const nextOptions = workspaceOptionsForRole(nextRoleMode, hasPermission);
+    const preferredWorkspace = nextOptions.find((item) => item.key === nextConfig.defaultWorkspace) || nextOptions[0];
+    setRoleMode(nextRoleMode);
+    writeRoleModeToUrl(nextRoleMode);
+    if (preferredWorkspace) {
+      setWorkspaceView(preferredWorkspace.key);
+      writeFinalTwinUrlState({ role: nextRoleMode, workspace: preferredWorkspace.key, demo: null });
+    }
+    applyViewScope(nextConfig.defaultViewScope || 'scenario');
+    if (nextRoleMode === 'ev_operator') setTheme((current) => (current === 'dark' ? 'ev-provider-light' : current));
+    if (nextRoleMode === 'admin') setTheme((current) => (current === 'ev-provider-light' ? 'dark' : current));
+  }, [applyViewScope, hasPermission]);
+
+  const activeChunks = useMemo(
+    () => Object.entries(loadedRegions)
+      .filter(([key]) => key === selectedRegionKey || (viewScope !== 'scenario' && visibleRegionKeys.includes(key)))
+      .slice(0, viewScope === 'engineering' ? 16 : viewScope === 'evArea' ? 8 : 1)
+      .map(([key, payload]) => ({ key, payload })),
+    [loadedRegions, selectedRegionKey, visibleRegionKeys, viewScope],
+  );
+
+  const center = useMemo(() => {
+    if (selectedRegion?.latitude && selectedRegion?.longitude) {
+      return [Number(selectedRegion.latitude), Number(selectedRegion.longitude)];
+    }
+    const region = startup?.regionIndex?.find((item) => Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)));
+    return region ? [Number(region.latitude), Number(region.longitude)] : [51.5074, -0.1278];
+  }, [startup, selectedRegion]);
+
+  if (error) {
+    return (
+      <Layout healthState={{ label: 'Final Twin Error', accent: '#ef4444' }}>
+        <div className="error-container">
+          <h2>Final Twin payload failed to load</h2>
+          <p>{error}</p>
+          <p>Run <code>python scripts/build_latest_dashboard_payloads.py</code> from the project root, then reload.</p>
+        </div>
+      </Layout>
+    );
+  }
+
+  if (!startup) {
+    return (
+      <Layout healthState={{ label: 'Loading Final Twin', accent: '#bdf4ff' }}>
+        <div className="loading-container">
+          <div className="loading-spinner"></div>
+          <p>Loading final twin manifest and region index...</p>
+        </div>
+      </Layout>
+    );
+  }
+
+  const { manifest, summary, regionIndex } = startup;
+  const healthState = {
+    label: selectedScenario?.overall_tier ? tierLabel(selectedScenario.overall_tier) : summary.readiness_tier || 'Final Twin',
+    accent: selectedScenario?.overall_tier ? tierAccent(selectedScenario.overall_tier) : summary.readiness_tier === 'research_ready' ? '#22c55e' : '#f59e0b',
+    bundleLabel: `${bundleInfo.label} | ${manifest.payload_version}`,
+    networkId: selectedRegion ? regionDisplayCode(selectedRegion) : summary.topology_source,
+    scenarioId: selectedScenario?.scenario_family
+      ? `${selectedScenario.scenario_family} / ${regionDisplayCode(selectedRegion)}`
+      : (selectedScenarioId ? formatDisplayId(selectedScenarioId, 'scenario') : (summary.scenario_count ? `${summary.scenario_count} scenarios` : '')),
+  };
+  const currentBusRows = (scenarioLoadMatches ? scenarioLoad?.bus_step_results || [] : [])
+    .filter((row) => Number(row.step) === Number(currentStep));
+  const currentLineRows = (scenarioLoadMatches ? scenarioLoad?.line_step_results || [] : [])
+    .filter((row) => Number(row.step) === Number(currentStep));
+  const currentTrafoRows = (scenarioLoadMatches ? scenarioLoad?.trafo_step_results || [] : [])
+    .filter((row) => Number(row.step) === Number(currentStep));
+  const currentMinVoltage = currentBusRows.reduce((minValue, row) => {
+    const value = Number(row.vm_pu);
+    return Number.isFinite(value) ? Math.min(minValue, value) : minValue;
+  }, Number.POSITIVE_INFINITY);
+  const currentMaxLineLoading = currentLineRows.reduce((maxValue, row) => {
+    const value = Number(row.loading_percent);
+    return Number.isFinite(value) ? Math.max(maxValue, value) : maxValue;
+  }, 0);
+  const currentMaxTrafoLoading = currentTrafoRows.reduce((maxValue, row) => {
+    const value = Number(row.loading_percent);
+    return Number.isFinite(value) ? Math.max(maxValue, value) : maxValue;
+  }, 0);
+  const currentActiveMw = coalesceFinite(
+    selectedMetricStep?.injected_mw,
+    finiteNumber(selectedScenarioStep?.active_power_kw) === null
+      ? null
+      : finiteNumber(selectedScenarioStep?.active_power_kw) / 1000,
+    0,
+  );
+  const currentReactiveMvar = coalesceFinite(
+    selectedMetricStep?.injected_mvar,
+    finiteNumber(selectedScenarioStep?.reactive_power_kvar) === null
+      ? null
+      : finiteNumber(selectedScenarioStep?.reactive_power_kvar) / 1000,
+    0,
+  );
+  const peakActiveMw = Math.max(
+    ...selectedScenarioMetrics.map((row) => Number(row.injected_mw || 0)),
+    ...selectedScenarioSeries.map((row) => Number(row.active_power_kw || 0) / 1000),
+    0,
+  );
+  const panelIsFullscreen = panelMode === 'map';
+  const mapCardClass = panelIsFullscreen
+    ? 'fixed inset-4 z-[2400] flex flex-col rounded-3xl border border-[#424655]/40 bg-[#151a22] p-5 shadow-[0_28px_90px_rgba(0,0,0,0.7)]'
+    : 'rounded-3xl border border-[#424655]/25 bg-[#151a22] p-5 shadow-[0_20px_60px_rgba(0,0,0,0.3)]';
+  const mapCanvasClass = panelIsFullscreen
+    ? 'relative mt-4 min-h-0 flex-1 overflow-hidden rounded-2xl border border-[#424655]/25 bg-[#080b10]'
+    : 'relative mt-4 h-[620px] overflow-hidden rounded-2xl border border-[#424655]/25 bg-[#080b10]';
+
+  return (
+    <Layout healthState={healthState}>
+      <div
+        className={`final-twin-shell final-twin-theme-${theme}${videoMode ? ' final-twin-video-mode' : ''} flex flex-col gap-6 pb-28 text-[#dfe2eb]`}
+        style={finalTwinThemeVars(theme)}
+      >
+        <section className="rounded-3xl border border-[#424655]/20 bg-gradient-to-br from-[#151a22] via-[#151a22] to-[#10141a] p-6 shadow-[0_20px_60px_rgba(0,0,0,0.28)]">
+          <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+            <div className="max-w-5xl">
+              <div className="text-[10px] font-black uppercase tracking-[0.24em] text-[#bdf4ff]">{bundleInfo.label}</div>
+              <h1 className="mt-2 text-2xl font-black leading-tight">{summary.title || 'UKPN/LPN representative operator grid'}</h1>
+              <p className="mt-3 text-sm leading-relaxed text-[#c8d0e6]">
+                Pick an EV/depot area, choose a scenario, and the dashboard loads only the visible or selected
+                region chunk before fetching area details and scenario load traces on demand.
+              </p>
+              {!videoMode && (
+                <p className="mt-2 text-[11px] leading-relaxed text-[#93a3bd]">
+                  {summary.source_truth_caveat || selectedTopologyMetadata.source_truth_caveat}
+                </p>
+              )}
+            </div>
+            <div className="grid min-w-[360px] grid-cols-3 gap-2 text-xs xl:grid-cols-4">
+              <Stat label="Regions" value={number(summary.region_count)} />
+              <Stat label="Scenarios" value={number(summary.scenario_count)} />
+              <Stat label="SAFE" value={number(summary.class_distribution?.SAFE)} />
+              <Stat label="VIOLATION" value={number(summary.class_distribution?.VIOLATION)} />
+              <Stat label="NEAR" value={number(summary.class_distribution?.NEAR)} />
+              <Stat label="INFEASIBLE" value={number(summary.class_distribution?.INFEASIBLE)} />
+              <Stat label="Cables" value={number(summary.cable_count)} />
+              <Stat label="Nodes" value={number(summary.node_count || summary.totals?.topology_nodes)} />
+            </div>
+          </div>
+
+          <RoleCommandBar
+            roleMode={roleMode}
+            onRoleModeChange={handleRoleModeChange}
+            auth={auth}
+          />
+
+          <div className="mt-6 rounded-2xl border border-[#424655]/20 bg-[#111620]/75 p-4">
+            <div className="mb-4 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+              <div className="flex flex-wrap gap-2">
+                {getVisibleFinalTwinBundles().map((bundle) => (
+                  <SegmentedButton key={bundle.key} active={bundleKey === bundle.key} onClick={() => handleBundleChange(bundle.key)}>
+                    {bundle.label}
+                  </SegmentedButton>
+                ))}
+                {workspaceOptions.map(({ key, label }) => (
+                  <SegmentedButton key={key} active={workspaceView === key} onClick={() => handleWorkspaceViewChange(key)}>
+                    {label}
+                  </SegmentedButton>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-[10px] font-black uppercase tracking-[0.18em] text-[#7f8aa3]">
+                  {roleConfig.label} view
+                </span>
+                <select
+                  value={theme}
+                  onChange={(event) => setTheme(event.target.value)}
+                  className="rounded-xl border border-[#424655]/40 bg-[#30343d] px-3 py-2 text-xs font-semibold text-[#eaffff] outline-none"
+                >
+                  <option value="dark">Dark operator</option>
+                  <option value="light">Light operator</option>
+                  <option value="high-contrast">High contrast</option>
+                  <option value="ev-provider-light">EV provider light</option>
+                </select>
+              </div>
+            </div>
+            <div className="grid gap-4 xl:grid-cols-[1.35fr_1.1fr_auto]">
+              <div className="grid gap-3 md:grid-cols-2">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-black uppercase tracking-[0.18em] text-[#7f8aa3]">Jump To EV / Depot Area</label>
+                  <label className="flex min-h-9 items-center gap-2 rounded-lg border border-[#424655]/40 bg-[#20242d] px-2 text-[11px] font-semibold text-[#eaffff]">
+                    <Search size={14} aria-hidden="true" className="shrink-0 text-[#93a3bd]" />
+                    <span className="sr-only">Search EV areas</span>
+                    <input
+                      value={regionSearch}
+                      onChange={(event) => setRegionSearch(event.target.value)}
+                      placeholder="Search area code..."
+                      className="min-w-0 flex-1 bg-transparent py-1.5 outline-none placeholder:text-[#64748b]"
+                    />
+                    {regionSearch ? (
+                      <button type="button" onClick={() => setRegionSearch('')} className="rounded p-1 text-[#93a3bd] hover:bg-[#424655]/30">
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    ) : null}
+                  </label>
+                  <select
+                    value={selectedRegionKey}
+                    onChange={(event) => handleRegionChange(event.target.value)}
+                    className="rounded-xl border border-[#424655]/40 bg-[#30343d] px-3 py-2 text-xs font-semibold text-[#eaffff] outline-none"
+                  >
+                    {!regionOptions.length ? <option value="">No EV areas match</option> : null}
+                    {regionOptions.map((region) => (
+                      <option key={region.region_key} value={region.region_key}>
+                        {regionDisplayCode(region)} | EV {number(region.public_station_count)} | assets {number(region.asset_count)} | scenarios {number(region.scenario_count)}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-[10px] font-bold text-[#93a3bd]">
+                    {number(regionOptions.length)} EV areas match the applied scenario filters
+                  </span>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <label className="text-[10px] font-black uppercase tracking-[0.18em] text-[#7f8aa3]">Scenario</label>
+                    <ScenarioTruthChip truth={selectedScenarioTruth} coverage={scenarioCoverage} compact />
+                  </div>
+                  <select
+                    value={selectedScenarioId}
+                    onChange={(event) => handleScenarioChange(event.target.value)}
+                    className="rounded-xl border border-[#424655]/40 bg-[#30343d] px-3 py-2 text-xs font-semibold text-[#eaffff] outline-none"
+                  >
+                    {!scenarioOptions.length ? <option value="">No scenarios match applied filters</option> : null}
+                    {scenarioOptions.map((scenario) => (
+                      <option key={scenario.scenario_id} value={scenario.scenario_id}>
+                        {coverageForScenario(scenarioCoverageById, scenario) ? scenarioCoverageLabel(coverageForScenario(scenarioCoverageById, scenario)?.status) : scenarioTruthOptionLabel(scenario, { trainingBundle: bundleKey === 'empirical-balanced' })} | {scenario.scenario_family} | {scenario.overall_tier} | severity {stressDisplay(scenario)} | {thermalMultiple(scenario)}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold text-[#a8b3cf]">
+                    <span className="rounded-full border border-[#bdf4ff]/20 bg-[#bdf4ff]/8 px-2 py-1 text-[#bdf4ff]">
+                      {number(scenarioOptions.length)} shown / {number(scenarioCandidateOptions.length)} local
+                    </span>
+                    {scenarioFilters.search && scenarioOptions.length === 0 ? (
+                      <span className="rounded-full border border-[#64748b]/35 bg-[#64748b]/10 px-2 py-1 text-[#cbd5e1]">
+                        No scenarios match “{scenarioFilters.search}”
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="grid gap-2 md:grid-cols-3 xl:grid-cols-6">
+                    <label className="flex min-h-9 items-center gap-2 rounded-lg border border-[#424655]/40 bg-[#20242d] px-2 text-[11px] font-semibold text-[#eaffff] md:col-span-3 xl:col-span-2">
+                      <Search size={14} aria-hidden="true" className="shrink-0 text-[#93a3bd]" />
+                      <span className="sr-only">Search scenarios</span>
+                      <input
+                        value={scenarioFilterDraft.search}
+                        onChange={(event) => handleScenarioFilterChange('search', event.target.value)}
+                        placeholder="Search ID, family, class..."
+                        className="min-w-0 flex-1 bg-transparent py-1.5 outline-none placeholder:text-[#64748b]"
+                      />
+                      {scenarioFilterDraft.search ? (
+                        <button
+                          type="button"
+                          onClick={() => handleScenarioFilterChange('search', '')}
+                          className="rounded p-1 text-[#93a3bd] hover:bg-[#424655]/30 hover:text-[#eaffff]"
+                          title="Clear scenario search"
+                        >
+                          <X size={13} aria-hidden="true" />
+                        </button>
+                      ) : null}
+                    </label>
+                    <select
+                      aria-label="Scenario readiness filter"
+                      value={scenarioFilterDraft.readiness}
+                      onChange={(event) => handleScenarioFilterChange('readiness', event.target.value)}
+                      className="rounded-lg border border-[#424655]/40 bg-[#20242d] px-2 py-1.5 text-[11px] font-semibold text-[#eaffff] outline-none"
+                    >
+                      <option value="dashboard_primary">PF chart-ready</option>
+                      <option value="live_advisory_ready">Live advisory-ready</option>
+                      <option value="opf_bridge_candidate">OPF bridge candidate</option>
+                      {roleMode === 'admin' ? <option value="summary_research_only">Summary/research</option> : null}
+                      {roleMode === 'admin' ? <option value="all_admin">All Admin</option> : null}
+                    </select>
+                    <select
+                      aria-label="EV count filter"
+                      value={scenarioFilterDraft.evBucket}
+                      onChange={(event) => handleScenarioFilterChange('evBucket', event.target.value)}
+                      className="rounded-lg border border-[#424655]/40 bg-[#20242d] px-2 py-1.5 text-[11px] font-semibold text-[#eaffff] outline-none"
+                    >
+                      <option value="all">EV count</option>
+                      {EV_COUNT_BUCKETS.map((item) => <option key={item} value={item}>EV {item}</option>)}
+                    </select>
+                    <select
+                      aria-label="Area average stress filter"
+                      value={scenarioFilterDraft.areaStress}
+                      onChange={(event) => handleScenarioFilterChange('areaStress', event.target.value)}
+                      className="rounded-lg border border-[#424655]/40 bg-[#20242d] px-2 py-1.5 text-[11px] font-semibold text-[#eaffff] outline-none"
+                    >
+                      <option value="all">Area stress</option>
+                      {SCENARIO_STRESS_BUCKETS.map((item) => <option key={item} value={item}>Area {item}</option>)}
+                    </select>
+                    <select
+                      aria-label="Scenario stress filter"
+                      value={scenarioFilterDraft.scenarioStress}
+                      onChange={(event) => handleScenarioFilterChange('scenarioStress', event.target.value)}
+                      className="rounded-lg border border-[#424655]/40 bg-[#20242d] px-2 py-1.5 text-[11px] font-semibold text-[#eaffff] outline-none"
+                    >
+                      <option value="all">Scenario stress</option>
+                      {SCENARIO_STRESS_BUCKETS.map((item) => <option key={item} value={item}>Scenario {item}</option>)}
+                    </select>
+                    <select
+                      aria-label="Scenario class filter"
+                      value={scenarioFilterDraft.scenarioClass}
+                      onChange={(event) => handleScenarioFilterChange('scenarioClass', event.target.value)}
+                      className="rounded-lg border border-[#424655]/40 bg-[#20242d] px-2 py-1.5 text-[11px] font-semibold text-[#eaffff] outline-none"
+                    >
+                      <option value="all">Class</option>
+                      <option value="SAFE">SAFE</option>
+                      <option value="NEAR">NEAR</option>
+                      <option value="VIOLATION">VIOLATION</option>
+                    </select>
+                    <select
+                      aria-label="Scenario family filter"
+                      value={scenarioFilterDraft.familyType}
+                      onChange={(event) => handleScenarioFilterChange('familyType', event.target.value)}
+                      className="rounded-lg border border-[#424655]/40 bg-[#20242d] px-2 py-1.5 text-[11px] font-semibold text-[#eaffff] outline-none"
+                    >
+                      <option value="all">Family</option>
+                      <option value="production">Production</option>
+                      <option value="boundary">Boundary</option>
+                      <option value="rare_infeasible">Rare/infeasible</option>
+                      <option value="active_learning">Active learning</option>
+                      <option value="opf_control">OPF/control</option>
+                      <option value="other">Other</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={applyScenarioFilters}
+                      className="min-h-9 rounded-lg border border-[#22c55e]/40 bg-[#22c55e]/10 px-3 text-[10px] font-black uppercase tracking-[0.12em] text-[#bbf7d0] hover:border-[#22c55e]/70"
+                    >
+                      Apply filters
+                    </button>
+                    <button
+                      type="button"
+                      onClick={resetScenarioFilters}
+                      className="min-h-9 rounded-lg border border-[#64748b]/35 bg-[#64748b]/10 px-3 text-[10px] font-black uppercase tracking-[0.12em] text-[#cbd5e1] hover:border-[#94a3b8]/60"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] font-black uppercase tracking-[0.18em] text-[#7f8aa3]">View</span>
+                  <div className="flex gap-2">
+                    <SegmentedButton active={viewScope === 'scenario'} onClick={() => applyViewScope('scenario')}>Selected</SegmentedButton>
+                    <SegmentedButton active={viewScope === 'evArea'} onClick={() => applyViewScope('evArea')}>EV Area</SegmentedButton>
+                    <SegmentedButton active={viewScope === 'engineering'} onClick={() => applyViewScope('engineering')}>Engineering</SegmentedButton>
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] font-black uppercase tracking-[0.18em] text-[#7f8aa3]">Basemap</span>
+                  <div className="flex gap-2">
+                    <SegmentedButton active={baseMap === 'roads'} onClick={() => setBaseMap('roads')}>Roads</SegmentedButton>
+                    <SegmentedButton active={baseMap === 'dark'} onClick={() => setBaseMap('dark')}>Dark</SegmentedButton>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] font-black uppercase tracking-[0.18em] text-[#7f8aa3]">Geometry</span>
+                  <SegmentedButton
+                    active={layers.syntheticCables}
+                    onClick={() => setLayers((current) => ({ ...current, syntheticCables: !current.syntheticCables }))}
+                  >
+                    {layers.syntheticCables ? 'Lines On' : 'Lines Off'}
+                  </SegmentedButton>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] font-black uppercase tracking-[0.18em] text-[#7f8aa3]">Layout</span>
+                  <SegmentedButton active={!panelIsFullscreen} onClick={() => setPanelMode('full')}>Balanced</SegmentedButton>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] font-black uppercase tracking-[0.18em] text-[#7f8aa3]">Screen</span>
+                  <SegmentedButton active={panelIsFullscreen} onClick={() => setPanelMode(panelIsFullscreen ? 'full' : 'map')}>
+                    {panelIsFullscreen ? 'Exit Full' : 'Full Screen'}
+                  </SegmentedButton>
+                </div>
+              </div>
+            </div>
+          </div>
+          <BundleTruthNotice
+            bundleKey={bundleKey}
+            bundleInfo={bundleInfo}
+            summary={summary}
+            scenarioLoadStatus={scenarioLoadStatus}
+            scenarioLoad={scenarioLoad}
+            scenarioLoadMatches={scenarioLoadMatches}
+            scenarioLoadError={scenarioLoadError}
+            scenarioResolutionNotice={scenarioResolutionNotice}
+            advisoryResult={advisoryResult}
+            demoPreset={demoPreset}
+            activeDemoPreset={activeDemoPreset}
+            videoMode={videoMode}
+          />
+        </section>
+
+        <RoleInsightStrip
+          roleMode={roleMode}
+          summary={summary}
+          selectedRegion={selectedRegion}
+          selectedScenario={selectedScenario}
+          metricStep={selectedMetricStep}
+          currentStep={currentStep}
+          currentActiveMw={currentActiveMw}
+          currentReactiveMvar={currentReactiveMvar}
+          opfStatus={opfStatus}
+          scenarioLoadStatus={scenarioLoadStatus}
+          scenarioChartSourceKind={scenarioChartSourceKind}
+          formatNumber={number}
+          tierLabel={tierLabel}
+          tierAccent={tierAccent}
+          compactLabel={compactLabel}
+          videoMode={videoMode}
+        />
+        <StakeholderProofCards roleMode={roleMode} />
+
+        {workspaceView === 'overview' && (
+          <>
+            <OperatorOverviewPanel
+              summary={summary}
+              selectedScenario={selectedScenario}
+              selectedRegion={selectedRegion}
+              metricStep={selectedMetricStep}
+              currentStep={currentStep}
+              sourceKind={scenarioChartSourceKind}
+            />
+            {roleMode === 'admin' && (
+              <AdminCommandCenterPanel
+                summary={summary}
+                selectedRegion={selectedRegion}
+                selectedScenario={selectedScenario}
+                bundleInfo={bundleInfo}
+                opfStatus={opfStatus}
+                areaDetailStatus={areaDetailStatus}
+                scenarioLoadStatus={scenarioLoadStatus}
+                demoPreset={demoPreset}
+                videoMode={videoMode}
+              />
+            )}
+          </>
+        )}
+
+        {workspaceView === 'ev' && hasPermission('read:ev') && (
+          <EvOperationsPanel
+            areaDetail={areaDetail}
+            scenarioLoad={scenarioLoad}
+            selectedAsset={selectedAsset}
+            selectedScenario={selectedScenario}
+            currentStep={currentStep}
+            assets={selectedRegionPayload?.assets || []}
+            loads={selectedRegionPayload?.loads || null}
+            onSelectAsset={setSelectedAsset}
+            recommendation={evsideRecommendation}
+            recommendationRequest={evsideRecommendationRequest}
+            recommendationStatus={evsideRecommendationStatus}
+            recommendationError={evsideRecommendationError}
+            roleMode={roleMode}
+            onRefreshRecommendation={refreshEvsideRecommendation}
+            onSelectRecommendedStation={selectEvsideRecommendedStation}
+          />
+        )}
+
+        {workspaceView === 'full_cycle' && hasPermission('read:ev') && (
+          <FullCycleDemoPanel
+            selectedRegionKey={selectedRegionKey}
+            selectedScenarioId={selectedScenarioId}
+            selectedScenario={selectedScenario}
+            selectedStationAsset={selectedStationAsset}
+            candidateStations={(selectedRegionPayload?.assets || []).filter((asset) => isPublicEvStation(asset))}
+            advisoryProposalMapping={selectedDetail?.advisoryProposalMapping}
+            advisoryResult={advisoryResult}
+            fallbackJob={fallbackJob}
+            fallbackJobError={fallbackJobError}
+            opfStatus={opfStatus}
+            opfOverlay={opfOverlay}
+            opfOverlayStatus={opfOverlayStatus}
+            evsideRecommendation={evsideRecommendation}
+            evsideRecommendationRequest={evsideRecommendationRequest}
+            evsideRecommendationStatus={evsideRecommendationStatus}
+            evsideRecommendationError={evsideRecommendationError}
+            scenarioMetrics={selectedScenarioMetrics}
+            scenarioGlobal={selectedScenarioGlobal}
+            currentStep={currentStep}
+            roleMode={roleMode}
+            onRefreshRecommendation={refreshEvsideRecommendation}
+            onSelectRecommendedStation={selectEvsideRecommendedStation}
+            onEvaluateEvCompanySchedule={runEvCompanySchedule}
+          />
+        )}
+
+        {workspaceView === 'simulation' && hasPermission('simulate') && (
+          <WhatIfSimulationPanel
+            selectedRegionKey={selectedRegionKey}
+            selectedScenarioId={selectedScenarioId}
+            selectedAsset={selectedAsset}
+            currentStep={currentStep}
+            auth={auth}
+            opfStatus={opfStatus}
+          />
+        )}
+
+        {workspaceView === 'qa' && roleMode === 'admin' && hasPermission('read:qa') && (
+          <AreaDataCatalog areaDetail={areaDetail} />
+        )}
+
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <section className={mapCardClass}>
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+              <div>
+                <h2 className="text-sm font-black uppercase tracking-[0.18em] text-[#bdf4ff]">Distribution Topology</h2>
+                <p className="mt-1 text-xs text-[#c8d0e6]">
+                  {selectedRegion ? regionDisplayCode(selectedRegion) : 'No region selected'} | {selectedScenario?.scenario_family || 'scenario'} | {selectedTopologyMetadata.topology_source || 'topology'}
+                  {selectedTopologyMetadata.topology_candidate_id ? ` | candidate ${selectedTopologyMetadata.topology_candidate_id}` : ''}
+                  {selectedTopologyMetadata.candidate_type ? ` | ${selectedTopologyMetadata.candidate_type}` : ''}
+                </p>
+                <p className="mt-2 max-w-3xl text-[11px] leading-relaxed text-[#93a3bd]">
+                  Selected mode loads one solved scenario region. EV Area and Engineering mode lazy-load additional
+                  visible chunks, so the browser does not fetch the full 2,060-region grid at startup.
+                </p>
+              </div>
+              <div className="grid min-w-[260px] grid-cols-2 gap-3">
+                <Stat label="Injected P" value={`${currentActiveMw.toFixed(3)} MW`} />
+                <Stat label="Injected Q" value={`${currentReactiveMvar.toFixed(3)} Mvar`} />
+              </div>
+            </div>
+
+            <div className={mapCanvasClass}>
+              {panelIsFullscreen && (
+                <button
+                  onClick={() => setPanelMode('full')}
+                  className="absolute right-4 top-4 z-[1000] rounded-xl border border-[#bdf4ff]/40 bg-[#111620]/95 px-4 py-2 text-[10px] font-black uppercase tracking-[0.18em] text-[#bdf4ff]"
+                >
+                  Restore dashboard
+                </button>
+              )}
+              <div className="absolute left-4 top-4 z-[1000] max-w-[290px] rounded-2xl border border-[#424655]/30 bg-[#0d1117]/92 p-4 text-xs shadow-[0_18px_40px_rgba(0,0,0,0.45)]">
+                <div className="font-black text-[#dffbff]">{selectedRegion ? regionDisplayCode(selectedRegion) : 'Selected region'}</div>
+                <div className="mt-2 text-[#c8d0e6]">{number(selectedRegion?.node_count)} buses, {number(selectedRegion?.cable_count)} cables, {number(selectedRegion?.asset_count)} assets</div>
+                <div className="mt-2 text-[#93a3bd]">{loadStatusText(regionIndex, loadedRegions)} | area detail {areaDetailStatus || 'idle'}</div>
+              </div>
+              <div className="absolute bottom-4 right-4 z-[1000] max-w-[320px] rounded-2xl border border-[#424655]/30 bg-[#0d1117]/92 p-4 text-xs shadow-[0_18px_40px_rgba(0,0,0,0.45)]">
+                <div className="mb-3 text-[10px] font-black uppercase tracking-[0.18em] text-[#7f8aa3]">Map Legend</div>
+                <div className="grid grid-cols-1 gap-2 text-[#c8d0e6]">
+                  <Legend color={COLORS.cables} shape="line" label="Synthetic feeder edge" />
+                  <Legend color={COLORS.serviceCable} shape="dashed" label="Service/PCC connection" />
+                  <Legend color={COLORS.transformer} shape="diamond" label="Transformer terminal/link" />
+                  <Legend color={COLORS.depot} shape="square" label="Depot / Optimise Prime site" />
+                  <Legend color={COLORS.public} shape="circle" label="Public EV station" />
+                  <Legend color={COLORS.load} shape="circle" label="Current scenario load" />
+                </div>
+              </div>
+              <div className="absolute bottom-0 left-1/2 z-[1000] w-[720px] max-w-[calc(100%-32px)] -translate-x-1/2">
+                <TimeSlider
+                  currentStep={currentStep}
+                  totalSteps={48}
+                  stepMinutes={30}
+                  onChange={handleStepChange}
+                  isPlaying={isPlaying}
+                  onPlayPause={() => setIsPlaying((value) => !value)}
+                />
+              </div>
+
+              <MapContainer center={center} zoom={8} className="h-full w-full" preferCanvas>
+          <TileLayer url={TILE_LAYERS[baseMap].url} attribution={TILE_LAYERS[baseMap].attribution} />
+          <FlyToSelectedRegion region={selectedRegion} />
+          <BoundsWatcher
+            regionIndex={regionIndex}
+            selectedRegionKey={selectedRegionKey}
+            onVisibleRegions={setVisibleRegionKeys}
+            onZoomChange={setMapZoom}
+          />
+
+          {layers.regionFootprints && regionIndex
+            .filter((region) => (
+              region.region_key === selectedRegionKey
+              || Number(region.public_station_count || 0) > 0
+            ))
+            .map((region) => {
+            const lat = Number(region.latitude);
+            const lon = Number(region.longitude);
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+            return (
+              <CircleMarker
+                key={region.region_key}
+                center={[lat, lon]}
+                radius={Math.min(9, 2.8 + Math.sqrt(Number(region.cable_count || 0)) / 5)}
+                pathOptions={{
+                  color: selectedRegionKey === region.region_key ? '#bdf4ff' : tierColor(region.label_class === 'violation_prone' ? 'violation' : region.label_class === 'stress_prone' ? 'near' : 'safe'),
+                  fillColor: selectedRegionKey === region.region_key ? '#bdf4ff' : '#151a22',
+                  fillOpacity: selectedRegionKey === region.region_key ? 0.38 : 0.12,
+                  weight: selectedRegionKey === region.region_key ? 2 : 0.8,
+                }}
+                eventHandlers={{ click: () => {
+                  handleRegionChange(region.region_key);
+                  setSelectedAsset({ area: region });
+                } }}
+              >
+                <Tooltip>{regionDisplayCode(region)}</Tooltip>
+                <Popup>
+                  <strong>{regionDisplayCode(region)}</strong><br />
+                  {number(region.node_count)} buses<br />
+                  {number(region.cable_count)} synthetic cables<br />
+                  {number(region.asset_count)} assets
+                </Popup>
+              </CircleMarker>
+            );
+          })}
+
+          {activeChunks.map(({ key, payload }) => {
+            const nodesById = new Map(payload.nodes.map((node) => [String(node.synthetic_bus_id), node]));
+            const loads = assetLoadMaps(payload.loads);
+            const scenarioStep = key === selectedRegionKey
+              ? scenarioStepMaps(scenarioLoad, currentStep)
+              : emptyStepMaps();
+            return (
+            <React.Fragment key={key}>
+              {layers.syntheticCables && payload.cables.map((edge) => {
+                const positions = routeGeometry(edge);
+                if (positions.length < 2) return null;
+                const isService = String(edge.edge_class || edge.cable_role || '').includes('service');
+                const isElectrical = String(edge.route_truth_status || '').includes('electrical_topology_edge');
+                const lineResult = scenarioStep.lineResults.get(String(edge.synthetic_cable_id));
+                return (
+                  <Polyline
+                    key={edge.synthetic_cable_id}
+                    positions={positions}
+                    eventHandlers={{ click: () => setSelectedAsset({ edge }) }}
+                    pathOptions={{
+                      color: isService ? COLORS.serviceCable : isElectrical || String(edge.route_truth_status || '').includes('street_constrained') ? COLORS.cables : COLORS.fallbackCable,
+                      weight: isService ? 0.85 : 1.75,
+                      opacity: isService ? 0.45 : 0.72,
+                      dashArray: isService ? '4 6' : undefined,
+                    }}
+                  >
+                    <Popup>
+                      <strong>{isService ? 'Synthetic service/PCC connection' : 'Compressed electrical feeder candidate'}</strong><br />
+                      {edge.uk_cable_class}<br />
+                      {number(edge.route_length_km, 3)} km<br />
+                      {edge.cable_role}<br />
+                      {edge.route_truth_status}<br />
+                      {edge.routing_source}<br />
+                      Loading: {number(lineResult?.loading_percent, 1)}%<br />
+                      P/Q from: {number(lineResult?.p_from_mw, 3)} MW / {number(lineResult?.q_from_mvar, 3)} Mvar<br />
+                      Click the line for full operator details.
+                    </Popup>
+                  </Polyline>
+                );
+              })}
+
+              {layers.buses && payload.nodes.map((node) => {
+                const presentation = nodePresentation(node);
+                const busStepLoad = scenarioStep.busTotals.get(String(node.synthetic_bus_id));
+                const busResult = scenarioStep.busResults.get(String(node.synthetic_bus_id));
+                return (
+                <MapGlyph
+                  key={node.synthetic_bus_id}
+                  center={[Number(node.latitude), Number(node.longitude)]}
+                  color={presentation.color}
+                  shape={presentation.shape}
+                  size={presentation.size}
+                  zoom={mapZoom}
+                  fillOpacity={presentation.shape === 'circle' ? 0.42 : 0.35}
+                  weight={presentation.shape === 'circle' ? 1 : 1.35}
+                  eventHandlers={{ click: () => setSelectedAsset({ bus: node }) }}
+                >
+                  <Tooltip>{presentation.label}: {node.bus_kind}</Tooltip>
+                  <Popup>
+                    <strong>{presentation.label}</strong><br />
+                    {node.synthetic_bus_id}<br />
+                    {node.bus_kind}<br />
+                    {number(node.nominal_voltage_kv, 2)} kV<br />
+                    Step P/Q: {number(busStepLoad?.active_power_kw, 1)} kW / {number(busStepLoad?.reactive_power_kvar, 1)} kvar<br />
+                    Solved V: {number(busResult?.vm_pu, 4)} p.u.<br />
+                    Solved load: {number(busResult?.p_load_mw, 4)} MW / {number(busResult?.q_load_mvar, 4)} Mvar<br />
+                    Confidence: {number(node.confidence, 2)}
+                  </Popup>
+                </MapGlyph>
+                );
+              })}
+
+              {layers.transformers && payload.transformers.map((transformer) => {
+                const node = nodesById.get(String(transformer.hv_synthetic_bus_id)) || nodesById.get(String(transformer.lv_synthetic_bus_id));
+                if (!node) return null;
+                return (
+                  <MapGlyph
+                    key={transformer.synthetic_transformer_link_id}
+                    center={[Number(node.latitude), Number(node.longitude)]}
+                    color={COLORS.transformer}
+                    shape="diamond"
+                    size={14}
+                    zoom={mapZoom}
+                    fillOpacity={0.18}
+                    weight={2}
+                    eventHandlers={{ click: () => setSelectedAsset({ transformer }) }}
+                  >
+                    <Popup>
+                      <strong>Transformer link</strong><br />
+                      {transformer.synthetic_transformer_link_id}<br />
+                      HV: {number(transformer.rated_hv_kv, 2)} kV<br />
+                      LV: {number(transformer.rated_lv_kv, 2)} kV<br />
+                      Rating: {number(transformer.rated_power_mva, 2)} MVA
+                    </Popup>
+                  </MapGlyph>
+                );
+              })}
+
+              {layers.depots && payload.assets.filter((asset) => asset.asset_type === 'depot').map((asset) => {
+                const assetKeys = [asset.asset_id, asset.synthetic_bus_id, asset.simbench_node_id, asset.asset_pcc_synthetic_bus_id];
+                const load = firstById(loads.totals, assetKeys);
+                const componentKey = assetKeys.map((key) => String(key || '')).find((key) => loads.components.has(key));
+                const components = componentKey ? loads.components.get(componentKey) || [] : [];
+                const stepLoad = firstById(scenarioStep.assetTotals, assetKeys) || firstById(scenarioStep.nodeTotals, assetKeys);
+                const busResult = firstById(scenarioStep.busResults, assetBusIds(asset));
+                return (
+                <React.Fragment key={asset.synthetic_asset_placement_id}>
+                  {layers.loads && stepLoad && (
+                    <CircleMarker
+                      center={[Number(asset.latitude), Number(asset.longitude)]}
+                      radius={loadBubbleRadius(stepLoad, mapZoom, asset.asset_type)}
+                      pathOptions={{ color: COLORS.loadHalo, fillColor: COLORS.load, fillOpacity: 0.18, weight: 1.6 }}
+                      eventHandlers={{ click: () => setSelectedAsset({ asset, load, components }) }}
+                    />
+                  )}
+                  <MapGlyph
+                    center={[Number(asset.latitude), Number(asset.longitude)]}
+                    color={COLORS.depot}
+                    shape="square"
+                    size={16}
+                    zoom={mapZoom}
+                    fillOpacity={0.62}
+                    weight={2.2}
+                    eventHandlers={{ click: () => setSelectedAsset({ asset, load, components }) }}
+                  >
+                    <Popup>
+                      <strong>Depot PCC</strong><br />
+                      {asset.asset_id}<br />
+                      Step P/Q: {number(stepLoad?.active_power_kw, 1)} kW / {number(stepLoad?.reactive_power_kvar, 1)} kvar<br />
+                      Bus V: {number(busResult?.vm_pu, 4)} p.u.<br />
+                      Scenario-global transformer max: {number(scenarioStep.maxTrafo?.loading_percent, 1)}%<br />
+                      Peak load: {number(load?.peak_kw, 1)} kW<br />
+                      Mean load: {number(load?.mean_kw, 1)} kW<br />
+                      Bus: {asset.synthetic_bus_id}<br />
+                      {asset.placement_truth_status}<br />
+                      Assigned: {number(asset.assigned_kw, 1)} kW
+                    </Popup>
+                  </MapGlyph>
+                </React.Fragment>
+                );
+              })}
+
+              {layers.publicStations && payload.assets.filter((asset) => asset.asset_type === 'public_ev_station' || asset.asset_type === 'service_terminal').map((asset) => {
+                const assetKeys = [asset.asset_id, asset.synthetic_bus_id, asset.simbench_node_id, asset.asset_pcc_synthetic_bus_id];
+                const load = firstById(loads.totals, assetKeys);
+                const componentKey = assetKeys.map((key) => String(key || '')).find((key) => loads.components.has(key));
+                const components = componentKey ? loads.components.get(componentKey) || [] : [];
+                const stepLoad = firstById(scenarioStep.assetTotals, assetKeys) || firstById(scenarioStep.nodeTotals, assetKeys);
+                const busResult = firstById(scenarioStep.busResults, assetBusIds(asset));
+                const assetLabel = assetDisplayName(asset);
+                return (
+                <React.Fragment key={asset.synthetic_asset_placement_id}>
+                  {layers.loads && stepLoad && (
+                    <CircleMarker
+                      center={[Number(asset.latitude), Number(asset.longitude)]}
+                      radius={loadBubbleRadius(stepLoad, mapZoom, asset.asset_type)}
+                      pathOptions={{ color: COLORS.loadHalo, fillColor: COLORS.load, fillOpacity: 0.14, weight: 1 }}
+                      eventHandlers={{ click: () => setSelectedAsset({ asset, load, components }) }}
+                    />
+                  )}
+                  <MapGlyph
+                    center={[Number(asset.latitude), Number(asset.longitude)]}
+                    color={COLORS.public}
+                    shape="circle"
+                    size={3.2}
+                    zoom={mapZoom}
+                    fillOpacity={0.48}
+                    weight={0.9}
+                    pulse={Number(stepLoad?.active_power_kw || load?.peak_kw || 0) > 0}
+                    eventHandlers={{ click: () => setSelectedAsset({ asset, load, components }) }}
+                  >
+                    <Tooltip>{assetLabel} - {number(stepLoad?.active_power_kw, 1)} kW now - {number(load?.peak_kw, 1)} kW peak</Tooltip>
+                    <Popup>
+                      <div className="min-w-[220px] text-xs leading-relaxed">
+                        <strong>{assetLabel}</strong>
+                        <PopupLine label="Station" value={firstDisplayValue(asset.station_id, asset.asset_id)} />
+                        <PopupLine label="Assigned capacity" value={valueWithUnit(asset.assigned_kw, 1, 'kW')} />
+                        <PopupLine label="EV capacity" value={valueWithUnit(asset.p_ev_capacity_kw, 1, 'kW')} />
+                        <PopupLine label="Base model" value={publicStationBaseLoadLabel(asset)} />
+                        <PopupLine label="PCC bus" value={asset.asset_pcc_synthetic_bus_id || asset.synthetic_bus_id} />
+                        <PopupLine label="Placement truth" value={asset.placement_truth_status} />
+                        {scenarioLoadStatus === 'loaded' ? (
+                          <>
+                            <PopupLine label="Step P" value={valueWithUnit(stepLoad?.active_power_kw, 1, 'kW')} />
+                            <PopupLine label="Bus V" value={valueWithUnit(busResult?.vm_pu, 4, 'p.u.')} />
+                          </>
+                        ) : (
+                          <div className="mt-2 rounded-md bg-amber-100 px-2 py-1 text-[11px] text-amber-900">
+                            Live PF readings need the support API.
+                          </div>
+                        )}
+                        <div className="mt-2 text-[11px] text-slate-600">Click marker to open station inspector.</div>
+                      </div>
+                    </Popup>
+                  </MapGlyph>
+                </React.Fragment>
+                );
+              })}
+            </React.Fragment>
+            );
+          })}
+              </MapContainer>
+            </div>
+          </section>
+
+          {!panelIsFullscreen && (
+            <aside className="flex flex-col gap-4">
+              {!videoMode && selectedScenarioQa.level === 'hard_outlier' && (
+                <section className="rounded-3xl border border-[#ef4444]/35 bg-[#ef4444]/10 p-5 text-xs leading-relaxed text-[#ffd6d6]">
+                  <div className="font-black uppercase tracking-[0.16em] text-[#fecaca]">Data QA outlier</div>
+                  <p className="mt-2">
+                    This selected scenario contains values that are too extreme to present as a credible operator state.
+                    Treat it as a generator QA failure candidate until the public-EV attachment and cable-rating logic is audited.
+                  </p>
+                  <ul className="mt-3 list-disc pl-4">
+                    {selectedScenarioQa.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+                  </ul>
+                </section>
+              )}
+                <StatCard
+                  label="Severity"
+                  value={stressDisplay(selectedScenario)}
+                  sublabel={roleMode === 'admin' ? `${thermalMultiple(selectedScenario)} | ${rawStressLabel(selectedScenario)}` : thermalMultiple(selectedScenario)}
+                  accent={tierAccent(selectedScenario?.overall_tier)}
+                />
+              <StatCard
+                label="Voltage Margin"
+                value={`${number(selectedMetricStep?.min_v_pu ?? (Number.isFinite(currentMinVoltage) ? currentMinVoltage : selectedScenario?.v_min_pu), 4)} p.u.`}
+                sublabel="Worst minimum voltage at current step"
+                accent="#bdf4ff"
+                sourceKind={scenarioChartSourceKind}
+              />
+              <StatCard
+                label="Scenario-global Loading"
+                value={`${number(selectedMetricStep?.max_loading_percent ?? Math.max(currentMaxLineLoading, currentMaxTrafoLoading, selectedScenario?.max_loading_percent || 0), 1)}%`}
+                sublabel="Highest solved cable or transformer loading in the whole selected scenario"
+                accent="#f59e0b"
+                sourceKind={scenarioChartSourceKind}
+              />
+              <StatCard
+                label="Load Injection"
+                value={`${currentActiveMw.toFixed(3)} MW`}
+                sublabel={`Reactive ${currentReactiveMvar.toFixed(3)} Mvar at step ${Number(currentStep) + 1}`}
+                accent="#60a5fa"
+                sourceKind={scenarioChartSourceKind}
+              />
+              <section className="rounded-3xl border border-[#424655]/25 bg-[#151a22] p-5">
+                <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#7f8aa3]">Scenario-global Timeline</div>
+                {scenarioLoadStatus === 'unavailable' && (
+                  <div className="mt-3 rounded-2xl border border-[#f59e0b]/35 bg-[#f59e0b]/10 p-3 text-xs leading-relaxed text-[#ffe8bd]">
+                    {scenarioChartEmptyReason}
+                  </div>
+                )}
+                <ScenarioCharts metrics={selectedScenarioMetrics} activeStep={currentStep} scopeLabel="Scenario-global" sourceKind={scenarioChartSourceKind} emptyReason={scenarioChartEmptyReason} />
+                <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                  <Stat label="Tier" value={tierLabel(selectedScenario?.overall_tier)} />
+                  <Stat label="Chunk" value={scenarioLoadStatus || 'ready'} />
+                  <Stat label="Buses" value={number(currentBusRows.length)} />
+                  <Stat label="Lines" value={number(currentLineRows.length)} />
+                </div>
+              </section>
+              <section className="rounded-3xl border border-[#424655]/25 bg-[#151a22] p-5">
+                <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#7f8aa3]">Layer Presets</div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <SegmentedButton onClick={() => setLayers(LAYER_PRESETS.planning)}>Planning</SegmentedButton>
+                  <SegmentedButton onClick={() => setLayers(LAYER_PRESETS.demand)}>Demand</SegmentedButton>
+                  <SegmentedButton onClick={() => setLayers(LAYER_PRESETS.electrical)}>Electrical</SegmentedButton>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {Object.entries({
+                    regionFootprints: 'Regions',
+                    buses: 'Buses',
+                    transformers: 'Transformers',
+                    depots: 'Depots',
+                    publicStations: 'Public EV',
+                    loads: 'Loads',
+                    validation: 'Validation',
+                    gnn: 'GNN',
+                  }).map(([key, label]) => (
+                    <Toggle key={key} active={layers[key]} onClick={() => setLayers((current) => ({ ...current, [key]: !current[key] }))}>
+                      {label}
+                    </Toggle>
+                  ))}
+                </div>
+              </section>
+              {!videoMode && <section className="rounded-3xl border border-[#f59e0b]/30 bg-[#f59e0b]/10 p-5 text-xs leading-relaxed text-[#ffe8bd]">
+                <div className="font-black uppercase tracking-[0.16em]">Truth boundary</div>
+                <p className="mt-2">
+                  {selectedTopologyMetadata.source_truth_caveat}
+                  {' '}Route status: {selectedTopologyMetadata.route_truth_status || 'n/a'}.
+                  {' '}Electrical status: {selectedTopologyMetadata.electrical_truth_status || 'n/a'}.
+                </p>
+              </section>}
+            </aside>
+          )}
+
+          <AssetDetailPanel
+            selection={selectedDetail}
+            onClose={() => setSelectedAsset(null)}
+            canReadRaw={roleCanSeeRaw(roleMode) && hasPermission('read:raw')}
+            roleMode={roleMode}
+            opfStatus={opfStatus}
+            opfEvidence={opfEvidence}
+            opfOverlay={opfOverlay}
+            opfOverlayStatus={opfOverlayStatus}
+            opfOverlayError={opfOverlayError}
+            fallbackJob={fallbackJob}
+            fallbackJobError={fallbackJobError}
+            initialDetailTab={requestedDetailTab}
+            demoLabel={demoPresetDisplayLabel(demoPreset, activeDemoPreset)}
+            advisoryLastKind={advisoryLastKind}
+            onEvaluateAdvisory={runStationAdvisoryFixture}
+            onEvaluateLiveAdvisory={runSelectedStationAdvisoryProposal}
+            onEvaluateEvCompanySchedule={runEvCompanySchedule}
+            onCancelFallback={cancelSelectedFallback}
+          />
+        </div>
+
+        {!panelIsFullscreen && (
+          <>
+            <section className="rounded-3xl border border-[#424655]/25 bg-[#151a22] p-6">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div>
+                  <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#aab2c8]">Proposal Queue</div>
+                  {!videoMode && <p className="mt-2 text-xs text-[#c8d0e6]">
+                    Region-local scenario switcher. This list does not load scenario time-series chunks until a
+                    scenario is selected.
+                  </p>}
+                </div>
+                <div className="rounded-xl border border-[#424655]/30 bg-[#30343d] px-3 py-2 text-[10px] uppercase tracking-[0.16em] text-[#93a3bd]">
+                  {number(scenarioOptions.length)} local scenario options
+                </div>
+              </div>
+              <div className="mt-5 overflow-x-auto">
+                <table className="w-full min-w-[850px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#424655]/25 text-[10px] uppercase tracking-[0.18em] text-[#aab2c8]">
+                      <th className="py-3 pr-4">Region</th>
+                      <th className="py-3 pr-4">Scenario</th>
+                      <th className="py-3 pr-4">Severity</th>
+                      <th className="py-3 pr-4">Min Voltage</th>
+                      <th className="py-3 pr-4">Loading</th>
+                      <th className="py-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {scenarioOptions.slice(0, 8).map((scenario) => (
+                      <tr
+                        key={scenario.scenario_id}
+                        className={`cursor-pointer border-b border-[#424655]/15 hover:bg-[#30343d]/60 ${scenario.scenario_id === selectedScenarioId ? 'bg-[#bdf4ff]/8' : ''}`}
+                        onClick={() => handleScenarioChange(scenario.scenario_id)}
+                      >
+                        <td className="py-4 pr-4 font-bold text-[#bdf4ff]">{scenario.ukpn_region_id}</td>
+                        <td className="py-4 pr-4 font-mono text-[#dfe2eb]">{scenario.scenario_family}</td>
+                        <td className="py-4 pr-4 font-mono" title={roleMode === 'admin' ? rawStressLabel(scenario) : undefined}>
+                          {stressDisplay(scenario)}
+                        </td>
+                        <td className="py-4 pr-4 font-mono">{number(scenario.v_min_pu, 4)} p.u.</td>
+                        <td className="py-4 pr-4 font-mono">{number(scenario.max_loading_percent, 1)}%</td>
+                        <td className="py-4 text-right">
+                          <span className="rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-[0.16em]" style={{ color: tierAccent(scenario.overall_tier), backgroundColor: `${tierAccent(scenario.overall_tier)}22` }}>
+                            {tierLabel(scenario.overall_tier)}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            {!videoMode && roleMode === 'admin' && hasPermission('read:qa') && <AreaDataCatalog areaDetail={areaDetail} />}
+
+            <div className="grid gap-6 xl:grid-cols-3">
+              <section className="rounded-3xl border border-[#424655]/25 bg-[#151a22] p-6">
+                <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#aab2c8]">Load Injection</div>
+                <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
+                  <Stat label="Active" value={`${currentActiveMw.toFixed(3)} MW`} />
+                  <Stat label="Reactive" value={`${currentReactiveMvar.toFixed(3)} Mvar`} />
+                  <Stat label="Peak" value={`${number(peakActiveMw, 3)} MW`} />
+                  <Stat label="Step" value={String(Number(currentStep) + 1)} />
+                </div>
+              </section>
+
+              <section className="rounded-3xl border border-[#424655]/25 bg-[#151a22] p-6">
+                <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#aab2c8]">Vehicle / Public EV Activity</div>
+                <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
+                  <Stat label="Assets" value={number(selectedRegion?.asset_count)} />
+                  <Stat label="Stations" value={number(selectedRegion?.public_station_count)} />
+                  <Stat label="Current P" value={`${number(currentActiveMw * 1000, 1)} kW`} />
+                  <Stat label="Chunk" value={scenarioLoadStatus || 'ready'} />
+                </div>
+                <p className="mt-4 text-xs leading-relaxed text-[#c8d0e6]">
+                  Public EV load is generated from the station inventory and proxy EV profile shapes,
+                  then injected through the selected topology candidate PCC/load buses.
+                </p>
+              </section>
+
+              <section className="rounded-3xl border border-[#424655]/25 bg-[#151a22] p-6">
+                <div className="text-[10px] font-black uppercase tracking-[0.2em] text-[#aab2c8]">Recent Activity Feed</div>
+                <div className="mt-4 space-y-4 text-xs text-[#c8d0e6]">
+                  <div><span className="font-bold text-[#bdf4ff]">{selectedTopologyMetadata.topology_source || 'Topology'}</span> selected for {selectedRegion ? regionDisplayCode(selectedRegion) : 'region'}.</div>
+                  <div><span className="font-bold text-[#bdf4ff]">Phase 4</span> scenario chunk {scenarioLoadStatus || 'ready'} for {selectedScenario?.scenario_family || 'scenario'}.</div>
+                  <div><span className="font-bold text-[#bdf4ff]">Phase 5</span> readiness: {summary.readiness_tier || 'unknown'}.</div>
+                </div>
+              </section>
+            </div>
+          </>
+        )}
+      </div>
+    </Layout>
+  );
+}
+
+function Stat({ label, value }) {
+  return (
+    <SpotlightCard accent="#60a5fa" className="rounded-2xl border border-[#424655]/25 bg-[#151a22] p-3">
+      <div title={String(label)} className="min-w-0 break-words text-[9px] uppercase tracking-[0.08em] text-[#7f8aa3]">{compactLabel(label, 20)}</div>
+      <div className="mt-1 min-w-0 break-words text-lg font-black text-[#dffbff]">{value}</div>
+    </SpotlightCard>
+  );
+}
+
+function StatCard({ label, value, sublabel, accent = '#bdf4ff', sourceKind }) {
+  return (
+    <SpotlightCard accent={accent} className="min-w-0 rounded-3xl border border-[#424655]/25 bg-[#30343d] p-4 shadow-[0_14px_34px_rgba(0,0,0,0.2)] sm:p-5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div className="text-[10px] font-black uppercase leading-tight tracking-[0.18em] text-[#aab2c8]">{label}</div>
+        {sourceKind && <DataSourceChip kind={sourceKind} />}
+      </div>
+      <div className="mt-3 min-w-0 break-words text-2xl font-black leading-tight md:text-3xl" style={{ color: accent }}>{value}</div>
+      <div className="mt-2 text-xs leading-relaxed text-[#c8d0e6]">{sublabel}</div>
+    </SpotlightCard>
+  );
+}
+
+function Legend({ color, label, shape = 'circle' }) {
+  const glyphClass = 'inline-flex h-4 w-4 shrink-0 items-center justify-center';
+  let glyph = <span className="h-3 w-3 rounded-full" style={{ backgroundColor: color }} />;
+  if (shape === 'square') glyph = <span className={`${glyphClass} border`} style={{ borderColor: color, backgroundColor: `${color}55` }} />;
+  if (shape === 'diamond') glyph = <span className={`${glyphClass} rotate-45 border`} style={{ borderColor: color, backgroundColor: `${color}44` }} />;
+  if (shape === 'triangle') glyph = <span style={{ width: 0, height: 0, borderLeft: '7px solid transparent', borderRight: '7px solid transparent', borderBottom: `13px solid ${color}` }} />;
+  if (shape === 'hex') glyph = <span className="h-3 w-4" style={{ clipPath: 'polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%)', backgroundColor: color }} />;
+  if (shape === 'line') glyph = <span className="h-[3px] w-5 rounded-full" style={{ backgroundColor: color }} />;
+  if (shape === 'dashed') glyph = <span className="h-[3px] w-5 rounded-full border-t-2 border-dashed" style={{ borderColor: color }} />;
+  return (
+    <div className="flex items-center gap-2">
+      {glyph}
+      <span>{label}</span>
+    </div>
+  );
+}
+
+function finalTwinThemeVars(theme) {
+  if (theme === 'light' || theme === 'ev-provider-light') {
+    return {
+      background: '#f5f7fb',
+      color: '#132033',
+      '--ft-card': '#ffffff',
+      '--ft-muted-card': '#eef3fb',
+      '--ft-border': 'rgba(52, 65, 88, 0.18)',
+      '--ft-text': '#132033',
+      '--ft-muted': '#516072',
+    };
+  }
+  if (theme === 'high-contrast') {
+    return {
+      background: '#000000',
+      color: '#ffffff',
+      '--ft-card': '#050505',
+      '--ft-muted-card': '#0f172a',
+      '--ft-border': 'rgba(255,255,255,0.45)',
+      '--ft-text': '#ffffff',
+      '--ft-muted': '#dbeafe',
+    };
+  }
+  return {
+    background: '#0b111a',
+    color: '#dfe2eb',
+    '--ft-card': '#151a22',
+    '--ft-muted-card': '#111620',
+    '--ft-border': 'rgba(66,70,85,0.35)',
+    '--ft-text': '#dfe2eb',
+    '--ft-muted': '#93a3bd',
+  };
+}
