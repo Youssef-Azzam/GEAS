@@ -1,0 +1,38 @@
+{
+  "artifact": "pylovo_v3_service_enriched_fix1_scale_100_corrected",
+  "generated_at_utc": "2026-05-08T00:05:55.058089+00:00",
+  "target_areas": 100,
+  "min_partial_areas": 50,
+  "max_runtime_minutes": 180,
+  "boundary_iterations": 7,
+  "service_enrichment": {
+    "enabled": true,
+    "terminals_per_20_40_customers": true,
+    "hard_cap_per_area": 75,
+    "r_ohm_per_km": 1.15,
+    "x_ohm_per_km": 0.09,
+    "max_i_ka": 0.103,
+    "p95_recluster_threshold_m": 250,
+    "relaxed_ratio_for_low_evidence": 0.3,
+    "strict_ratio_threshold": 0.5
+  },
+  "scenario_families": [
+    "base_no_ev",
+    "current_ev",
+    "high_ev",
+    "evening_peak",
+    "rapid_cluster",
+    "boundary_near_050",
+    "boundary_violation_105"
+  ],
+  "boundary_targets": [
+    0.0,
+    0.5,
+    0.9,
+    1.05,
+    1.25
+  ],
+  "fix_description": "Inject service enrichment between schema_conversion and QA. Use Fix1 enrichment logic (populate length_km, r/x/max_i, recluster long connectors). Add stress scenarios for class diversity.",
+  "exact_next_command": "python scripts/run_pylovo_v3_fix1_scale_100.py --skip-rnm --skip-pylovo --target-areas 100 --boundary-iterations 7",
+  "prerequisite": "Patch run_pylovo_v3_fix1_scale_100.py to include service enrichment stage before QA"
+}
