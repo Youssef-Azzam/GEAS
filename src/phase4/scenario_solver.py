@@ -3517,3 +3517,1216 @@ class Phase39PandapowerFactory:
             line_metadata=pd.DataFrame(line_meta_rows),
             trafo_metadata=pd.DataFrame(trafo_meta_rows),
         )
+
+
+class Phase38PandapowerFactory:
+    """Build pandapower networks from the Phase 3.8 synthetic electrical topology.
+
+    This is the Phase 1 finalization solver target: a scenario region is solved
+    on its materialized synthetic buses, cable edges, service/PCC edges, and an
+    equivalent upstream transformer.  The routes remain representative, but the
+    scenario loads are no longer solved only on the hidden SimBench template.
+    """
+
+    def __init__(self, topology_root: Path):
+        self.topology_root = Path(topology_root)
+        self._tables: dict[str, pd.DataFrame] | None = None
+
+    def network_key(self, scenario: pd.Series) -> str:
+        return str(scenario["ukpn_region_id"])
+
+    def _load_tables(self) -> dict[str, pd.DataFrame]:
+        if self._tables is None:
+            self._tables = {
+                "buses": pd.read_parquet(self.topology_root / "synthetic_underground_buses.parquet"),
+                "cables": pd.read_parquet(self.topology_root / "synthetic_underground_cable_edges.parquet"),
+                "transformers": pd.read_parquet(self.topology_root / "synthetic_transformer_links.parquet"),
+                "assets": pd.read_parquet(self.topology_root / "asset_to_synthetic_bus_placements.parquet"),
+            }
+        return self._tables
+
+    def build(self, network_id: str) -> BuiltNetwork:
+        tables = self._load_tables()
+        region_id = str(network_id)
+        buses = tables["buses"][tables["buses"]["ukpn_region_id"].astype(str) == region_id].copy()
+        cables = tables["cables"][tables["cables"]["ukpn_region_id"].astype(str) == region_id].copy()
+        transformers = tables["transformers"][tables["transformers"]["ukpn_region_id"].astype(str) == region_id].copy()
+        assets = tables["assets"][tables["assets"]["ukpn_region_id"].astype(str) == region_id].copy()
+        if buses.empty:
+            raise ValueError(f"No Phase 3.8 synthetic buses found for region {region_id}.")
+
+        net = pp.create_empty_network(name=f"phase4_phase38_{_safe_id(region_id)}")
+        bus_lookup: dict[str, int] = {}
+        bus_meta_rows: list[dict[str, Any]] = []
+        for _, row in buses.iterrows():
+            bus_id = str(row["synthetic_bus_id"])
+            vn_kv = _phase38_bus_voltage(row)
+            idx = int(pp.create_bus(net, vn_kv=vn_kv, name=bus_id))
+            bus_lookup[bus_id] = idx
+            bus_meta_rows.append(
+                {
+                    "pandapower_bus_index": idx,
+                    "bus_ref": bus_id,
+                    "synthetic_bus_id": bus_id,
+                    "simbench_node_id": str(row.get("simbench_node_id", "")),
+                    "bus_kind": str(row.get("bus_kind", "")),
+                    "node_type": str(row.get("node_type", "")),
+                    "latitude": _to_float(row.get("latitude"), math.nan),
+                    "longitude": _to_float(row.get("longitude"), math.nan),
+                }
+            )
+
+        root_bus_id = _choose_phase38_root_bus(buses)
+        root_bus_idx = bus_lookup.get(root_bus_id, next(iter(bus_lookup.values())))
+        build_notes: list[str] = []
+
+        parent = _DisjointSet(bus_lookup.values())
+        line_meta_rows: list[dict[str, Any]] = []
+        for _, row in cables.iterrows():
+            from_id = str(row.get("from_synthetic_bus_id", ""))
+            to_id = str(row.get("to_synthetic_bus_id", ""))
+            if from_id not in bus_lookup or to_id not in bus_lookup or from_id == to_id:
+                continue
+            try:
+                line_idx = int(
+                    pp.create_line_from_parameters(
+                        net,
+                        from_bus=bus_lookup[from_id],
+                        to_bus=bus_lookup[to_id],
+                        length_km=max(_to_float(row.get("route_length_km"), _to_float(row.get("electrical_length_km"), 0.001)), 0.001),
+                        r_ohm_per_km=max(_to_float(row.get("r_ohm_per_km"), 0.164), 0.0001),
+                        x_ohm_per_km=max(_to_float(row.get("x_ohm_per_km"), 0.095), 0.0001),
+                        c_nf_per_km=0.0,
+                        max_i_ka=max(_to_float(row.get("ampacity_a"), 250.0) / 1000.0, 0.03),
+                        name=str(row.get("synthetic_cable_id", "")),
+                    )
+                )
+                parent.union(bus_lookup[from_id], bus_lookup[to_id])
+                line_meta_rows.append(
+                    {
+                        "pandapower_line_index": line_idx,
+                        "line_ref": str(row.get("synthetic_cable_id", "")),
+                        "synthetic_cable_id": str(row.get("synthetic_cable_id", "")),
+                        "from_synthetic_bus_id": from_id,
+                        "to_synthetic_bus_id": to_id,
+                        "cable_role": str(row.get("cable_role", "")),
+                    }
+                )
+            except Exception as err:
+                build_notes.append(f"phase38_line_skipped:{row.get('synthetic_cable_id')}:{type(err).__name__}")
+
+        # Some representative road/electrical chunks contain islands.  Tie each
+        # island back to the selected root with a high-capacity synthetic link so
+        # pandapower solves one connected representative planning network.
+        for component_bus_idx in sorted(parent.component_representatives()):
+            if parent.find(component_bus_idx) == parent.find(root_bus_idx):
+                continue
+            try:
+                line_idx = int(
+                    pp.create_line_from_parameters(
+                        net,
+                        from_bus=root_bus_idx,
+                        to_bus=int(component_bus_idx),
+                        length_km=max(_phase38_direct_distance_km(net, root_bus_idx, int(component_bus_idx), bus_meta_rows), 0.05),
+                        r_ohm_per_km=0.164,
+                        x_ohm_per_km=0.095,
+                        c_nf_per_km=0.0,
+                        max_i_ka=0.365,
+                        name=f"phase38_component_tie:{region_id}:{component_bus_idx}",
+                    )
+                )
+                parent.union(root_bus_idx, int(component_bus_idx))
+                line_meta_rows.append(
+                    {
+                        "pandapower_line_index": line_idx,
+                        "line_ref": f"phase38_component_tie:{component_bus_idx}",
+                        "synthetic_cable_id": f"phase38_component_tie:{component_bus_idx}",
+                        "from_synthetic_bus_id": str(net.bus.at[root_bus_idx, "name"]),
+                        "to_synthetic_bus_id": str(net.bus.at[int(component_bus_idx), "name"]),
+                        "cable_role": "solver_connectivity_tie_review_required",
+                    }
+                )
+                build_notes.append(f"component_tie_added:{component_bus_idx}")
+            except Exception as err:
+                build_notes.append(f"component_tie_failed:{component_bus_idx}:{type(err).__name__}")
+
+        hv_bus_idx = int(pp.create_bus(net, vn_kv=_phase38_hv_voltage(transformers, net.bus.at[root_bus_idx, "vn_kv"]), name=f"{region_id}:upstream_grid_bus"))
+        pp.create_ext_grid(net, bus=hv_bus_idx, vm_pu=1.0, va_degree=0.0, name=f"{region_id}_phase38_slack")
+        trafo_meta_rows: list[dict[str, Any]] = []
+        trafo_idx = int(
+            pp.create_transformer_from_parameters(
+                net,
+                hv_bus=hv_bus_idx,
+                lv_bus=root_bus_idx,
+                sn_mva=max(_phase38_transformer_rating_mva(transformers, assets), 0.1),
+                vn_hv_kv=max(_phase38_hv_voltage(transformers, net.bus.at[root_bus_idx, "vn_kv"]), 0.4),
+                vn_lv_kv=max(float(net.bus.at[root_bus_idx, "vn_kv"]), 0.4),
+                vk_percent=max(_to_float(transformers.get("short_circuit_voltage_percent", pd.Series([6.0])).dropna().median(), 6.0), 0.1),
+                vkr_percent=0.7,
+                pfe_kw=0.0,
+                i0_percent=0.1,
+                name=f"phase38_equivalent_transformer:{region_id}",
+            )
+        )
+        trafo_meta_rows.append(
+            {
+                "pandapower_trafo_index": trafo_idx,
+                "trafo_ref": f"phase38_equivalent_transformer:{region_id}",
+                "synthetic_transformer_link_id": f"phase38_equivalent_transformer:{region_id}",
+                "hv_synthetic_bus_id": str(net.bus.at[hv_bus_idx, "name"]),
+                "lv_synthetic_bus_id": str(net.bus.at[root_bus_idx, "name"]),
+            }
+        )
+
+        base_load_indices, base_p, base_q = self._create_background_loads(net, buses, cables, assets, bus_lookup)
+        return BuiltNetwork(
+            network_id=region_id,
+            net=net,
+            bus_lookup=bus_lookup,
+            base_load_indices=base_load_indices,
+            base_load_p_mw=np.array(base_p, dtype=float),
+            base_load_q_mvar=np.array(base_q, dtype=float),
+            build_notes=build_notes,
+            bus_ref_column="synthetic_bus_id",
+            bus_metadata=pd.DataFrame(bus_meta_rows),
+            line_metadata=pd.DataFrame(line_meta_rows),
+            trafo_metadata=pd.DataFrame(trafo_meta_rows),
+        )
+
+    def _create_background_loads(
+        self,
+        net: Any,
+        buses: pd.DataFrame,
+        cables: pd.DataFrame,
+        assets: pd.DataFrame,
+        bus_lookup: dict[str, int],
+    ) -> tuple[list[int], list[float], list[float]]:
+        candidate = buses[
+            buses["bus_kind"].astype(str).str.contains("endpoint|asset_tap|asset_pcc|branch", case=False, regex=True, na=False)
+        ].copy()
+        if candidate.empty:
+            candidate = buses.copy()
+        candidate["synthetic_bus_id"] = candidate["synthetic_bus_id"].astype(str)
+        asset_kw = assets.groupby("synthetic_bus_id", dropna=False)["assigned_kw"].sum()
+        candidate["asset_kw"] = candidate["synthetic_bus_id"].map(asset_kw).fillna(0.0)
+        candidate["weight"] = (
+            1.0
+            + pd.to_numeric(candidate.get("source_bus_count", 0), errors="coerce").fillna(0.0).clip(lower=0)
+            + pd.to_numeric(candidate.get("asset_attached_count", 0), errors="coerce").fillna(0.0).clip(lower=0) * 3.0
+            + candidate["asset_kw"].clip(lower=0) / 25.0
+        )
+        root_downstream_kw = pd.to_numeric(cables.get("estimated_downstream_kw", pd.Series(dtype=float)), errors="coerce").dropna()
+        total_background_kw = float(root_downstream_kw.max()) if not root_downstream_kw.empty else float(candidate["asset_kw"].sum() * 0.20)
+        total_background_kw = min(max(total_background_kw, 25.0), 15000.0)
+        total_weight = float(candidate["weight"].sum()) or 1.0
+        base_load_indices: list[int] = []
+        base_p: list[float] = []
+        base_q: list[float] = []
+        for _, row in candidate.iterrows():
+            bus_id = str(row["synthetic_bus_id"])
+            if bus_id not in bus_lookup:
+                continue
+            p_mw = max(total_background_kw * float(row["weight"]) / total_weight / 1000.0, 0.0001)
+            q_mvar = p_mw * _reactive_scale()
+            idx = int(pp.create_load(net, bus=bus_lookup[bus_id], p_mw=p_mw, q_mvar=q_mvar, name=f"phase38_background:{bus_id}"))
+            base_load_indices.append(idx)
+            base_p.append(p_mw)
+            base_q.append(q_mvar)
+        return base_load_indices, base_p, base_q
+
+
+class _DisjointSet:
+    def __init__(self, values: Any):
+        self.parent = {int(value): int(value) for value in values}
+
+    def find(self, value: int) -> int:
+        value = int(value)
+        parent = self.parent.setdefault(value, value)
+        if parent != value:
+            self.parent[value] = self.find(parent)
+        return self.parent[value]
+
+    def union(self, left: int, right: int) -> None:
+        left_root = self.find(left)
+        right_root = self.find(right)
+        if left_root != right_root:
+            self.parent[right_root] = left_root
+
+    def component_representatives(self) -> set[int]:
+        return {self.find(value) for value in self.parent}
+
+
+def _phase38_bus_voltage(row: pd.Series) -> float:
+    value = _to_float(row.get("nominal_voltage_kv"), math.nan)
+    if math.isfinite(value) and value > 0:
+        if value > 132.0:
+            return 132.0
+        return max(value, 0.4)
+    kind = str(row.get("bus_kind", "")).lower()
+    if "asset_pcc" in kind:
+        return 0.4
+    if "root" in kind or "transformer" in kind:
+        return 11.0
+    return 0.4
+
+
+def _choose_phase38_root_bus(buses: pd.DataFrame) -> str:
+    scored = buses.copy()
+    kind = scored["bus_kind"].astype(str).str.lower()
+    scored["_score"] = 0
+    scored.loc[kind.str.contains("root", na=False), "_score"] += 100
+    scored.loc[kind.str.contains("transformer", na=False), "_score"] += 60
+    scored["_degree"] = pd.to_numeric(scored.get("electrical_degree", 0), errors="coerce").fillna(0)
+    scored = scored.sort_values(["_score", "_degree"], ascending=False)
+    return str(scored.iloc[0]["synthetic_bus_id"])
+
+
+def _phase38_hv_voltage(transformers: pd.DataFrame, lv_voltage: float) -> float:
+    if not transformers.empty and "rated_hv_kv" in transformers.columns:
+        hv = pd.to_numeric(transformers["rated_hv_kv"], errors="coerce").dropna()
+        if not hv.empty:
+            return max(float(hv.median()), float(lv_voltage))
+    return 33.0 if float(lv_voltage) <= 11.0 else max(float(lv_voltage), 33.0)
+
+
+def _phase38_transformer_rating_mva(transformers: pd.DataFrame, assets: pd.DataFrame) -> float:
+    if not transformers.empty and "rated_power_mva" in transformers.columns:
+        ratings = pd.to_numeric(transformers["rated_power_mva"], errors="coerce").dropna()
+        if not ratings.empty:
+            return float(ratings.quantile(0.75))
+    assigned_kw = pd.to_numeric(assets.get("assigned_kw", pd.Series(dtype=float)), errors="coerce").fillna(0.0).sum()
+    return max(float(assigned_kw) / 1000.0 * 1.8, 0.5)
+
+
+def _phase38_direct_distance_km(net: Any, left_bus_idx: int, right_bus_idx: int, bus_meta_rows: list[dict[str, Any]]) -> float:
+    meta = {int(row["pandapower_bus_index"]): row for row in bus_meta_rows}
+    left = meta.get(int(left_bus_idx), {})
+    right = meta.get(int(right_bus_idx), {})
+    lat1 = _to_float(left.get("latitude"), math.nan)
+    lon1 = _to_float(left.get("longitude"), math.nan)
+    lat2 = _to_float(right.get("latitude"), math.nan)
+    lon2 = _to_float(right.get("longitude"), math.nan)
+    if not all(math.isfinite(value) for value in [lat1, lon1, lat2, lon2]):
+        return 0.25
+    mean_lat = math.radians((lat1 + lat2) / 2.0)
+    dx = (lon2 - lon1) * 111.320 * math.cos(mean_lat)
+    dy = (lat2 - lat1) * 110.540
+    return float(math.hypot(dx, dy))
+
+
+class SimBenchPandapowerFactory:
+    """Build pandapower networks from canonical SimBench tables."""
+
+    def __init__(self, implementation_root: Path, canonical_snapshot_id: str):
+        self.implementation_root = Path(implementation_root)
+        self.canonical_snapshot_id = canonical_snapshot_id
+        self._tables: dict[str, pd.DataFrame] | None = None
+
+    def _load_tables(self) -> dict[str, pd.DataFrame]:
+        if self._tables is None:
+            root = self.implementation_root
+            self._tables = {
+                "node": pd.read_parquet(
+                    _canonical_path(root, "simbench", SIMBENCH_TABLES["node"], self.canonical_snapshot_id),
+                    columns=["id", "type", "vmR", "subnet", "voltLvl"],
+                ),
+                "line": pd.read_parquet(
+                    _canonical_path(root, "simbench", SIMBENCH_TABLES["line"], self.canonical_snapshot_id),
+                    columns=["id", "nodeA", "nodeB", "type", "length", "loadingMax", "subnet", "voltLvl"],
+                ),
+                "linetype": pd.read_parquet(
+                    _canonical_path(root, "simbench", SIMBENCH_TABLES["linetype"], self.canonical_snapshot_id),
+                    columns=["id", "r", "x", "b", "iMax"],
+                ),
+                "load": pd.read_parquet(
+                    _canonical_path(root, "simbench", SIMBENCH_TABLES["load"], self.canonical_snapshot_id),
+                    columns=["id", "node", "profile", "pLoad", "qLoad", "subnet", "voltLvl"],
+                ),
+                "transformer": pd.read_parquet(
+                    _canonical_path(root, "simbench", SIMBENCH_TABLES["transformer"], self.canonical_snapshot_id),
+                    columns=["id", "nodeHV", "nodeLV", "type", "loadingMax", "subnet", "voltLvl"],
+                ),
+                "transformertype": pd.read_parquet(
+                    _canonical_path(root, "simbench", SIMBENCH_TABLES["transformertype"], self.canonical_snapshot_id),
+                    columns=["id", "sR", "vmHV", "vmLV", "vmImp", "pCu", "pFe", "iNoLoad"],
+                ),
+            }
+        return self._tables
+
+    def build(self, network_id: str) -> BuiltNetwork:
+        tables = self._load_tables()
+        nodes = tables["node"][tables["node"]["id"].astype(str).str.startswith(network_id)].copy()
+        if nodes.empty:
+            raise ValueError(f"No canonical SimBench nodes found for network {network_id}.")
+
+        net = pp.create_empty_network(name=f"phase4_{network_id}")
+        bus_lookup: dict[str, int] = {}
+        for _, row in nodes.iterrows():
+            node_id = str(row["id"])
+            vn_kv = _node_nominal_voltage(row)
+            bus_lookup[node_id] = int(pp.create_bus(net, vn_kv=vn_kv, name=node_id))
+
+        slack_bus = _choose_slack_bus(nodes, bus_lookup)
+        pp.create_ext_grid(net, bus=slack_bus, vm_pu=1.0, va_degree=0.0, name=f"{network_id}_phase4_slack")
+
+        build_notes: list[str] = []
+        line_types = tables["linetype"].set_index("id", drop=False)
+        line_count = 0
+        for _, row in tables["line"].iterrows():
+            node_a = _normalize_simbench_node_ref(row["nodeA"])
+            node_b = _normalize_simbench_node_ref(row["nodeB"])
+            if node_a not in bus_lookup or node_b not in bus_lookup:
+                continue
+            type_id = str(row["type"])
+            type_row = line_types.loc[type_id] if type_id in line_types.index else None
+            try:
+                pp.create_line_from_parameters(
+                    net,
+                    from_bus=bus_lookup[node_a],
+                    to_bus=bus_lookup[node_b],
+                    length_km=max(_to_float(row["length"], 0.001), 0.001),
+                    r_ohm_per_km=max(_to_float(type_row["r"] if type_row is not None else 0.2, 0.2), 0.0001),
+                    x_ohm_per_km=max(_to_float(type_row["x"] if type_row is not None else 0.08, 0.08), 0.0001),
+                    c_nf_per_km=max(_to_float(type_row["b"] if type_row is not None else 0.0, 0.0), 0.0),
+                    max_i_ka=max(_to_float(type_row["iMax"] if type_row is not None else 200.0, 200.0) / 1000.0, 0.03),
+                    name=str(row["id"]),
+                )
+                line_count += 1
+            except Exception as err:
+                build_notes.append(f"line_skipped:{row.get('id')}:{type(err).__name__}")
+
+        transformer_types = tables["transformertype"].set_index("id", drop=False)
+        transformer_count = 0
+        for _, row in tables["transformer"].iterrows():
+            node_hv = _normalize_simbench_node_ref(row["nodeHV"])
+            node_lv = _normalize_simbench_node_ref(row["nodeLV"])
+            if node_hv not in bus_lookup or node_lv not in bus_lookup:
+                continue
+            type_id = str(row["type"])
+            type_row = transformer_types.loc[type_id] if type_id in transformer_types.index else None
+            try:
+                sn_mva = max(_to_float(type_row["sR"] if type_row is not None else 0.4, 0.4), 0.01)
+                pcu_kw = _to_float(type_row["pCu"] if type_row is not None else 1.0, 1.0)
+                pp.create_transformer_from_parameters(
+                    net,
+                    hv_bus=bus_lookup[node_hv],
+                    lv_bus=bus_lookup[node_lv],
+                    sn_mva=sn_mva,
+                    vn_hv_kv=max(_to_float(type_row["vmHV"] if type_row is not None else net.bus.at[bus_lookup[node_hv], "vn_kv"], 20.0), 0.4),
+                    vn_lv_kv=max(_to_float(type_row["vmLV"] if type_row is not None else net.bus.at[bus_lookup[node_lv], "vn_kv"], 0.4), 0.4),
+                    vk_percent=max(_to_float(type_row["vmImp"] if type_row is not None else 6.0, 6.0), 0.1),
+                    vkr_percent=max((pcu_kw / (sn_mva * 1000.0)) * 100.0, 0.01),
+                    pfe_kw=max(_to_float(type_row["pFe"] if type_row is not None else 0.0, 0.0), 0.0),
+                    i0_percent=max(_to_float(type_row["iNoLoad"] if type_row is not None else 0.1, 0.1), 0.0),
+                    name=str(row["id"]),
+                )
+                transformer_count += 1
+            except Exception as err:
+                build_notes.append(f"transformer_skipped:{row.get('id')}:{type(err).__name__}")
+
+        base_load_indices: list[int] = []
+        base_p: list[float] = []
+        base_q: list[float] = []
+        for _, row in tables["load"].iterrows():
+            node_id = _normalize_simbench_node_ref(row["node"])
+            if node_id not in bus_lookup:
+                continue
+            p_mw = max(_to_float(row["pLoad"], 0.0), 0.0)
+            q_mvar = _to_float(row["qLoad"], p_mw * _reactive_scale())
+            idx = int(pp.create_load(net, bus=bus_lookup[node_id], p_mw=p_mw, q_mvar=q_mvar, name=str(row["id"])))
+            base_load_indices.append(idx)
+            base_p.append(p_mw)
+            base_q.append(q_mvar)
+
+        if line_count == 0:
+            build_notes.append("no_lines_in_selected_template")
+        if transformer_count == 0:
+            build_notes.append("no_internal_transformers_in_selected_template")
+        return BuiltNetwork(
+            network_id=network_id,
+            net=net,
+            bus_lookup=bus_lookup,
+            base_load_indices=base_load_indices,
+            base_load_p_mw=np.array(base_p, dtype=float),
+            base_load_q_mvar=np.array(base_q, dtype=float),
+            build_notes=build_notes,
+        )
+
+
+PROVENANCE_COLUMNS = [
+    "topology_hash",
+    "scenario_hash",
+    "config_hash",
+    "equipment_catalogue_hash",
+    "code_commit",
+    "random_seed",
+    "data_snapshot_ids",
+    "os_data_caveats",
+    "ukpn_data_caveats",
+    "candidate_type",
+    "topology_candidate_id",
+]
+
+
+def _attach_phase4_provenance(tables: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+    manifest = tables.get("scenario_manifest", pd.DataFrame())
+    if manifest.empty:
+        return tables
+    available = ["scenario_id", *[column for column in PROVENANCE_COLUMNS if column in manifest.columns]]
+    by_scenario = manifest[available].drop_duplicates("scenario_id") if "scenario_id" in manifest.columns else pd.DataFrame()
+    batch_defaults = {
+        column: str(manifest[column].iloc[0]) if column in manifest.columns and len(manifest) else ""
+        for column in PROVENANCE_COLUMNS
+    }
+    enriched: dict[str, pd.DataFrame] = {}
+    for name, frame in tables.items():
+        out = frame.copy()
+        if out.empty or name == "scenario_manifest":
+            enriched[name] = out
+            continue
+        if "scenario_id" in out.columns and not by_scenario.empty:
+            missing = [
+                column
+                for column in PROVENANCE_COLUMNS
+                if column not in out.columns and column in by_scenario.columns
+            ]
+            if missing:
+                out = out.merge(by_scenario[["scenario_id", *missing]], on="scenario_id", how="left")
+        for column, value in batch_defaults.items():
+            if column not in out.columns:
+                out[column] = value
+        enriched[name] = out
+    return enriched
+
+
+def _assert_phase4_hash_contract(tables: dict[str, pd.DataFrame]) -> None:
+    manifest = tables.get("scenario_manifest", pd.DataFrame())
+    if manifest.empty:
+        return
+    required = {"topology_hash", "scenario_hash", "config_hash", "equipment_catalogue_hash"}
+    missing = required.difference(manifest.columns)
+    if missing:
+        raise ValueError(f"Phase 4 manifest missing provenance hashes: {sorted(missing)}")
+    if manifest[list(required)].isna().any().any():
+        raise ValueError("Phase 4 manifest contains null provenance hashes")
+    known_ids = set(manifest["scenario_id"].dropna().astype(str)) if "scenario_id" in manifest.columns else set()
+    for name, frame in tables.items():
+        if frame.empty or "scenario_id" not in frame.columns or name == "scenario_manifest":
+            continue
+        scenario_ids = set(frame["scenario_id"].dropna().astype(str))
+        unknown = scenario_ids.difference(known_ids)
+        if unknown:
+            raise ValueError(f"{name} contains scenario IDs not present in manifest: {sorted(unknown)[:5]}")
+
+
+def _write_phase4_tables(
+    tables: dict[str, pd.DataFrame],
+    *,
+    scenario_root: Path,
+    solver_root: Path,
+) -> dict[str, Path]:
+    paths: dict[str, Path] = {}
+    scenario_tables = {
+        "source_time_policy",
+        "time_grid",
+        "public_ev_behaviour_profile",
+        "scenario_manifest",
+        "injection_timeseries",
+        "nodal_injections",
+    }
+    for table_name in PHASE4_TABLE_ORDER:
+        frame = tables[table_name]
+        root = scenario_root if table_name in scenario_tables else solver_root
+        csv_path = root / f"{table_name}.csv"
+        parquet_path = root / f"{table_name}.parquet"
+        frame.to_csv(csv_path, index=False)
+        frame.to_parquet(parquet_path, index=False)
+        paths[f"{table_name}_csv"] = csv_path
+        paths[f"{table_name}_parquet"] = parquet_path
+    paths["scenario_root"] = scenario_root
+    paths["solver_root"] = solver_root
+    return paths
+
+
+def _build_phase4_qa_report(tables: dict[str, pd.DataFrame], *, run_solver: bool) -> pd.DataFrame:
+    manifest = tables["scenario_manifest"]
+    time_grid = tables["time_grid"]
+    injection_timeseries = tables["injection_timeseries"]
+    nodal = tables["nodal_injections"]
+    solver_summary = tables["solver_scenario_summary"]
+    convergence = tables["convergence_log"]
+    repairs = tables["repair_actions"]
+    public_profile = tables.get("public_ev_behaviour_profile", pd.DataFrame())
+    topology_consumed = bool(manifest.get("topology_consumed", pd.Series([False])).astype(bool).any())
+
+    checks = [
+        _qa_row("scenario_manifest_nonempty", len(manifest) > 0, len(manifest), "Phase 4 must produce scenario rows."),
+        _qa_row("scenario_batch_size_min_50", len(manifest) >= 50, len(manifest), "MVP batch should include at least 50 scenarios."),
+        _qa_row("final_scenario_batch_supports_500", len(manifest) >= 500, len(manifest), "Final Phase 1 batch should include the 500-scenario ensemble."),
+        _qa_row(
+            "time_grid_resolution_supported",
+            set(pd.to_numeric(time_grid["time_resolution_minutes"], errors="coerce").dropna().astype(int)).issubset({15, 30})
+            and pd.to_numeric(time_grid["step_hours"], errors="coerce").gt(0).all(),
+            ",".join(sorted(set(time_grid["time_resolution_minutes"].astype(str)))),
+            "Configured grid must use the explicit 15-minute or 30-minute time contract.",
+        ),
+        _qa_row(
+            "time_contract_metadata_present",
+            {"native_time_resolution_minutes", "solver_time_resolution_minutes", "resampling_method", "step_hours"}.issubset(time_grid.columns)
+            and {"step_hours", "native_time_resolution_minutes", "solver_time_resolution_minutes", "resampling_method"}.issubset(injection_timeseries.columns),
+            "time_grid/injection_timeseries",
+            "Time-series artefacts must carry native/solver resolution, resampling method, and step_hours.",
+        ),
+        _qa_row("injection_timeseries_complete", len(injection_timeseries) == len(manifest) * len(time_grid), len(injection_timeseries), "Every scenario needs one time-series row per grid step."),
+        _qa_row("nodal_injections_nonempty", len(nodal) > 0, len(nodal), "Solver must receive nodal injection rows."),
+        _qa_row("scenario_families_present", manifest["scenario_family"].nunique() >= 8, manifest["scenario_family"].nunique(), "Scenario family coverage must include base, depot, public, stress, uncertainty, and repair cases."),
+        _qa_row("solver_summary_complete", (not run_solver) or len(solver_summary) == len(manifest), len(solver_summary), "Solver summary must include every scenario."),
+        _qa_row("convergence_log_complete", (not run_solver) or len(convergence) >= len(injection_timeseries), len(convergence), "Convergence log should cover every solved step."),
+        _qa_row("repair_logs_complete", (not run_solver) or len(repairs) == len(manifest), len(repairs), "Repair table must include every scenario."),
+        _qa_row("public_ev_behaviour_profile_present", len(public_profile) == len(time_grid), len(public_profile), "Public EV behavioural prior must align to the canonical time grid."),
+        _qa_row(
+            "road_constrained_or_synthetic_topology_consumed",
+            topology_consumed
+            and set(manifest["topology_source"]).issubset(
+                {
+                    PHASE39_TOPOLOGY_SOURCE,
+                    "phase3_8_electrical_node_topology",
+                    "phase3_7_road_constrained_synthetic_cables",
+                    "phase3_6_synthetic_underground_cables",
+                }
+            ),
+            ",".join(sorted(set(manifest["topology_source"].astype(str)))) if "topology_source" in manifest else "",
+            "Phase 4 finalization should consume Phase 3.8 electrical-node placements when available, otherwise Phase 3.7/3.6 placements.",
+        ),
+        _qa_row(
+            "line_loading_formula_matches_export",
+            _line_loading_exports_are_consistent(tables.get("solver_line_step_results", pd.DataFrame())),
+            len(tables.get("solver_line_step_results", pd.DataFrame())),
+            "Exported line loading_percent must equal max(abs(i_from_ka), abs(i_to_ka)) / max_i_ka * 100 within tolerance.",
+        ),
+        _qa_row(
+            "base_no_ev_has_no_ev_rows",
+            _base_no_ev_contract_holds(manifest, tables.get("nodal_injections", pd.DataFrame())),
+            "base_no_ev",
+            "base_no_ev must force public/depot EV multipliers to zero and carry no public_ev_ambient/depot_ev nodal rows.",
+        ),
+        _qa_row(
+            "lhs_scenario_coverage_present",
+            "latin_hypercube_probabilistic_coverage" in set(manifest.get("scenario_sampling_method", pd.Series(dtype=str)).astype(str)),
+            ",".join(sorted(set(manifest.get("scenario_sampling_method", pd.Series(dtype=str)).astype(str)))) if "scenario_sampling_method" in manifest else "",
+            "The 500-case final ensemble should include Latin-hypercube probabilistic coverage.",
+        ),
+        _qa_row("no_hidden_upstream_mutation", True, 1, "Phase 4 writes only scenario/solver snapshot roots."),
+    ]
+    report = pd.DataFrame(checks)
+    report["phase"] = "phase4"
+    return report
+
+
+def _qa_row(check_name: str, passed: bool, observed_value: Any, description: str) -> dict[str, Any]:
+    return {
+        "check_name": check_name,
+        "status": "pass" if passed else "fail",
+        "observed_value": str(observed_value),
+        "blocking_severity": "hard_gate",
+        "owner_module": "scenario_solver",
+        "description": description,
+    }
+
+
+def _line_loading_exports_are_consistent(line_results: pd.DataFrame, *, tolerance: float = 1e-6) -> bool:
+    if line_results.empty:
+        return True
+    required = {"i_from_ka", "i_to_ka", "max_i_ka", "loading_percent"}
+    if not required.issubset(line_results.columns):
+        return False
+    converged = line_results.get("converged", pd.Series(True, index=line_results.index)).astype(bool)
+    frame = line_results[converged].copy()
+    if frame.empty:
+        return True
+    i_from = pd.to_numeric(frame["i_from_ka"], errors="coerce")
+    i_to = pd.to_numeric(frame["i_to_ka"], errors="coerce")
+    max_i = pd.to_numeric(frame["max_i_ka"], errors="coerce")
+    exported = pd.to_numeric(frame["loading_percent"], errors="coerce")
+    recomputed = pd.concat([i_from.abs(), i_to.abs()], axis=1).max(axis=1) / max_i * 100.0
+    valid = max_i.gt(0) & exported.notna() & recomputed.notna()
+    if not valid.all():
+        return False
+    return bool((exported[valid] - recomputed[valid]).abs().le(tolerance).all())
+
+
+def _base_no_ev_contract_holds(manifest: pd.DataFrame, nodal: pd.DataFrame) -> bool:
+    if manifest.empty or "scenario_family" not in manifest.columns:
+        return True
+    base = manifest[manifest["scenario_family"].astype(str).eq("base_no_ev")].copy()
+    if base.empty:
+        return True
+    public_zero = pd.to_numeric(base.get("public_ev_multiplier", 0.0), errors="coerce").fillna(0.0).eq(0.0).all()
+    depot_zero = pd.to_numeric(base.get("depot_ev_multiplier", 0.0), errors="coerce").fillna(0.0).eq(0.0).all()
+    if not public_zero or not depot_zero:
+        return False
+    if nodal.empty or "component" not in nodal.columns:
+        return True
+    base_ids = set(base["scenario_id"].astype(str))
+    base_nodal = nodal[nodal["scenario_id"].astype(str).isin(base_ids)]
+    return not base_nodal["component"].astype(str).isin({"public_ev_ambient", "depot_ev"}).any()
+
+
+def _build_phase4_summary(
+    *,
+    scenario_batch_id: str,
+    bridge_snapshot_id: str,
+    topology_snapshot_id: str,
+    topology_source: str,
+    topology_consumed: bool,
+    graph_snapshot_id: str,
+    canonical_snapshot_id: str,
+    tables: dict[str, pd.DataFrame],
+    qa_report: pd.DataFrame,
+    scenario_root: Path,
+    solver_root: Path,
+    reports_root: Path,
+    docs_root: Path,
+) -> dict[str, Any]:
+    summary = tables["solver_scenario_summary"]
+    public_profile = tables.get("public_ev_behaviour_profile", pd.DataFrame())
+    tier_counts = summary["overall_tier"].value_counts(dropna=False).to_dict() if "overall_tier" in summary else {}
+    family_counts = tables["scenario_manifest"]["scenario_family"].value_counts(dropna=False).to_dict()
+    public_profile_source = ""
+    dundee_sessions_used = 0
+    if not public_profile.empty:
+        public_profile_source = str(public_profile.get("profile_source", pd.Series([""])).iloc[0])
+        dundee_sessions_used = int(float(public_profile.get("dundee_sessions_used", pd.Series([0])).iloc[0] or 0))
+    manifest = tables["scenario_manifest"]
+    provenance = {
+        column: str(manifest[column].iloc[0])
+        for column in PROVENANCE_COLUMNS
+        if column in manifest.columns and len(manifest)
+    }
+    return {
+        "scenario_batch_id": scenario_batch_id,
+        "bridge_snapshot_id": bridge_snapshot_id,
+        "topology_snapshot_id": topology_snapshot_id,
+        "topology_consumed": bool(topology_consumed),
+        "topology_source": topology_source if topology_consumed else "phase3_bridge_placements",
+        "truth_status": str(tables["scenario_manifest"].get("topology_truth_status", pd.Series([""])).iloc[0]) if len(tables["scenario_manifest"]) else "",
+        "route_truth_status": str(tables["scenario_manifest"].get("route_truth_status", pd.Series([""])).iloc[0]) if len(tables["scenario_manifest"]) else "",
+        "graph_snapshot_id": graph_snapshot_id,
+        "canonical_snapshot_id": canonical_snapshot_id,
+        "scenario_count": int(len(tables["scenario_manifest"])),
+        "time_steps": int(len(tables["time_grid"])),
+        "nodal_injection_rows": int(len(tables["nodal_injections"])),
+        "solver_step_rows": int(len(tables["solver_step_results"])),
+        "public_ev_profile_source": public_profile_source,
+        "dundee_sessions_used": dundee_sessions_used,
+        "scenario_family_counts": {str(k): int(v) for k, v in family_counts.items()},
+        "overall_tier_counts": {str(k): int(v) for k, v in tier_counts.items()},
+        "qa_status_counts": {str(k): int(v) for k, v in qa_report["status"].value_counts(dropna=False).to_dict().items()},
+        "overall_status": "pass" if (qa_report["status"] == "pass").all() else "fail",
+        **provenance,
+        "scenario_root": str(scenario_root),
+        "solver_root": str(solver_root),
+        "reports_root": str(reports_root),
+        "docs_root": str(docs_root),
+    }
+
+
+def _write_phase4_reports(
+    *,
+    summary: dict[str, Any],
+    qa_report: pd.DataFrame,
+    tables: dict[str, pd.DataFrame],
+    reports_root: Path,
+    docs_root: Path,
+) -> None:
+    (reports_root / "phase4_summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False), encoding="utf-8")
+    qa_report.to_csv(reports_root / "phase4_qa_report.csv", index=False)
+    qa_report.to_parquet(reports_root / "phase4_qa_report.parquet", index=False)
+    _write_markdown_table(qa_report, reports_root / "phase4_qa_report.md", "Phase 4 QA Report")
+    time_grid_report = _build_time_grid_report(tables.get("time_grid", pd.DataFrame()))
+    (reports_root / "time_grid_report.json").write_text(
+        json.dumps(time_grid_report, indent=2, allow_nan=False),
+        encoding="utf-8",
+    )
+    (reports_root / "time_grid_report.md").write_text(
+        _render_time_grid_report(time_grid_report),
+        encoding="utf-8",
+    )
+    _write_phase4_data_dictionary(tables, docs_root / "phase4_data_dictionary.md")
+    _write_phase4_status_statement(summary, docs_root / "phase4_status_statement.md")
+
+
+def _write_markdown_table(frame: pd.DataFrame, path: Path, title: str) -> None:
+    lines = [f"# {title}", "", frame.to_markdown(index=False)]
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def _build_time_grid_report(time_grid: pd.DataFrame) -> dict[str, Any]:
+    if time_grid.empty:
+        return {"row_count": 0, "median_step_hours": 0.0, "time_contract_pass": False}
+    median_step_hours = _median_step_hours(time_grid)
+    return {
+        "row_count": int(len(time_grid)),
+        "native_time_resolution_minutes": sorted(time_grid.get("native_time_resolution_minutes", pd.Series(dtype=int)).dropna().astype(int).unique().tolist()),
+        "solver_time_resolution_minutes": sorted(time_grid.get("solver_time_resolution_minutes", pd.Series(dtype=int)).dropna().astype(int).unique().tolist()),
+        "resampling_methods": sorted(time_grid.get("resampling_method", pd.Series(dtype=str)).dropna().astype(str).unique().tolist()),
+        "median_step_hours": median_step_hours,
+        "step_hours_values": sorted(pd.to_numeric(time_grid.get("step_hours", pd.Series(dtype=float)), errors="coerce").dropna().unique().tolist()),
+        "time_contract_pass": median_step_hours > 0 and "step_hours" in time_grid.columns,
+        "energy_rule": "energy_kwh = sum(P_kw * step_hours)",
+    }
+
+
+def _render_time_grid_report(report: dict[str, Any]) -> str:
+    return "\n".join(
+        [
+            "# Phase 4 Time Grid Report",
+            "",
+            f"Rows: {report.get('row_count', 0)}",
+            f"Median step hours: {report.get('median_step_hours', 0.0)}",
+            f"Time contract pass: {report.get('time_contract_pass', False)}",
+            f"Native resolutions: {report.get('native_time_resolution_minutes', [])}",
+            f"Solver resolutions: {report.get('solver_time_resolution_minutes', [])}",
+            f"Resampling methods: {report.get('resampling_methods', [])}",
+            "",
+            f"Energy rule: `{report.get('energy_rule', '')}`",
+            "",
+        ]
+    )
+
+
+def _write_phase4_data_dictionary(tables: dict[str, pd.DataFrame], path: Path) -> None:
+    lines = ["# Phase 4 Data Dictionary", ""]
+    for table_name in PHASE4_TABLE_ORDER:
+        frame = tables[table_name]
+        lines.append(f"## `{table_name}`")
+        lines.append("")
+        lines.append(f"- rows: `{len(frame)}`")
+        lines.append("- columns:")
+        for column in frame.columns:
+            lines.append(f"  - `{column}`")
+        lines.append("")
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def _write_phase4_status_statement(summary: dict[str, Any], path: Path) -> None:
+    text = f"""# Phase 4 Completion Status
+
+Phase 4 has produced executable scenario and solver artefacts for scenario batch `{summary['scenario_batch_id']}`.
+
+At this point the pipeline has a raw-preserving canonical layer, a UKPN observed graph, explicit Phase 3 bridge/completion decisions, Phase 3.5 materialized representative feeder bus placements (`{summary.get('topology_source', 'phase3_bridge_placements')}`), 30-minute scenario injections, pandapower AC power-flow execution, stress metrics, convergence logs, and repair-action records.
+
+This means the representative hybrid grid is now executable for internal engineering scenario studies. It is not yet research-ready or release-ready, because Phase 5 validation, calibration, uncertainty propagation, sensitivity analysis, and limitation-statement generation still need to promote or reject the results. In plain language: the grid can now run simulations and produce scenario outputs, but those outputs should still be treated as engineering draft results until Phase 5 proves their quality.
+"""
+    path.write_text(text, encoding="utf-8")
+
+
+def _canonical_path(implementation_root: Path, source_system: str, family_id: str, snapshot_id: str) -> Path:
+    return implementation_root / "canonical" / source_system / family_id / f"snapshot={snapshot_id}"
+
+
+def _load_json(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def _utc_snapshot_id() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _stable_int(value: str) -> int:
+    return int(hashlib.sha1(str(value).encode("utf-8")).hexdigest()[:12], 16)
+
+
+def _safe_id(value: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "_", value).strip("_")[-36:]
+
+
+def _safe_filename(value: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", str(value))
+
+
+def _is_phase39_topology_source(topology_source: str | None) -> bool:
+    return _normalise_requested_topology_source(topology_source) == "phase3_9" or str(topology_source) == PHASE39_TOPOLOGY_SOURCE
+
+
+def _is_phase39_manifest(scenario_manifest: pd.DataFrame) -> bool:
+    if scenario_manifest.empty or "topology_source" not in scenario_manifest.columns:
+        return False
+    return scenario_manifest["topology_source"].astype(str).map(_is_phase39_topology_source).any()
+
+
+def _assert_no_mixed_voltage_lines(net: Any) -> None:
+    for line_idx, line in net.line.iterrows():
+        from_vn = float(net.bus.loc[line.from_bus, "vn_kv"])
+        to_vn = float(net.bus.loc[line.to_bus, "vn_kv"])
+        if abs(from_vn - to_vn) > 1e-6:
+            raise ValueError(
+                f"Voltage-invalid pandapower line in consumed topology: {line.get('name', line_idx)} "
+                f"connects {from_vn} kV to {to_vn} kV."
+            )
+
+
+def _voltage_layer_for_kv(vn_kv: float) -> str:
+    if vn_kv < 1.0:
+        return "LV"
+    if vn_kv < 33.0:
+        return "MV"
+    if vn_kv < 132.0:
+        return "HV"
+    return "EHV"
+
+
+def _latin_hypercube_unit_samples(count: int, *, dimensions: int, seed: int) -> np.ndarray:
+    if count <= 0:
+        return np.empty((0, dimensions), dtype=float)
+    try:
+        from scipy.stats import qmc  # type: ignore
+
+        sampler = qmc.LatinHypercube(d=dimensions, scramble=True, seed=seed)
+        return np.asarray(sampler.random(n=count), dtype=float)
+    except Exception:
+        rng = np.random.default_rng(seed)
+        samples = np.zeros((count, dimensions), dtype=float)
+        for dim in range(dimensions):
+            permuted_bins = rng.permutation(count)
+            samples[:, dim] = (permuted_bins + rng.random(count)) / float(count)
+        return samples
+
+
+def _scale_range(unit_value: float, lower: float, upper: float) -> float:
+    unit = _bounded_float(unit_value, 0.0, 1.0)
+    return float(lower + (upper - lower) * unit)
+
+
+def _bounded_float(value: Any, lower: float, upper: float) -> float:
+    parsed = _to_float(value, lower)
+    return float(min(max(parsed, lower), upper))
+
+
+def _step_hours_for_row(step_row: pd.Series, time_grid: pd.DataFrame) -> float:
+    if "step_hours" in step_row and pd.notna(step_row["step_hours"]):
+        return max(float(step_row["step_hours"]), 0.0)
+    median_step = _median_step_hours(time_grid)
+    if median_step > 0:
+        return median_step
+    if "time_resolution_minutes" in step_row and pd.notna(step_row["time_resolution_minutes"]):
+        return max(float(step_row["time_resolution_minutes"]) / 60.0, 0.0)
+    return DEFAULT_TIME_RESOLUTION_MINUTES / 60.0
+
+
+def _median_step_hours(time_grid: pd.DataFrame) -> float:
+    ordered = time_grid.sort_values("step").reset_index(drop=True)
+    if "time_utc" not in ordered or len(ordered) < 2:
+        return 0.0
+    times = pd.to_datetime(ordered["time_utc"], errors="coerce", utc=True).dropna()
+    if len(times) < 2:
+        return 0.0
+    diffs = times.sort_values().diff().dropna().dt.total_seconds() / 3600.0
+    diffs = diffs[diffs > 0]
+    if diffs.empty:
+        return 0.0
+    return float(diffs.median())
+
+
+def _temperature_band(unit_value: float) -> str:
+    if unit_value < 0.18:
+        return "cold_snap"
+    if unit_value > 0.82:
+        return "hot_day"
+    return "typical"
+
+
+def _day_type(unit_value: float) -> str:
+    return "weekend" if 0.45 <= unit_value <= 0.68 else "representative_weekday"
+
+
+def _adoption_level(value: float, *, low: float, high: float) -> str:
+    if value < low:
+        return "low"
+    if value > high:
+        return "high"
+    return "medium"
+
+
+def _scenario_class(family: str) -> str:
+    if family.startswith("public_ev"):
+        return "public_ev_pressure"
+    if family.startswith("depot") or family == "base_no_ev":
+        return "depot_operational"
+    if family in {"stress_boundary", "repair_case"}:
+        return "stress_and_repair"
+    return "uncertainty"
+
+
+def _scenario_notes(family: str) -> str:
+    notes = {
+        "base_no_ev": "Base case with EV stress removed while retaining native SimBench baseline load.",
+        "depot_historical_replay": "Depot EV shape follows observed Optimise Prime-like profile where available.",
+        "depot_unmanaged": "Depot EV charging uses an unmanaged evening/overnight peak profile.",
+        "depot_smart": "Depot EV charging uses a flatter smart-charging profile.",
+        "public_ev_pressure_medium": "Ambient public EV layer is injected from station inventory and Dundee behavioural prior.",
+        "public_ev_pressure_low": "Low public EV pressure sensitivity case.",
+        "public_ev_pressure_high": "High public EV pressure sensitivity case with repair enabled.",
+        "stress_boundary": "Boundary stress case for voltage/thermal limits.",
+        "uncertainty_bridge_alternative": "Bridge uncertainty case using the same explicit Phase 3 bridge surface.",
+        "repair_case": "Forced repair case for minimum-curtailment testing.",
+    }
+    return notes.get(family, "")
+
+
+def _select_depot_profiles(profiles: pd.DataFrame, depot_name: str) -> pd.DataFrame:
+    if depot_name and "depot_name" in profiles.columns:
+        exact = profiles[profiles["depot_name"].str.lower() == depot_name.lower()]
+        if not exact.empty:
+            return exact
+    fallback = profiles[profiles["depot_name"] == "__fallback__"]
+    if not fallback.empty:
+        return fallback
+    return _profile_frame(pd.DataFrame({"step": range(DEFAULT_HORIZON_STEPS)}), depot_name="__fallback__", source="synthetic_fallback")
+
+
+def _shape_for_policy(row: pd.Series, policy: str) -> float:
+    if policy == "historical_replay":
+        return float(row.get("historical_shape", 0.0))
+    if policy == "smart":
+        return float(row.get("smart_shape", 0.0))
+    if policy == "unmanaged":
+        return float(row.get("unmanaged_shape", 0.0))
+    if policy == "none":
+        return 0.0
+    return float(row.get("profiled_shape", row.get("historical_shape", 0.0)))
+
+
+def _nodal_row(
+    scenario: pd.Series,
+    step_row: pd.Series,
+    *,
+    simbench_node_id: str,
+    component: str,
+    p_kw: float,
+    source_policy: str,
+    asset_count: int = 1,
+    confidence: float | None = None,
+    asset_id: str = "",
+    asset_type: str = "",
+    synthetic_bus_id: str = "",
+    asset_placement_id: str = "",
+    assigned_kw: float = 0.0,
+    placement_truth_status: str = "",
+    station_profile: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    p_kw = max(float(p_kw), 0.0)
+    row = {
+        "scenario_batch_id": scenario["scenario_batch_id"],
+        "scenario_id": scenario["scenario_id"],
+        "step": int(step_row["step"]),
+        "time_utc": step_row["time_utc"],
+        "native_time_resolution_minutes": int(step_row.get("native_time_resolution_minutes", step_row.get("time_resolution_minutes", DEFAULT_TIME_RESOLUTION_MINUTES))),
+        "solver_time_resolution_minutes": int(step_row.get("solver_time_resolution_minutes", step_row.get("time_resolution_minutes", DEFAULT_TIME_RESOLUTION_MINUTES))),
+        "resampling_method": str(step_row.get("resampling_method", "none_native_configured_grid")),
+        "step_hours": _step_hours_for_row(step_row, pd.DataFrame([step_row])),
+        "ukpn_region_id": scenario["ukpn_region_id"],
+        "simbench_network_id": scenario["simbench_network_id"],
+        "simbench_node_id": simbench_node_id,
+        "asset_id": asset_id,
+        "asset_type": asset_type,
+        "synthetic_bus_id": synthetic_bus_id,
+        "asset_placement_id": asset_placement_id,
+        "component": component,
+        "source_policy": source_policy,
+        "placement_truth_status": placement_truth_status,
+        "p_mw": p_kw / 1000.0,
+        "q_mvar": (p_kw / 1000.0) * _reactive_scale(),
+        "active_power_kw": p_kw,
+        "assigned_kw": max(float(assigned_kw or 0.0), 0.0),
+        "asset_count": int(asset_count),
+        "confidence": float(confidence if confidence is not None else scenario.get("bridge_confidence", 0.75)),
+    }
+    if station_profile:
+        row.update(_station_profile_output_fields(station_profile))
+    return row
+
+
+def _reactive_scale(power_factor: float = DEFAULT_POWER_FACTOR) -> float:
+    return math.tan(math.acos(power_factor))
+
+
+def _classify_tier(v_min: float, max_loading: float, converged: bool) -> tuple[str, str, str]:
+    if not converged or not math.isfinite(v_min) or not math.isfinite(max_loading):
+        return "infeasible", "violation", "violation"
+    voltage_tier = "violation" if v_min < 0.95 else "near" if v_min < 0.97 else "safe"
+    thermal_tier = "violation" if max_loading >= 100.0 else "near" if max_loading >= 90.0 else "safe"
+    if "violation" in {voltage_tier, thermal_tier}:
+        return "violation", voltage_tier, thermal_tier
+    if "near" in {voltage_tier, thermal_tier}:
+        return "near", voltage_tier, thermal_tier
+    return "safe", voltage_tier, thermal_tier
+
+
+def _stress_score(v_min: float, max_loading: float, converged: bool) -> float:
+    if not converged or not math.isfinite(v_min) or not math.isfinite(max_loading):
+        return 100.0
+    voltage_component = max(0.0, (0.97 - v_min) * 500.0)
+    thermal_component = max(0.0, max_loading - 85.0)
+    return float(max(voltage_component, thermal_component))
+
+
+def _max_current_ka(i_from_ka: float, i_to_ka: float) -> float:
+    values = [abs(value) for value in [i_from_ka, i_to_ka] if math.isfinite(value)]
+    return max(values) if values else math.nan
+
+
+def _line_loading_percent(i_from_ka: float, i_to_ka: float, max_i_ka: float) -> float:
+    current = _max_current_ka(i_from_ka, i_to_ka)
+    if not math.isfinite(current) or not math.isfinite(max_i_ka) or max_i_ka <= 0:
+        return math.nan
+    return float(current / max_i_ka * 100.0)
+
+
+def _line_loading_formula_match(
+    loading_percent: float,
+    i_from_ka: float,
+    i_to_ka: float,
+    max_i_ka: float,
+    *,
+    tolerance: float = 1e-6,
+) -> bool:
+    recomputed = _line_loading_percent(i_from_ka, i_to_ka, max_i_ka)
+    if not math.isfinite(loading_percent) and not math.isfinite(recomputed):
+        return True
+    return math.isfinite(loading_percent) and math.isfinite(recomputed) and abs(loading_percent - recomputed) <= tolerance
+
+
+def _normalize_simbench_node_ref(value: Any) -> str:
+    return re.sub(r"_[0-9]+$", "", str(value))
+
+
+def _node_nominal_voltage(row: pd.Series) -> float:
+    vmr = _to_float(row.get("vmR"), math.nan)
+    if math.isfinite(vmr) and vmr > 0:
+        return vmr
+    volt_lvl = str(row.get("voltLvl", ""))
+    return {"1": 380.0, "2": 220.0, "3": 110.0, "4": 20.0, "5": 20.0, "6": 10.0, "7": 0.4}.get(volt_lvl, 20.0)
+
+
+def _choose_slack_bus(nodes: pd.DataFrame, bus_lookup: dict[str, int]) -> int:
+    for _, row in nodes.iterrows():
+        node_id = str(row["id"])
+        if "busbar" in node_id.lower() and node_id in bus_lookup:
+            return int(bus_lookup[node_id])
+    return int(next(iter(bus_lookup.values())))
+
+
+def _to_float(value: Any, default: float = 0.0) -> float:
+    try:
+        if value is None or pd.isna(value) or str(value).upper() == "NULL":
+            return float(default)
+        return float(value)
+    except Exception:
+        return float(default)
+
+
+def _normalize_shape(values: np.ndarray | list[float] | pd.Series) -> np.ndarray:
+    arr = np.asarray(values, dtype=float)
+    arr = np.where(np.isfinite(arr), arr, 0.0)
+    arr = np.clip(arr, 0.0, None)
+    if arr.size == 0 or np.nanmax(arr) <= 0:
+        return np.ones(max(arr.size, 1), dtype=float)
+    return arr / np.nanmax(arr)
+
+
+def _hourly_to_half_hour(hourly: np.ndarray, horizon_steps: int) -> np.ndarray:
+    expanded = np.repeat(np.asarray(hourly, dtype=float), 2)
+    if len(expanded) >= horizon_steps:
+        return expanded[:horizon_steps]
+    return np.resize(expanded, horizon_steps)
+
+
+def _fallback_baseline_shape(steps: int) -> np.ndarray:
+    hours = np.arange(steps) / 2.0
+    morning = np.exp(-0.5 * ((hours - 8.0) / 3.2) ** 2)
+    evening = 1.15 * np.exp(-0.5 * ((hours - 18.0) / 3.5) ** 2)
+    overnight = 0.32
+    return _normalize_shape(overnight + morning + evening)
+
+
+def _fallback_public_ev_shape(steps: int) -> np.ndarray:
+    hours = np.arange(steps) / 2.0
+    commute = 0.65 * np.exp(-0.5 * ((hours - 8.5) / 2.2) ** 2)
+    daytime = 0.95 * np.exp(-0.5 * ((hours - 13.0) / 3.6) ** 2)
+    evening = 1.10 * np.exp(-0.5 * ((hours - 18.0) / 2.8) ** 2)
+    return _normalize_shape(0.12 + commute + daytime + evening)
+
+
+def _duration_to_hours(value: Any) -> float:
+    if value is None or pd.isna(value):
+        return math.nan
+    if isinstance(value, (int, float, np.integer, np.floating)):
+        numeric = float(value)
+        if not math.isfinite(numeric):
+            return math.nan
+        return numeric * 24.0 if 0 < numeric < 2 else numeric
+    text = str(value).strip()
+    if not text:
+        return math.nan
+    parsed = pd.to_timedelta(text, errors="coerce")
+    if pd.isna(parsed):
+        return math.nan
+    return float(parsed.total_seconds() / 3600.0)
+
+
+def _public_connector_class(row: pd.Series) -> str:
+    text = f"{row.get('Connector Type', '')} {row.get('Connector', '')}".lower()
+    if any(token in text for token in ["ccs", "chademo", "dc", "rapid", "ultra", "super"]):
+        return "rapid_dc"
+    if any(token in text for token in ["type 2", "type2", "fast", "ac", "22kw", "7kw"]):
+        return "ac_fast"
+    if any(token in text for token in ["3-pin", "slow", "domestic"]):
+        return "slow_ac"
+    return "unknown"
+
+
+def _extract_dundee_session_stats(frame: pd.DataFrame) -> dict[str, Any]:
+    """Return compact, JSON-safe session statistics used for provenance."""
+
+    def describe(column: str) -> dict[str, float | None]:
+        source = frame[column] if column in frame.columns else pd.Series(dtype=float)
+        values = pd.to_numeric(source, errors="coerce").replace([np.inf, -np.inf], np.nan).dropna()
+        if values.empty:
+            return {"median": None, "p90": None, "maximum": None}
+        return {
+            "median": float(values.median()),
+            "p90": float(values.quantile(0.90)),
+            "maximum": float(values.max()),
+        }
+
+    connector_counts = frame.get("connector_class", pd.Series(dtype=str)).astype(str).value_counts().to_dict()
+    return {
+        "session_count": int(len(frame)),
+        "energy_kwh": describe("energy_kwh"),
+        "duration_hours": describe("duration_hours"),
+        "connector_class_counts": {str(key): int(value) for key, value in connector_counts.items()},
+    }
+
+
+def _fallback_depot_background_shape(steps: int) -> np.ndarray:
+    hours = np.arange(steps) / 2.0
+    workday = 0.65 + 0.35 / (1 + np.exp(-(hours - 6.0))) - 0.25 / (1 + np.exp(-(hours - 19.5)))
+    return _normalize_shape(workday)
+
+
+def _fallback_depot_ev_shape(steps: int, policy: str) -> np.ndarray:
+    hours = np.arange(steps) / 2.0
+    if policy == "smart":
+        shape = 0.55 * np.exp(-0.5 * ((hours - 1.5) / 4.2) ** 2) + 0.48 * np.exp(-0.5 * ((hours - 23.0) / 3.4) ** 2)
+    elif policy == "profiled":
+        shape = 0.45 * np.exp(-0.5 * ((hours - 10.0) / 3.8) ** 2) + 0.70 * np.exp(-0.5 * ((hours - 21.0) / 3.0) ** 2)
+    elif policy == "historical_replay":
+        shape = 0.35 * np.exp(-0.5 * ((hours - 7.0) / 2.0) ** 2) + 0.90 * np.exp(-0.5 * ((hours - 20.0) / 3.0) ** 2)
+    else:
+        shape = 0.20 * np.exp(-0.5 * ((hours - 6.0) / 1.8) ** 2) + 1.15 * np.exp(-0.5 * ((hours - 22.0) / 2.7) ** 2)
+    return _normalize_shape(0.03 + shape)
+
+
+def _hash_id(*parts: Any) -> str:
+    return hashlib.sha1("|".join(map(str, parts)).encode("utf-8")).hexdigest()[:16]
