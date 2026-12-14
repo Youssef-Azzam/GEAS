@@ -1,0 +1,62 @@
+# Corrected scale runner configuration
+artifact: pylovo_v3_service_enriched_fix1_scale_corrected
+version: "1.0"
+
+pipeline_stages:
+  - area_selection
+  - schema_conversion
+  - service_enrichment  # THE MISSING STAGE
+  - topology_density_qa
+  - ev_schedule_generation
+  - pf_label_factory
+  - gnn_dataset_export
+  - readiness_gate
+
+service_enrichment:
+  enabled: true
+  terminals_per_20_40_customers: true
+  target_customers_per_terminal: 30
+  hard_cap_per_area: 75
+  min_terminals_if_ge_100: 3
+  r_ohm_per_km: 1.15
+  x_ohm_per_km: 0.09
+  max_i_ka: 0.103
+  p95_recluster_threshold_m: 250
+  relaxed_ratio_for_low_evidence: 0.3
+  strict_ratio_threshold: 0.5
+
+scenario_families:
+  base_no_ev: {base_multiplier: 0.78, ev_multiplier: 0.0}
+  current_public_ev_proxy: {base_multiplier: 1.00, ev_multiplier: 1.0}
+  low_public_ev: {base_multiplier: 0.95, ev_multiplier: 0.50}
+  medium_public_ev: {base_multiplier: 1.00, ev_multiplier: 1.00}
+  high_public_ev: {base_multiplier: 1.05, ev_multiplier: 1.75}
+  evening_peak_cluster: {base_multiplier: 1.18, ev_multiplier: 1.55}
+  rapid_charger_cluster: {base_multiplier: 1.02, ev_multiplier: 2.25}
+
+boundary_targets: [0.0, 0.50, 0.90, 1.05, 1.25]
+
+thresholds:
+  V_MIN_PU: 0.94
+  V_MAX_PU: 1.10
+  LINE_MAX_LOADING_PU: 1.0
+  TRAFO_MAX_LOADING_PU: 1.0
+  TAU_V: 0.02
+  TAU_LOADING: 0.10
+  STRESS_EXPONENT_P: 1.0
+  SIGMA_FAIL: 2.0
+
+defaults:
+  area_limit: 20
+  license_area: LPN
+  workers: 1
+  timeout_minutes: 180
+  boundary_iterations: 7
+  max_dundee_sessions: 75000
+
+safety:
+  no_gnn_training: true
+  no_full_london: true
+  no_density_hard_in_gnn: true
+  infeasible_separate_from_violation: true
+  caveat: "Representative synthetic LV topology, not hidden UKPN cable truth"
