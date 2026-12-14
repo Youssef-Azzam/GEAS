@@ -583,3 +583,645 @@ def _build_depot_nodes(
             "review_status": row.get("review_status"),
         },
     )
+
+
+def _build_public_station_nodes(
+    public_station_df: pd.DataFrame,
+    graph_snapshot_id: str,
+    canonical_snapshot_id: str,
+) -> pd.DataFrame:
+    if public_station_df.empty:
+        return pd.DataFrame(columns=_node_columns())
+
+    frame = public_station_df.copy()
+    frame["native_id"] = frame["station_id"].astype("string")
+    frame["display_name"] = frame["name"].fillna(frame["station_id"]).astype("string")
+    frame["latitude"] = frame["latitude"].map(_parse_numeric)
+    frame["longitude"] = frame["longitude"].map(_parse_numeric)
+    frame["voltage_kv"] = pd.NA
+    frame["capacity_kva"] = frame["rating_value"].map(_parse_numeric)
+    frame["licence_area"] = pd.NA
+    frame["node_type"] = "public_ev_station"
+    frame["node_id"] = "public_ev:station:" + frame["native_id"].astype("string")
+    frame = frame.drop_duplicates(subset=["node_id"]).reset_index(drop=True)
+
+    return _finalize_node_frame(
+        frame=frame,
+        graph_snapshot_id=graph_snapshot_id,
+        canonical_snapshot_id=canonical_snapshot_id,
+        source_family=GRAPH_FAMILY_IDS["public_ev_stations"],
+        attributes_builder=lambda row: {
+            "operator": row.get("operator"),
+            "address": row.get("address"),
+            "rating_value": _parse_numeric(row.get("rating_value")),
+            "rating_text": row.get("rating_text"),
+            "total_devices": row.get("total_devices"),
+            "location_url": row.get("location_url"),
+        },
+    )
+
+
+def _build_area_edges(
+    *,
+    frames: list[pd.DataFrame],
+    area_lookup: dict[str, str],
+    graph_snapshot_id: str,
+    canonical_snapshot_id: str,
+) -> pd.DataFrame:
+    rows: list[dict[str, Any]] = []
+    for frame in frames:
+        if frame.empty:
+            continue
+        for row in frame.to_dict(orient="records"):
+            area = _canonicalize_licence_area(row.get("licence_area"))
+            if not area:
+                continue
+            area_node_id = area_lookup.get(area)
+            if not area_node_id:
+                continue
+            rows.append(
+                _make_edge_row(
+                    graph_snapshot_id=graph_snapshot_id,
+                    canonical_snapshot_id=canonical_snapshot_id,
+                    from_node_id=row["node_id"],
+                    to_node_id=area_node_id,
+                    edge_type="contextual_assignment",
+                    source_family=row.get("source_family", "derived.context.licence_area"),
+                    relation_method="shared_licence_area",
+                    confidence=1.0,
+                    review_required=False,
+                    distance_km=pd.NA,
+                    attributes={"licence_area": area},
+                )
+            )
+    return pd.DataFrame(rows)
+
+
+def _build_gsp_site_edges(
+    *,
+    gsp_df: pd.DataFrame,
+    gsp_lookup: dict[str, str],
+    site_lookup: dict[str, str],
+    graph_snapshot_id: str,
+    canonical_snapshot_id: str,
+) -> pd.DataFrame:
+    rows: list[dict[str, Any]] = []
+    if gsp_df.empty:
+        return pd.DataFrame(rows)
+
+    for row in gsp_df.to_dict(orient="records"):
+        gsp_native_id = _coerce_text(row.get("grid_supply_point_floc")) or _coerce_text(row.get("grid_supply_point"))
+        site_native_id = _coerce_text(row.get("grid_supply_point_floc"))
+        if not gsp_native_id or not site_native_id:
+            continue
+        from_node_id = gsp_lookup.get(gsp_native_id)
+        to_node_id = site_lookup.get(site_native_id)
+        if not from_node_id or not to_node_id:
+            continue
+        rows.append(
+            _make_edge_row(
+                graph_snapshot_id=graph_snapshot_id,
+                canonical_snapshot_id=canonical_snapshot_id,
+                from_node_id=from_node_id,
+                to_node_id=to_node_id,
+                edge_type="engineering_relation",
+                source_family=GRAPH_FAMILY_IDS["grid_supply_points"],
+                relation_method="grid_supply_point_functional_location",
+                confidence=1.0,
+                review_required=False,
+                distance_km=pd.NA,
+                attributes={"relation": "gsp_to_site"},
+            )
+        )
+    return pd.DataFrame(rows)
+
+
+def _build_site_primary_transformer_edges(
+    *,
+    primary_transformer_nodes_df: pd.DataFrame,
+    site_lookup: dict[str, str],
+    graph_snapshot_id: str,
+    canonical_snapshot_id: str,
+) -> pd.DataFrame:
+    rows: list[dict[str, Any]] = []
+    if primary_transformer_nodes_df.empty:
+        return pd.DataFrame(rows)
+
+    for row in primary_transformer_nodes_df.to_dict(orient="records"):
+        site_native_id = json.loads(row["attributes_json"]).get("site_native_id")
+        to_node_id = row["node_id"]
+        from_node_id = site_lookup.get(site_native_id)
+        if not from_node_id:
+            continue
+        rows.append(
+            _make_edge_row(
+                graph_snapshot_id=graph_snapshot_id,
+                canonical_snapshot_id=canonical_snapshot_id,
+                from_node_id=from_node_id,
+                to_node_id=to_node_id,
+                edge_type="engineering_relation",
+                source_family=GRAPH_FAMILY_IDS["primary_transformers"],
+                relation_method="site_to_primary_transformer",
+                confidence=1.0,
+                review_required=False,
+                distance_km=pd.NA,
+                attributes={"relation": "site_to_primary_transformer"},
+            )
+        )
+    return pd.DataFrame(rows)
+
+
+def _build_primary_secondary_edges(
+    *,
+    secondary_site_nodes_df: pd.DataFrame,
+    site_lookup: dict[str, str],
+    graph_snapshot_id: str,
+    canonical_snapshot_id: str,
+) -> pd.DataFrame:
+    rows: list[dict[str, Any]] = []
+    if secondary_site_nodes_df.empty:
+        return pd.DataFrame(rows)
+
+    for row in secondary_site_nodes_df.to_dict(orient="records"):
+        attrs = json.loads(row["attributes_json"])
+        primary_native_id = attrs.get("primaryfeederfunctionallocation")
+        if not primary_native_id:
+            continue
+        from_node_id = site_lookup.get(primary_native_id)
+        if not from_node_id:
+            continue
+        rows.append(
+            _make_edge_row(
+                graph_snapshot_id=graph_snapshot_id,
+                canonical_snapshot_id=canonical_snapshot_id,
+                from_node_id=from_node_id,
+                to_node_id=row["node_id"],
+                edge_type="engineering_relation",
+                source_family=GRAPH_FAMILY_IDS["secondary_sites"],
+                relation_method="primaryfeederfunctionallocation",
+                confidence=0.95,
+                review_required=False,
+                distance_km=pd.NA,
+                attributes={"relation": "primary_site_to_secondary_site"},
+            )
+        )
+    return pd.DataFrame(rows)
+
+
+def _build_secondary_transformer_edges(
+    *,
+    secondary_transformer_nodes_df: pd.DataFrame,
+    secondary_site_lookup: dict[str, str],
+    graph_snapshot_id: str,
+    canonical_snapshot_id: str,
+) -> pd.DataFrame:
+    rows: list[dict[str, Any]] = []
+    if secondary_transformer_nodes_df.empty:
+        return pd.DataFrame(rows)
+
+    for row in secondary_transformer_nodes_df.to_dict(orient="records"):
+        attrs = json.loads(row["attributes_json"])
+        secondary_site_native_id = attrs.get("secondary_site_native_id")
+        from_node_id = secondary_site_lookup.get(secondary_site_native_id)
+        if not from_node_id:
+            continue
+        rows.append(
+            _make_edge_row(
+                graph_snapshot_id=graph_snapshot_id,
+                canonical_snapshot_id=canonical_snapshot_id,
+                from_node_id=from_node_id,
+                to_node_id=row["node_id"],
+                edge_type="engineering_relation",
+                source_family=GRAPH_FAMILY_IDS["secondary_site_transformers"],
+                relation_method="secondary_site_functional_location",
+                confidence=1.0,
+                review_required=False,
+                distance_km=pd.NA,
+                attributes={"relation": "secondary_site_to_transformer"},
+            )
+        )
+    return pd.DataFrame(rows)
+
+
+def _build_ltds_edges(
+    *,
+    ltds1_df: pd.DataFrame,
+    ltds2a_df: pd.DataFrame,
+    ltds2b_df: pd.DataFrame,
+    site_lookup: dict[str, str],
+    site_nodes_df: pd.DataFrame,
+    gsp_lookup: dict[str, str],
+    graph_snapshot_id: str,
+    canonical_snapshot_id: str,
+) -> pd.DataFrame:
+    rows: list[dict[str, Any]] = []
+    site_name_lookup = _build_normalized_name_lookup(site_nodes_df)
+    gsp_name_lookup = { _normalize_name(name): node_id for name, node_id in zip(site_nodes_df["display_name"], site_nodes_df["node_id"]) }
+    del gsp_name_lookup  # placeholder to keep linter quiet in the notebook-oriented codebase.
+
+    if not ltds1_df.empty:
+        for row in ltds1_df.to_dict(orient="records"):
+            from_node_id = site_lookup.get(_coerce_text(row.get("FromSubstation_SiteFunctionalLocation")))
+            to_node_id = site_name_lookup.get(_normalize_name(row.get("ToSubstation")))
+            if not from_node_id or not to_node_id:
+                continue
+            rows.append(
+                _make_edge_row(
+                    graph_snapshot_id=graph_snapshot_id,
+                    canonical_snapshot_id=canonical_snapshot_id,
+                    from_node_id=from_node_id,
+                    to_node_id=to_node_id,
+                    edge_type="engineering_relation",
+                    source_family=GRAPH_FAMILY_IDS["ltds_table_1"],
+                    relation_method="ltds_table_1_site_to_site",
+                    confidence=0.9,
+                    review_required=False,
+                    distance_km=_parse_numeric(row.get("Circuit_Length (km)")),
+                    attributes={
+                        "line_name": row.get("LineName"),
+                        "operating_voltage_kv": _parse_numeric(row.get("OperatingVoltage (kV)")),
+                        "circuit_length_km": _parse_numeric(row.get("Circuit_Length (km)")),
+                    },
+                )
+            )
+
+    gsp_name_lookup = _build_gsp_name_lookup(gsp_lookup)
+    for family_key, frame in (("ltds_table_2a", ltds2a_df), ("ltds_table_2b", ltds2b_df)):
+        if frame.empty:
+            continue
+        for row in frame.to_dict(orient="records"):
+            from_node_id = gsp_name_lookup.get(_normalize_name(row.get("GridSupplyPoint")))
+            to_node_id = site_lookup.get(_coerce_text(row.get("SiteFunctionalLocation")))
+            if not from_node_id or not to_node_id:
+                continue
+            rows.append(
+                _make_edge_row(
+                    graph_snapshot_id=graph_snapshot_id,
+                    canonical_snapshot_id=canonical_snapshot_id,
+                    from_node_id=from_node_id,
+                    to_node_id=to_node_id,
+                    edge_type="engineering_relation",
+                    source_family=GRAPH_FAMILY_IDS[family_key],
+                    relation_method=f"{family_key}_gsp_to_site",
+                    confidence=0.92,
+                    review_required=False,
+                    distance_km=pd.NA,
+                    attributes={
+                        "hv_substation": row.get("HV_Substation"),
+                        "grid_supply_point": row.get("GridSupplyPoint"),
+                    },
+                )
+            )
+    return pd.DataFrame(rows)
+
+
+def _build_depot_attachment_edges(
+    *,
+    depot_nodes_df: pd.DataFrame,
+    depot_mapping_df: pd.DataFrame,
+    secondary_site_lookup: dict[str, str],
+    secondary_transformer_lookup: dict[str, str],
+    site_lookup: dict[str, str],
+    graph_snapshot_id: str,
+    canonical_snapshot_id: str,
+) -> pd.DataFrame:
+    rows: list[dict[str, Any]] = []
+    depot_lookup = _build_node_lookup(depot_nodes_df, "native_id")
+
+    for row in depot_mapping_df.to_dict(orient="records"):
+        from_node_id = depot_lookup.get(str(row.get("depot_id")))
+        candidate_class = _coerce_text(row.get("candidate_class")).lower()
+        candidate_id = _coerce_text(row.get("candidate_id"))
+        if not from_node_id or not candidate_id:
+            continue
+
+        resolved_target_node_type = "unknown"
+        if candidate_class == "secondary":
+            to_node_id = secondary_site_lookup.get(candidate_id)
+            if to_node_id:
+                resolved_target_node_type = "secondary_site"
+            else:
+                to_node_id = secondary_transformer_lookup.get(candidate_id)
+                if to_node_id:
+                    resolved_target_node_type = "secondary_transformer"
+                else:
+                    matching_transformers = sorted(
+                        node_id
+                        for native_id, node_id in secondary_transformer_lookup.items()
+                        if native_id.startswith(candidate_id)
+                    )
+                    if matching_transformers:
+                        to_node_id = matching_transformers[0]
+                        resolved_target_node_type = "secondary_transformer_prefix"
+        else:
+            to_node_id = site_lookup.get(candidate_id)
+            if to_node_id:
+                resolved_target_node_type = "site"
+        if not to_node_id:
+            continue
+
+        rows.append(
+            _make_edge_row(
+                graph_snapshot_id=graph_snapshot_id,
+                canonical_snapshot_id=canonical_snapshot_id,
+                from_node_id=from_node_id,
+                to_node_id=to_node_id,
+                edge_type="depot_attachment",
+                source_family="working_truth.depot_to_ukpn_final_v2",
+                relation_method=(
+                    "working_truth_baseline_v1"
+                    if resolved_target_node_type not in {"secondary_transformer", "secondary_transformer_prefix"}
+                    else (
+                        "working_truth_transformer_baseline_v1"
+                        if resolved_target_node_type == "secondary_transformer"
+                        else "working_truth_transformer_prefix_baseline_v1"
+                    )
+                ),
+                confidence=_parse_numeric(row.get("confidence")) or 0.8,
+                review_required=(
+                    str(row.get("review_status", "")).lower() != "accepted"
+                    or resolved_target_node_type == "secondary_transformer_prefix"
+                ),
+                distance_km=_parse_numeric(row.get("distance_km")),
+                attributes={
+                    "candidate_class": candidate_class,
+                    "candidate_id": candidate_id,
+                    "resolved_target_node_type": resolved_target_node_type,
+                    "review_status": row.get("review_status"),
+                    "upstream_review_status": row.get("upstream_review_status"),
+                    "notes": row.get("notes"),
+                },
+            )
+        )
+    return pd.DataFrame(rows)
+
+
+def _build_public_station_attachment_edges(
+    *,
+    public_station_nodes_df: pd.DataFrame,
+    secondary_site_nodes_df: pd.DataFrame,
+    site_nodes_df: pd.DataFrame,
+    graph_snapshot_id: str,
+    canonical_snapshot_id: str,
+    secondary_threshold_km: float,
+    primary_fallback_threshold_km: float,
+) -> pd.DataFrame:
+    if public_station_nodes_df.empty or secondary_site_nodes_df.empty:
+        return pd.DataFrame()
+
+    station_candidates = public_station_nodes_df.dropna(subset=["latitude", "longitude"]).copy()
+    secondary_candidates = secondary_site_nodes_df.dropna(subset=["latitude", "longitude"]).copy()
+    primary_candidates = site_nodes_df[
+        site_nodes_df["node_type"].isin(["primary_site", "grid_site"])
+    ].dropna(subset=["latitude", "longitude"]).copy()
+
+    if station_candidates.empty or secondary_candidates.empty:
+        return pd.DataFrame()
+
+    secondary_tree = BallTree(
+        np.deg2rad(secondary_candidates[["latitude", "longitude"]].to_numpy()),
+        metric="haversine",
+    )
+    primary_tree = None
+    if not primary_candidates.empty:
+        primary_tree = BallTree(
+            np.deg2rad(primary_candidates[["latitude", "longitude"]].to_numpy()),
+            metric="haversine",
+        )
+
+    station_coords = np.deg2rad(station_candidates[["latitude", "longitude"]].to_numpy())
+    secondary_distances, secondary_indices = secondary_tree.query(station_coords, k=1)
+    if primary_tree is not None:
+        primary_distances, primary_indices = primary_tree.query(station_coords, k=1)
+    else:
+        primary_distances = np.full_like(secondary_distances, np.nan)
+        primary_indices = np.full_like(secondary_indices, -1)
+
+    rows: list[dict[str, Any]] = []
+    for idx, station_row in enumerate(station_candidates.to_dict(orient="records")):
+        secondary_distance_km = float(secondary_distances[idx][0] * EARTH_RADIUS_KM)
+        secondary_target = secondary_candidates.iloc[int(secondary_indices[idx][0])]
+        primary_distance_km = (
+            float(primary_distances[idx][0] * EARTH_RADIUS_KM)
+            if primary_tree is not None and int(primary_indices[idx][0]) >= 0
+            else math.inf
+        )
+        primary_target = (
+            primary_candidates.iloc[int(primary_indices[idx][0])]
+            if primary_tree is not None and int(primary_indices[idx][0]) >= 0
+            else None
+        )
+
+        target_node = secondary_target
+        relation_method = "nearest_secondary_site"
+        chosen_distance_km = secondary_distance_km
+        if primary_target is not None and secondary_distance_km > secondary_threshold_km and primary_distance_km < secondary_distance_km and primary_distance_km <= primary_fallback_threshold_km:
+            target_node = primary_target
+            relation_method = "nearest_primary_site_fallback"
+            chosen_distance_km = primary_distance_km
+
+        confidence = _distance_confidence(chosen_distance_km)
+        rows.append(
+            _make_edge_row(
+                graph_snapshot_id=graph_snapshot_id,
+                canonical_snapshot_id=canonical_snapshot_id,
+                from_node_id=station_row["node_id"],
+                to_node_id=target_node["node_id"],
+                edge_type="public_station_attachment",
+                source_family=GRAPH_FAMILY_IDS["public_ev_stations"],
+                relation_method=relation_method,
+                confidence=confidence,
+                review_required=chosen_distance_km > secondary_threshold_km,
+                distance_km=round(chosen_distance_km, 6),
+                attributes={
+                    "operator": json.loads(station_row["attributes_json"]).get("operator"),
+                    "target_node_type": target_node["node_type"],
+                },
+            )
+        )
+
+    return pd.DataFrame(rows)
+
+
+def _build_unresolved_regions(
+    *,
+    site_nodes_df: pd.DataFrame,
+    primary_transformer_nodes_df: pd.DataFrame,
+    secondary_site_nodes_df: pd.DataFrame,
+    secondary_transformer_nodes_df: pd.DataFrame,
+    depot_nodes_df: pd.DataFrame,
+    public_station_nodes_df: pd.DataFrame,
+    depot_attachment_edges_df: pd.DataFrame,
+    public_station_attachment_edges_df: pd.DataFrame,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    region_memberships: list[dict[str, Any]] = []
+    regions: dict[str, dict[str, Any]] = {}
+
+    primary_site_nodes = site_nodes_df[site_nodes_df["node_type"].isin(["primary_site", "grid_site"])].copy()
+    primary_site_lookup = primary_site_nodes.set_index("node_id").to_dict(orient="index")
+    site_native_to_node = _build_node_lookup(primary_site_nodes, "native_id")
+
+    secondary_site_region_map: dict[str, str] = {}
+    for row in secondary_site_nodes_df.to_dict(orient="records"):
+        attrs = json.loads(row["attributes_json"])
+        primary_native_id = attrs.get("primaryfeederfunctionallocation")
+        primary_node_id = site_native_to_node.get(primary_native_id)
+        if primary_node_id:
+            region_id = f"ukpn_region:{primary_native_id}"
+            boundary_node_id = primary_node_id
+        else:
+            region_id = f"ukpn_region:orphan_secondary:{row['native_id']}"
+            boundary_node_id = row["node_id"]
+        secondary_site_region_map[row["node_id"]] = region_id
+        regions.setdefault(
+            region_id,
+            _make_region_seed(
+                region_id=region_id,
+                boundary_node_id=boundary_node_id,
+                boundary_native_id=primary_native_id if primary_node_id else row["native_id"],
+                boundary_node_type=primary_site_lookup.get(boundary_node_id, {}).get("node_type", row["node_type"]),
+                boundary_display_name=primary_site_lookup.get(boundary_node_id, {}).get("display_name", row["display_name"]),
+                licence_area=primary_site_lookup.get(boundary_node_id, {}).get("licence_area", row["licence_area"]),
+            ),
+        )
+        region_memberships.append(
+            _make_region_membership_row(
+                region_id=region_id,
+                node_id=row["node_id"],
+                node_type=row["node_type"],
+                membership_reason="downstream_secondary_site",
+            )
+        )
+
+    secondary_site_node_ids = set(secondary_site_nodes_df["node_id"])
+    secondary_transformer_region_map: dict[str, str] = {}
+    for row in secondary_transformer_nodes_df.to_dict(orient="records"):
+        attrs = json.loads(row["attributes_json"])
+        secondary_site_native_id = attrs.get("secondary_site_native_id")
+        secondary_site_node_id = f"ukpn:secondary_site:{secondary_site_native_id}"
+        region_id = secondary_site_region_map.get(secondary_site_node_id)
+        if not region_id:
+            continue
+        secondary_transformer_region_map[row["node_id"]] = region_id
+        region_memberships.append(
+            _make_region_membership_row(
+                region_id=region_id,
+                node_id=row["node_id"],
+                node_type=row["node_type"],
+                membership_reason="downstream_secondary_transformer",
+            )
+        )
+
+    for row in primary_transformer_nodes_df.to_dict(orient="records"):
+        attrs = json.loads(row["attributes_json"])
+        site_native_id = attrs.get("site_native_id")
+        region_id = f"ukpn_region:{site_native_id}"
+        if region_id not in regions:
+            continue
+        region_memberships.append(
+            _make_region_membership_row(
+                region_id=region_id,
+                node_id=row["node_id"],
+                node_type=row["node_type"],
+                membership_reason="boundary_primary_transformer",
+            )
+        )
+
+    for row in primary_site_nodes.to_dict(orient="records"):
+        region_id = f"ukpn_region:{row['native_id']}"
+        if region_id not in regions:
+            continue
+        region_memberships.append(
+            _make_region_membership_row(
+                region_id=region_id,
+                node_id=row["node_id"],
+                node_type=row["node_type"],
+                membership_reason="boundary_site",
+            )
+        )
+
+    for attachment_df, membership_reason in (
+        (depot_attachment_edges_df, "attached_depot"),
+        (public_station_attachment_edges_df, "attached_public_station"),
+    ):
+        if attachment_df.empty:
+            continue
+        for row in attachment_df.to_dict(orient="records"):
+            target_node_id = row["to_node_id"]
+            if target_node_id in secondary_site_node_ids:
+                region_id = secondary_site_region_map.get(target_node_id)
+            elif target_node_id in secondary_transformer_region_map:
+                region_id = secondary_transformer_region_map.get(target_node_id)
+            else:
+                target_native_id = target_node_id.split("ukpn:site:", 1)[-1] if target_node_id.startswith("ukpn:site:") else ""
+                region_id = f"ukpn_region:{target_native_id}" if target_native_id else ""
+            if not region_id or region_id not in regions:
+                continue
+            region_memberships.append(
+                _make_region_membership_row(
+                    region_id=region_id,
+                    node_id=row["from_node_id"],
+                    node_type="depot_anchor" if membership_reason == "attached_depot" else "public_ev_station",
+                    membership_reason=membership_reason,
+                )
+            )
+
+    membership_df = pd.DataFrame(region_memberships).drop_duplicates(
+        subset=["ukpn_region_id", "node_id", "membership_reason"]
+    )
+    if membership_df.empty:
+        return pd.DataFrame(), pd.DataFrame()
+
+    node_lookup = _concat_frames(
+        [
+            site_nodes_df,
+            primary_transformer_nodes_df,
+            secondary_site_nodes_df,
+            secondary_transformer_nodes_df,
+            depot_nodes_df,
+            public_station_nodes_df,
+        ]
+    ).drop_duplicates(subset=["node_id"]).set_index("node_id")
+
+    region_rows: list[dict[str, Any]] = []
+    for region_id, seed in sorted(regions.items()):
+        region_members = membership_df[membership_df["ukpn_region_id"] == region_id]["node_id"].tolist()
+        region_nodes = node_lookup.loc[[node_id for node_id in region_members if node_id in node_lookup.index]].copy()
+        secondary_nodes = region_nodes[region_nodes["node_type"] == "secondary_site"]
+        secondary_transformers = region_nodes[region_nodes["node_type"] == "secondary_transformer"]
+        depots = region_nodes[region_nodes["node_type"] == "depot_anchor"]
+        public_stations = region_nodes[region_nodes["node_type"] == "public_ev_station"]
+        primary_transformers = region_nodes[region_nodes["node_type"] == "primary_transformer"]
+        lat_values = pd.to_numeric(region_nodes["latitude"], errors="coerce").dropna()
+        lon_values = pd.to_numeric(region_nodes["longitude"], errors="coerce").dropna()
+        region_rows.append(
+            {
+                "ukpn_region_id": region_id,
+                "boundary_node_id": seed["boundary_node_id"],
+                "boundary_native_id": seed["boundary_native_id"],
+                "boundary_node_type": seed["boundary_node_type"],
+                "boundary_display_name": seed["boundary_display_name"],
+                "licence_area": seed["licence_area"],
+                "secondary_site_count": int((region_nodes["node_type"] == "secondary_site").sum()),
+                "secondary_transformer_count": int((region_nodes["node_type"] == "secondary_transformer").sum()),
+                "primary_transformer_count": int((region_nodes["node_type"] == "primary_transformer").sum()),
+                "depot_count": int((region_nodes["node_type"] == "depot_anchor").sum()),
+                "public_station_count": int((region_nodes["node_type"] == "public_ev_station").sum()),
+                "total_secondary_capacity_kva": float(pd.to_numeric(secondary_nodes["capacity_kva"], errors="coerce").fillna(0).sum()),
+                "total_transformer_capacity_kva": float(pd.to_numeric(secondary_transformers["capacity_kva"], errors="coerce").fillna(0).sum()),
+                "total_primary_transformer_capacity_kva": float(pd.to_numeric(primary_transformers["capacity_kva"], errors="coerce").fillna(0).sum()),
+                "mean_latitude": float(lat_values.mean()) if not lat_values.empty else pd.NA,
+                "mean_longitude": float(lon_values.mean()) if not lon_values.empty else pd.NA,
+                "member_node_count": len(region_members),
+                "unresolved_reason": "public_lv_feeder_topology_missing_below_boundary",
+                "region_descriptor_json": _json_dumps(
+                    {
+                        "secondary_site_ids": secondary_nodes["native_id"].tolist(),
+                        "depot_ids": depots["native_id"].tolist(),
+                        "public_station_ids": public_stations["native_id"].tolist(),
+                    }
+                ),
+            }
+        )
+
+    return pd.DataFrame(region_rows), membership_df.sort_values(["ukpn_region_id", "node_type", "node_id"]).reset_index(drop=True)
