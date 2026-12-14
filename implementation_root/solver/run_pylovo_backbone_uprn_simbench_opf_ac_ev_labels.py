@@ -774,3 +774,792 @@ def build_radial_model_inputs(
         "base": base,
         "ignored_edge_ids": sorted({str(edge.get("electrical_edge_id")) for edge in raw_edges} - selected_edge_ids),
     }
+
+
+def build_ev_availability(
+    area_nodes: pd.DataFrame,
+    scenario_injections: pd.DataFrame,
+    node_ids: list[str],
+    *,
+    expected_steps: int,
+    availability_mode: str,
+) -> dict[str, Any]:
+    node_index = {node_id: idx for idx, node_id in enumerate(node_ids)}
+    n = len(node_ids)
+    t_count = int(expected_steps)
+    base_p_kw = np.zeros((n, t_count), dtype=float)
+    base_q_kvar = np.zeros((n, t_count), dtype=float)
+    ev_orig_kw = np.zeros((n, t_count), dtype=float)
+    ev_orig_q_kvar = np.zeros((n, t_count), dtype=float)
+    ev_cap_kw = np.zeros((n, t_count), dtype=float)
+    active_window = np.zeros((n, t_count), dtype=bool)
+    session_parsed = False
+    if scenario_injections.empty:
+        return {
+            "base_p_kw": base_p_kw,
+            "base_q_kvar": base_q_kvar,
+            "ev_orig_kw": ev_orig_kw,
+            "ev_orig_q_kvar": ev_orig_q_kvar,
+            "ev_cap_kw": ev_cap_kw,
+            "active_window": active_window,
+            "availability_model": "no_ev",
+            "session_window_enforced": False,
+        }
+    ev_mask = _is_ev_mask(scenario_injections)
+    controllable_mask = _is_controllable_ev_mask(scenario_injections)
+    for _, row in scenario_injections.iterrows():
+        node_id = str(row.get("electrical_node_id"))
+        if node_id not in node_index:
+            continue
+        ti = _safe_int(row.get("time_index"), -1)
+        if ti < 0 or ti >= t_count:
+            continue
+        p_kw = _safe_float(row.get("p_kw"), 0.0)
+        q_kvar = _safe_float(row.get("q_kvar"), 0.0)
+        idx = node_index[node_id]
+        if bool(ev_mask.loc[row.name]):
+            if bool(controllable_mask.loc[row.name]):
+                ev_orig_kw[idx, ti] += max(p_kw, 0.0)
+                ev_orig_q_kvar[idx, ti] += max(q_kvar, 0.0)
+                active_window[idx, ti] = True
+                session_text = str(row.get("session_ids_json") or "").strip()
+                if session_text not in {"", "[]", "nan", "None"}:
+                    session_parsed = True
+            else:
+                base_p_kw[idx, ti] += p_kw
+                base_q_kvar[idx, ti] += q_kvar
+        else:
+            base_p_kw[idx, ti] += p_kw
+            base_q_kvar[idx, ti] += q_kvar
+    p_ev_capacity = {
+        str(row["electrical_node_id"]): _safe_float(row.get("p_ev_capacity_kw"), 0.0)
+        for _, row in area_nodes.iterrows()
+        if "electrical_node_id" in row
+    }
+    for node_id, idx in node_index.items():
+        observed_max = float(ev_orig_kw[idx, :].max()) if t_count else 0.0
+        node_cap = max(_safe_float(p_ev_capacity.get(node_id), 0.0), observed_max)
+        if node_cap <= 0 and observed_max > 0:
+            node_cap = observed_max
+        if "aggregate_daily" in availability_mode:
+            ev_cap_kw[idx, :] = node_cap
+        else:
+            ev_cap_kw[idx, active_window[idx, :]] = node_cap
+    model = "session_aware" if session_parsed and availability_mode.startswith("session_aware") else "terminal_aggregate"
+    return {
+        "base_p_kw": base_p_kw,
+        "base_q_kvar": base_q_kvar,
+        "ev_orig_kw": ev_orig_kw,
+        "ev_orig_q_kvar": ev_orig_q_kvar,
+        "ev_cap_kw": ev_cap_kw,
+        "active_window": active_window,
+        "availability_model": model,
+        "session_window_enforced": bool(model == "session_aware"),
+    }
+
+
+def _solve_cvxpy_problem(cp: Any, objective: Any, constraints: list[Any], solver_timeout_seconds: int) -> tuple[str | None, str, Any]:
+    problem = cp.Problem(cp.Minimize(objective), constraints)
+    solver_name = None
+    termination = "not_solved"
+    inaccurate: tuple[str | None, str, Any] | None = None
+    for candidate in ("CLARABEL", "SCS"):
+        try:
+            if candidate == "CLARABEL":
+                with warnings.catch_warnings():
+                    warnings.filterwarnings("ignore", message="Solution may be inaccurate.*")
+                    problem.solve(
+                        solver=getattr(cp, candidate),
+                        verbose=False,
+                        time_limit=float(solver_timeout_seconds),
+                        tol_gap_abs=1e-7,
+                        tol_gap_rel=1e-7,
+                        tol_feas=1e-7,
+                        max_iter=2000,
+                    )
+            else:
+                with warnings.catch_warnings():
+                    warnings.filterwarnings("ignore", message="Solution may be inaccurate.*")
+                    problem.solve(
+                        solver=getattr(cp, candidate),
+                        verbose=False,
+                        time_limit_secs=float(solver_timeout_seconds),
+                        eps_abs=1e-5,
+                        eps_rel=1e-5,
+                        max_iters=100000,
+                    )
+            solver_name = candidate
+            termination = str(problem.status)
+            if problem.status == cp.OPTIMAL:
+                return solver_name, termination, problem
+            if problem.status == cp.OPTIMAL_INACCURATE and inaccurate is None:
+                inaccurate = (solver_name, termination, problem)
+        except Exception:
+            try:
+                with warnings.catch_warnings():
+                    warnings.filterwarnings("ignore", message="Solution may be inaccurate.*")
+                    problem.solve(solver=getattr(cp, candidate), verbose=False)
+                solver_name = candidate
+                termination = str(problem.status)
+                if problem.status == cp.OPTIMAL:
+                    return solver_name, termination, problem
+                if problem.status == cp.OPTIMAL_INACCURATE and inaccurate is None:
+                    inaccurate = (solver_name, termination, problem)
+            except Exception as exc:
+                solver_name = candidate
+                termination = f"{type(exc).__name__}: {exc}"
+                continue
+    if inaccurate is not None:
+        return inaccurate
+    return solver_name, termination, problem
+
+
+def _lexicographic_tolerance(value: Any) -> float:
+    base = abs(_safe_float(value, 0.0))
+    return max(1e-7, base * 1e-5)
+
+
+def _optimized_injections_from_node_schedule(
+    scenario_injections: pd.DataFrame,
+    node_ids: list[str],
+    optimized_ev_kw: np.ndarray,
+    *,
+    expected_steps: int,
+) -> pd.DataFrame:
+    out = scenario_injections.copy()
+    controllable = _is_controllable_ev_mask(out)
+    node_index = {node_id: idx for idx, node_id in enumerate(node_ids)}
+    for (node_id, time_index), group in out.loc[controllable].groupby(["electrical_node_id", "time_index"], sort=False):
+        idx = node_index.get(str(node_id))
+        ti = _safe_int(time_index, -1)
+        if idx is None or ti < 0 or ti >= int(expected_steps):
+            continue
+        target_kw = max(float(optimized_ev_kw[idx, ti]), 0.0)
+        original = pd.to_numeric(group["p_kw"], errors="coerce").fillna(0.0).clip(lower=0.0)
+        original_sum = float(original.sum())
+        if original_sum <= 1e-9:
+            weights = np.full(len(group), 1.0 / max(len(group), 1))
+        else:
+            weights = original.to_numpy(dtype=float) / original_sum
+        p_values = target_kw * weights
+        pf = pd.to_numeric(group.get("power_factor", pd.Series(0.97, index=group.index)), errors="coerce").fillna(0.97).clip(0.1, 1.0)
+        q_ratio = np.tan(np.arccos(pf.to_numpy(dtype=float)))
+        out.loc[group.index, "p_kw"] = p_values
+        out.loc[group.index, "q_kvar"] = p_values * q_ratio
+    return out
+
+
+def _post_validate_schedule(
+    area_nodes: pd.DataFrame,
+    area_edges: pd.DataFrame,
+    optimized_injections: pd.DataFrame,
+    *,
+    transformer_kva: float,
+    scenario_id: str,
+    secondary_area_id: str,
+    source_vm_pu: float,
+    expected_steps: int,
+    policy: OpfConstraintPolicy,
+    write_post_pf_details: bool,
+) -> dict[str, Any]:
+    pfs: list[dict[str, Any]] = []
+    node_rows: list[dict[str, Any]] = []
+    edge_rows: list[dict[str, Any]] = []
+    for time_index in range(int(expected_steps)):
+        step = optimized_injections[
+            pd.to_numeric(optimized_injections["time_index"], errors="coerce").fillna(-1).astype(int).eq(time_index)
+        ]
+        pf = _pf_with_policy(
+            area_nodes,
+            area_edges,
+            step,
+            transformer_kva,
+            source_vm_pu=source_vm_pu,
+            scenario_id=scenario_id,
+            secondary_area_id=secondary_area_id,
+            time_index=time_index,
+            return_details=write_post_pf_details,
+        )
+        pfs.append(pf)
+        for row in pf.get("pf_node_labels", []) or []:
+            node_rows.append(
+                {
+                    "scenario_id": scenario_id,
+                    "secondary_area_id": secondary_area_id,
+                    "time_index": time_index,
+                    "node_id": row.get("node_id"),
+                    "vm_pu": row.get("vm_pu"),
+                    "va_degree": row.get("va_degree"),
+                    "base_p_kw": row.get("base_p_kw"),
+                    "ev_p_kw": row.get("ev_p_kw"),
+                    "total_p_kw": row.get("total_p_kw"),
+                    "formulation_type": None,
+                    "engine_name": None,
+                    "opf_ac_ev_contract_version": OPF_AC_EV_CONTRACT_VERSION,
+                    "valid_for_regression": None,
+                }
+            )
+        for row in pf.get("pf_edge_labels", []) or []:
+            edge_rows.append(
+                {
+                    "scenario_id": scenario_id,
+                    "secondary_area_id": secondary_area_id,
+                    "time_index": time_index,
+                    "edge_id": row.get("edge_id"),
+                    "from_node_id": row.get("from_node_id"),
+                    "to_node_id": row.get("to_node_id"),
+                    "loading_percent": row.get("loading_percent"),
+                    "p_from_kw": row.get("p_from_kw"),
+                    "q_from_kvar": row.get("q_from_kvar"),
+                    "loss_p_kw": row.get("loss_p_kw"),
+                    "formulation_type": None,
+                    "engine_name": None,
+                    "opf_ac_ev_contract_version": OPF_AC_EV_CONTRACT_VERSION,
+                    "valid_for_regression": None,
+                }
+            )
+    converged = [bool(pf.get("converged", False)) for pf in pfs]
+    v_min_values = [_safe_float(pf.get("v_min_pu"), np.nan) for pf in pfs if bool(pf.get("converged", False))]
+    v_max_values = [_safe_float(pf.get("v_max_pu"), np.nan) for pf in pfs if bool(pf.get("converged", False))]
+    line_values = [_safe_float(pf.get("max_line_loading_percent"), np.nan) for pf in pfs if bool(pf.get("converged", False))]
+    trafo_values = [_safe_float(pf.get("max_trafo_loading_percent"), np.nan) for pf in pfs if bool(pf.get("converged", False))]
+    post = {
+        "pfs": pfs,
+        "node_rows": node_rows,
+        "edge_rows": edge_rows,
+        "timesteps_post_pf_converged": int(sum(converged)),
+        "post_control_v_min_pu": float(np.nanmin(v_min_values)) if v_min_values else np.nan,
+        "post_control_v_max_pu": float(np.nanmax(v_max_values)) if v_max_values else np.nan,
+        "post_control_max_line_loading_percent": float(np.nanmax(line_values)) if line_values else np.nan,
+        "post_control_max_trafo_loading_percent": float(np.nanmax(trafo_values)) if trafo_values else np.nan,
+    }
+    class_record = canonical_class_record(
+        post["post_control_v_min_pu"],
+        post["post_control_v_max_pu"],
+        post["post_control_max_line_loading_percent"],
+        post["post_control_max_trafo_loading_percent"],
+        pf_converged=post["timesteps_post_pf_converged"] == int(expected_steps),
+    )
+    post.update(class_record)
+    _, voltage_ok, thermal_ok = _constraints_satisfied(
+        {
+            "converged": post["timesteps_post_pf_converged"] == int(expected_steps),
+            "v_min_pu": post["post_control_v_min_pu"],
+            "v_max_pu": post["post_control_v_max_pu"],
+            "max_line_loading_percent": post["post_control_max_line_loading_percent"],
+            "max_trafo_loading_percent": post["post_control_max_trafo_loading_percent"],
+        },
+        policy,
+    )
+    post["voltage_constraints_satisfied"] = voltage_ok
+    post["thermal_constraints_satisfied"] = thermal_ok
+    post["post_pf_valid"] = bool(voltage_ok and thermal_ok)
+    return post
+
+
+def solve_all48_radial_branch_flow_socp(
+    *,
+    scenario: pd.Series,
+    area_nodes: pd.DataFrame,
+    area_edges: pd.DataFrame,
+    scenario_injections: pd.DataFrame,
+    transformer_kva: float,
+    source_vm_pu: float,
+    expected_steps: int,
+    time_step_hours: float,
+    policy: OpfConstraintPolicy,
+    availability_mode: str,
+    solver_timeout_seconds: int,
+    write_post_pf_details: bool,
+    radialization_mode: str = "auto_spanning_tree",
+) -> dict[str, Any]:
+    scenario_id = str(scenario["scenario_id"])
+    area_id = str(scenario["secondary_area_id"])
+    scenario_injections, node_alignment_report = align_injection_node_ids(area_nodes, scenario_injections)
+    try:
+        import cvxpy as cp  # type: ignore
+    except Exception as exc:
+        return _not_applicable_result(
+            scenario,
+            "all48_radial_branch_flow_socp",
+            "cvxpy_radial_branch_flow_socp",
+            f"cvxpy_or_conic_solver_not_available: {type(exc).__name__}: {exc}",
+            expected_steps=expected_steps,
+            time_step_hours=time_step_hours,
+            availability_mode=availability_mode,
+        )
+
+    radial = build_radial_model_inputs(
+        area_nodes,
+        area_edges,
+        transformer_kva=transformer_kva,
+        radialization_mode=radialization_mode,
+        required_node_ids=set(scenario_injections.get("electrical_node_id", pd.Series(dtype=str)).astype(str)),
+    )
+    if not radial.get("applicable"):
+        return _not_applicable_result(
+            scenario,
+            "all48_radial_branch_flow_socp",
+            "cvxpy_radial_branch_flow_socp",
+            str(radial.get("reason")),
+            expected_steps=expected_steps,
+            time_step_hours=time_step_hours,
+            availability_mode=availability_mode,
+            diagnostic_detail={"topology_checks": radial.get("checks", {}), "node_alignment": node_alignment_report},
+        )
+
+    if not _is_complete_sequence(scenario_injections, expected_steps):
+        return _status_result(
+            scenario,
+            "all48_radial_branch_flow_socp",
+            "cvxpy_radial_branch_flow_socp",
+            "formulation_not_applicable",
+            "missing_required_0_to_47_timestep_sequence",
+            expected_steps=expected_steps,
+            time_step_hours=time_step_hours,
+            availability_mode=availability_mode,
+            availability_model="not_checked",
+            diagnostic_detail={"node_alignment": node_alignment_report},
+        )
+
+    node_ids = radial["node_ids"]
+    availability = build_ev_availability(
+        area_nodes,
+        scenario_injections,
+        node_ids,
+        expected_steps=expected_steps,
+        availability_mode=availability_mode,
+    )
+    if float(np.sum(availability["ev_orig_kw"])) <= 1e-9:
+        return _status_result(
+            scenario,
+            "all48_radial_branch_flow_socp",
+            "cvxpy_radial_branch_flow_socp",
+            "no_controllable_ev",
+            "no_controllable_ev_energy",
+            expected_steps=expected_steps,
+            time_step_hours=time_step_hours,
+            availability_mode=availability_mode,
+            availability_model=availability["availability_model"],
+            diagnostic_detail={"node_alignment": node_alignment_report},
+        )
+
+    start = time.perf_counter()
+    n = len(node_ids)
+    e_count = len(radial["edge_ids"])
+    t_count = int(expected_steps)
+    base = radial["base"]
+    s_base = float(base.s_base_mva)
+    dt = float(time_step_hours)
+    parent_idx = radial["parent_idx"]
+    child_idx = radial["child_idx"]
+    r_pu = radial["r_pu"]
+    x_pu = radial["x_pu"]
+    i_limit_pu_sq = radial["i_limit_pu_sq"]
+    root_idx = int(radial["root_idx"])
+
+    base_p = availability["base_p_kw"] / 1000.0 / s_base
+    base_q = availability["base_q_kvar"] / 1000.0 / s_base
+    p_orig = availability["ev_orig_kw"] / 1000.0 / s_base
+    ev_cap = availability["ev_cap_kw"] / 1000.0 / s_base
+    pf_values = []
+    for node_id in node_ids:
+        node_rows = scenario_injections[scenario_injections["electrical_node_id"].astype(str).eq(str(node_id))]
+        pf = pd.to_numeric(node_rows.get("power_factor", pd.Series(dtype=float)), errors="coerce").dropna()
+        pf_values.append(float(pf.clip(0.1, 1.0).median()) if len(pf) else 0.97)
+    q_ratio = np.tan(np.arccos(np.asarray(pf_values, dtype=float).clip(0.1, 1.0)))[:, None]
+    total_original_ev_pu_h = float(np.sum(p_orig) * dt)
+    if total_original_ev_pu_h <= 1e-12:
+        total_original_ev_pu_h = 1e-12
+
+    v = cp.Variable((n, t_count), name="v")
+    p_ev = cp.Variable((n, t_count), nonneg=True, name="p_ev")
+    p_flow = cp.Variable((e_count, t_count), name="p_flow")
+    q_flow = cp.Variable((e_count, t_count), name="q_flow")
+    ell = cp.Variable((e_count, t_count), nonneg=True, name="ell")
+    unserved = cp.Variable(n, nonneg=True, name="unserved_ev_energy")
+    v_low_slack = cp.Variable((n, t_count), nonneg=True, name="v_low_slack")
+    v_high_slack = cp.Variable((n, t_count), nonneg=True, name="v_high_slack")
+    line_slack = cp.Variable((e_count, t_count), nonneg=True, name="line_slack")
+    trafo_slack = cp.Variable(t_count, nonneg=True, name="trafo_apparent_power_slack")
+
+    p_load = base_p + p_ev
+    q_load = base_q + cp.multiply(q_ratio, p_ev)
+    children_by_node: dict[int, list[int]] = {idx: [] for idx in range(n)}
+    incoming_by_child: dict[int, int] = {}
+    for edge_idx, child in enumerate(child_idx):
+        children_by_node[int(parent_idx[edge_idx])].append(edge_idx)
+        incoming_by_child[int(child)] = edge_idx
+
+    constraints: list[Any] = [
+        p_ev <= ev_cap,
+        v[root_idx, :] == float(source_vm_pu) ** 2,
+        v >= policy.v_min_hard**2 - v_low_slack,
+        v <= policy.v_max_hard**2 + v_high_slack,
+        ell <= i_limit_pu_sq[:, None] + line_slack,
+        cp.sum(p_ev, axis=1) * dt + unserved == np.sum(p_orig, axis=1) * dt,
+    ]
+    root_out_edges = children_by_node.get(root_idx, [])
+    if root_out_edges:
+        root_p = cp.sum(p_flow[root_out_edges, :], axis=0)
+        root_q = cp.sum(q_flow[root_out_edges, :], axis=0)
+        transformer_mva = max(_safe_float(transformer_kva, 0.0) / 1000.0, 1e-6)
+        trafo_limit_pu = max(transformer_mva / max(s_base, 1e-12) * policy.trafo_max_percent / 100.0, 1e-6)
+        try:
+            constraints.append(
+                cp.SOC(
+                    trafo_limit_pu + trafo_slack,
+                    cp.vstack([root_p, root_q]),
+                    axis=0,
+                )
+            )
+        except TypeError:
+            for time_index in range(t_count):
+                constraints.append(
+                    cp.SOC(
+                        trafo_limit_pu + trafo_slack[time_index],
+                        cp.hstack([root_p[time_index], root_q[time_index]]),
+                    )
+                )
+    else:
+        constraints.append(trafo_slack == 0.0)
+    for edge_idx in range(e_count):
+        parent = int(parent_idx[edge_idx])
+        child = int(child_idx[edge_idx])
+        out_edges = children_by_node.get(child, [])
+        out_p = cp.sum(p_flow[out_edges, :], axis=0) if out_edges else 0.0
+        out_q = cp.sum(q_flow[out_edges, :], axis=0) if out_edges else 0.0
+        constraints.extend(
+            [
+                p_flow[edge_idx, :] == p_load[child, :] + out_p + float(r_pu[edge_idx]) * ell[edge_idx, :],
+                q_flow[edge_idx, :] == q_load[child, :] + out_q + float(x_pu[edge_idx]) * ell[edge_idx, :],
+                v[child, :]
+                == v[parent, :]
+                - 2.0 * (float(r_pu[edge_idx]) * p_flow[edge_idx, :] + float(x_pu[edge_idx]) * q_flow[edge_idx, :])
+                + (float(r_pu[edge_idx]) ** 2 + float(x_pu[edge_idx]) ** 2) * ell[edge_idx, :],
+            ]
+        )
+        try:
+            constraints.append(
+                cp.SOC(
+                    v[parent, :] + ell[edge_idx, :],
+                    cp.vstack([2.0 * p_flow[edge_idx, :], 2.0 * q_flow[edge_idx, :], v[parent, :] - ell[edge_idx, :]]),
+                    axis=0,
+                )
+            )
+        except TypeError:
+            for time_index in range(t_count):
+                constraints.append(
+                    cp.SOC(
+                        v[parent, time_index] + ell[edge_idx, time_index],
+                        cp.hstack(
+                            [
+                                2.0 * p_flow[edge_idx, time_index],
+                                2.0 * q_flow[edge_idx, time_index],
+                                v[parent, time_index] - ell[edge_idx, time_index],
+                            ]
+                        ),
+                    )
+                )
+
+    trafo_slack_norm = cp.sum(trafo_slack) / max(t_count, 1)
+    emergency_slack_norm = (
+        cp.sum(v_low_slack) + cp.sum(v_high_slack) + cp.sum(line_slack) + trafo_slack_norm
+    ) / max(n * t_count + e_count * t_count + t_count, 1)
+    unserved_norm = cp.sum(unserved) / total_original_ev_pu_h
+    deviation_norm = cp.sum(cp.abs(p_ev - p_orig)) * dt / total_original_ev_pu_h
+    smoothness_norm = cp.sum(cp.abs(p_ev[:, 1:] - p_ev[:, :-1])) / max(total_original_ev_pu_h, 1e-12)
+    losses_norm = cp.sum(cp.multiply(r_pu[:, None], ell)) * dt / max(total_original_ev_pu_h, 1e-12)
+    stage_constraints = list(constraints)
+    solver_name, termination, problem = _solve_cvxpy_problem(cp, emergency_slack_norm, stage_constraints, solver_timeout_seconds)
+    stage1_status = str(problem.status)
+    if problem.status in {cp.OPTIMAL, cp.OPTIMAL_INACCURATE}:
+        emergency_value = float(emergency_slack_norm.value)
+        stage_constraints = stage_constraints + [emergency_slack_norm <= emergency_value + _lexicographic_tolerance(emergency_value)]
+        solver_name, termination, problem = _solve_cvxpy_problem(cp, unserved_norm, stage_constraints, solver_timeout_seconds)
+    stage2_status = str(problem.status)
+    if problem.status in {cp.OPTIMAL, cp.OPTIMAL_INACCURATE}:
+        unserved_value = float(unserved_norm.value)
+        stage_constraints = stage_constraints + [unserved_norm <= unserved_value + _lexicographic_tolerance(unserved_value)]
+        final_objective = deviation_norm + 0.1 * smoothness_norm + 0.1 * losses_norm
+        solver_name, termination, problem = _solve_cvxpy_problem(cp, final_objective, stage_constraints, solver_timeout_seconds)
+    stage3_status = str(problem.status)
+
+    runtime = time.perf_counter() - start
+    if runtime > float(solver_timeout_seconds):
+        status = "solver_timeout"
+    elif problem.status not in {"optimal", "optimal_inaccurate"}:
+        status = "solver_infeasible" if str(problem.status).lower().startswith("infeasible") else "solver_exception"
+    else:
+        status = "solved"
+    if status != "solved":
+        return _status_result(
+            scenario,
+            "all48_radial_branch_flow_socp",
+            "cvxpy_radial_branch_flow_socp",
+            status,
+            str(termination),
+            expected_steps=expected_steps,
+            time_step_hours=time_step_hours,
+            availability_mode=availability_mode,
+            availability_model=availability["availability_model"],
+            runtime_seconds=runtime,
+            solver_name=solver_name,
+            solver_termination_status=termination,
+            diagnostic_detail={
+                "stage1_emergency_status": stage1_status,
+                "stage2_unserved_status": stage2_status,
+                "stage3_quality_status": stage3_status,
+                "node_alignment": node_alignment_report,
+                "topology_checks": radial.get("checks", {}),
+            },
+        )
+
+    p_ev_value = np.maximum(np.asarray(p_ev.value, dtype=float), 0.0)
+    v_value = np.asarray(v.value, dtype=float)
+    ell_value = np.maximum(np.asarray(ell.value, dtype=float), 0.0)
+    p_value = np.asarray(p_flow.value, dtype=float)
+    q_value = np.asarray(q_flow.value, dtype=float)
+    slack = np.maximum(v_value[parent_idx, :] * ell_value - p_value**2 - q_value**2, 0.0)
+    socp_max_slack = float(np.nanmax(slack)) if slack.size else 0.0
+    socp_mean_slack = float(np.nanmean(slack)) if slack.size else 0.0
+    trafo_slack_value = np.maximum(np.asarray(trafo_slack.value, dtype=float), 0.0)
+    exactness_status = "tight" if socp_max_slack <= policy.socp_tight_slack_tolerance else "loose"
+
+    optimized_injections = _optimized_injections_from_node_schedule(
+        scenario_injections,
+        node_ids,
+        p_ev_value * s_base * 1000.0,
+        expected_steps=expected_steps,
+    )
+    post = _post_validate_schedule(
+        area_nodes,
+        area_edges,
+        optimized_injections,
+        transformer_kva=transformer_kva,
+        scenario_id=scenario_id,
+        secondary_area_id=area_id,
+        source_vm_pu=source_vm_pu,
+        expected_steps=expected_steps,
+        policy=policy,
+        write_post_pf_details=write_post_pf_details,
+    )
+    if exactness_status == "loose":
+        status = "relaxation_failed_validation"
+    elif not bool(post["post_pf_valid"]):
+        status = "post_pf_infeasible"
+    else:
+        status = "solved"
+    total_optimized_ev_kwh = float(np.sum(p_ev_value) * s_base * 1000.0 * dt)
+    total_original_ev_kwh = float(np.sum(availability["ev_orig_kw"]) * dt)
+    total_unserved_ev_kwh = float(np.sum(np.maximum(np.asarray(unserved.value, dtype=float), 0.0)) * s_base * 1000.0)
+    return _solved_result(
+        scenario,
+        "all48_radial_branch_flow_socp",
+        "cvxpy_radial_branch_flow_socp",
+        status,
+        expected_steps=expected_steps,
+        time_step_hours=time_step_hours,
+        availability_mode=availability_mode,
+        availability_model=availability["availability_model"],
+        session_window_enforced=availability["session_window_enforced"],
+        total_original_ev_kwh=total_original_ev_kwh,
+        total_optimized_ev_kwh=total_optimized_ev_kwh,
+        total_unserved_ev_kwh=total_unserved_ev_kwh,
+        optimized_ev_kw=p_ev_value * s_base * 1000.0,
+        original_ev_kw=availability["ev_orig_kw"],
+        ev_cap_kw=availability["ev_cap_kw"],
+        active_window=availability["active_window"],
+        node_ids=node_ids,
+        post=post,
+        runtime_seconds=runtime,
+        solver_name=solver_name,
+        solver_termination_status=termination,
+        socp_max_slack=socp_max_slack,
+        socp_mean_slack=socp_mean_slack,
+        exactness_status=exactness_status,
+        objective_values={
+            "objective_total": float(problem.value),
+            "objective_method": "lexicographic_normalized_socp",
+            "emergency_slack_norm": float(emergency_slack_norm.value),
+            "transformer_slack_norm": float(trafo_slack_norm.value),
+            "transformer_slack_max_pu": float(np.nanmax(trafo_slack_value)) if trafo_slack_value.size else 0.0,
+            "transformer_slack_sum_pu": float(np.nansum(trafo_slack_value)) if trafo_slack_value.size else 0.0,
+            "unserved_ev_kwh_norm": float(unserved_norm.value),
+            "deviation_kwh_norm": float(deviation_norm.value),
+            "smoothness_norm": float(smoothness_norm.value),
+            "losses_pu_norm": float(losses_norm.value),
+        },
+        diagnostic_detail={
+            "node_alignment": node_alignment_report,
+            "topology_checks": radial.get("checks", {}),
+            "transformer_limit_pu": trafo_limit_pu if root_out_edges else None,
+        },
+    )
+
+
+def solve_single_step_ac_opf(
+    *,
+    scenario: pd.Series,
+    area_nodes: pd.DataFrame,
+    area_edges: pd.DataFrame,
+    scenario_injections: pd.DataFrame,
+    transformer_kva: float,
+    source_vm_pu: float,
+    expected_steps: int,
+    time_step_hours: float,
+    policy: OpfConstraintPolicy,
+    availability_mode: str,
+    write_post_pf_details: bool,
+) -> dict[str, Any]:
+    scenario_id = str(scenario["scenario_id"])
+    area_id = str(scenario["secondary_area_id"])
+    scenario_injections, node_alignment_report = align_injection_node_ids(area_nodes, scenario_injections)
+    if scenario_injections.empty:
+        return _status_result(
+            scenario,
+            "single_step_ac_opf",
+            "pandapower_single_step_ac_opf",
+            "formulation_not_applicable",
+            "empty_injection_timeseries",
+            expected_steps=expected_steps,
+            time_step_hours=time_step_hours,
+            availability_mode=availability_mode,
+            availability_model="not_checked",
+            diagnostic_detail={"node_alignment": node_alignment_report},
+        )
+    if _is_controllable_ev_mask(scenario_injections).sum() == 0:
+        return _status_result(
+            scenario,
+            "single_step_ac_opf",
+            "pandapower_single_step_ac_opf",
+            "no_controllable_ev",
+            "no_controllable_ev_rows",
+            expected_steps=expected_steps,
+            time_step_hours=time_step_hours,
+            availability_mode=availability_mode,
+            availability_model="terminal_aggregate",
+            diagnostic_detail={"node_alignment": node_alignment_report},
+        )
+    selected_time = _safe_int(scenario.get("critical_time_index"), 0)
+    selected_time = max(0, min(selected_time, int(expected_steps) - 1))
+    step = scenario_injections[pd.to_numeric(scenario_injections["time_index"], errors="coerce").fillna(-1).astype(int).eq(selected_time)].copy()
+    start = time.perf_counter()
+    try:
+        import pandapower as pp
+
+        net, bus_by_node = _build_net(area_nodes, area_edges, source_vm_pu=source_vm_pu)
+        ev_load_ids: list[tuple[int, str, float, float]] = []
+        for _, row in step.iterrows():
+            node_id = str(row.get("electrical_node_id"))
+            if node_id not in bus_by_node:
+                continue
+            p_kw = _safe_float(row.get("p_kw"), 0.0)
+            q_kvar = _safe_float(row.get("q_kvar"), 0.0)
+            if abs(p_kw) <= 1e-9 and abs(q_kvar) <= 1e-9:
+                continue
+            is_ctrl_ev = bool(_is_controllable_ev_mask(pd.DataFrame([row])).iloc[0])
+            if is_ctrl_ev:
+                load_idx = pp.create_load(
+                    net,
+                    bus=bus_by_node[node_id],
+                    p_mw=p_kw / 1000.0,
+                    q_mvar=q_kvar / 1000.0,
+                    controllable=True,
+                    min_p_mw=0.0,
+                    max_p_mw=max(p_kw / 1000.0, 0.0),
+                    min_q_mvar=0.0,
+                    max_q_mvar=max(q_kvar / 1000.0, 0.0),
+                    name=f"ctrl_ev::{node_id}",
+                )
+                try:
+                    pp.create_poly_cost(net, load_idx, "load", cp1_eur_per_mw=-1.0)
+                except TypeError:
+                    pp.create_poly_cost(net, load_idx, "load", cp1_eur_per_mw=-1.0)
+                pf = _safe_float(row.get("power_factor"), 0.97)
+                q_ratio = math.tan(math.acos(max(min(pf, 1.0), 0.1)))
+                ev_load_ids.append((load_idx, node_id, p_kw, q_ratio))
+            else:
+                pp.create_load(net, bus=bus_by_node[node_id], p_mw=p_kw / 1000.0, q_mvar=q_kvar / 1000.0)
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore")
+            pp.runopp(net, verbose=False, numba=False)
+        optimized = step.copy()
+        for load_idx, node_id, _original_kw, q_ratio in ev_load_ids:
+            if load_idx not in net.res_load.index:
+                continue
+            opt_kw = max(float(net.res_load.loc[load_idx, "p_mw"]) * 1000.0, 0.0)
+            mask = optimized.index[
+                optimized["electrical_node_id"].astype(str).eq(node_id)
+                & _is_controllable_ev_mask(optimized)
+            ]
+            if len(mask) == 0:
+                continue
+            weights = pd.to_numeric(optimized.loc[mask, "p_kw"], errors="coerce").fillna(0.0).clip(lower=0.0)
+            weight_sum = float(weights.sum())
+            if weight_sum <= 1e-9:
+                weights = pd.Series(np.full(len(mask), 1.0 / max(len(mask), 1)), index=mask)
+            else:
+                weights = weights / weight_sum
+            optimized.loc[mask, "p_kw"] = opt_kw * weights.to_numpy(dtype=float)
+            optimized.loc[mask, "q_kvar"] = opt_kw * weights.to_numpy(dtype=float) * q_ratio
+        full_schedule = scenario_injections.copy()
+        full_schedule.loc[optimized.index, ["p_kw", "q_kvar"]] = optimized[["p_kw", "q_kvar"]]
+        post = _post_validate_schedule(
+            area_nodes,
+            area_edges,
+            full_schedule,
+            transformer_kva=transformer_kva,
+            scenario_id=scenario_id,
+            secondary_area_id=area_id,
+            source_vm_pu=source_vm_pu,
+            expected_steps=expected_steps,
+            policy=policy,
+            write_post_pf_details=write_post_pf_details,
+        )
+        original_ev = _total_ev_kwh(scenario_injections, time_step_hours)
+        optimized_ev = _total_ev_kwh(full_schedule, time_step_hours)
+        status = "solved" if bool(post["post_pf_valid"]) else "post_pf_infeasible"
+        return _solved_result(
+            scenario,
+            "single_step_ac_opf",
+            "pandapower_single_step_ac_opf",
+            status,
+            expected_steps=expected_steps,
+            time_step_hours=time_step_hours,
+            availability_mode=availability_mode,
+            availability_model="terminal_aggregate",
+            session_window_enforced=False,
+            total_original_ev_kwh=original_ev,
+            total_optimized_ev_kwh=optimized_ev,
+            total_unserved_ev_kwh=max(original_ev - optimized_ev, 0.0),
+            optimized_ev_kw=None,
+            original_ev_kw=None,
+            ev_cap_kw=None,
+            active_window=None,
+            node_ids=[],
+            post=post,
+            runtime_seconds=time.perf_counter() - start,
+            solver_name="pandapower.runopp",
+            solver_termination_status=str(getattr(net, "OPF_converged", "")),
+            exactness_status="not_applicable",
+            objective_values={"objective_method": "pandapower_negative_load_cost"},
+            selected_time_index=selected_time,
+            diagnostic_detail={"node_alignment": node_alignment_report},
+        )
+    except Exception as exc:
+        return _status_result(
+            scenario,
+            "single_step_ac_opf",
+            "pandapower_single_step_ac_opf",
+            "solver_exception",
+            f"{type(exc).__name__}: {str(exc)[:300]}",
+            expected_steps=expected_steps,
+            time_step_hours=time_step_hours,
+            availability_mode=availability_mode,
+            availability_model="terminal_aggregate",
+            runtime_seconds=time.perf_counter() - start,
+            solver_name="pandapower.runopp",
+            solver_termination_status="exception",
+            diagnostic_detail={"node_alignment": node_alignment_report},
+        )
