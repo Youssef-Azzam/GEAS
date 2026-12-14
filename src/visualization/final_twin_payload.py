@@ -953,3 +953,515 @@ def _build_metric_scopes(
         "scenario_global": scenario_global,
         "metadata": metadata,
     }
+
+
+def _scenario_metric_rows(
+    step_totals: pd.DataFrame,
+    solver_bus_steps: pd.DataFrame | None,
+    solver_line_steps: pd.DataFrame | None,
+    solver_trafo_steps: pd.DataFrame | None,
+) -> list[dict[str, Any]]:
+    by_step: dict[Any, dict[str, Any]] = {}
+
+    for row in _records(step_totals, ["step", "active_power_kw", "reactive_power_kvar"]):
+        step = row.get("step")
+        by_step[step] = {
+            "step": step,
+            "injected_mw": _safe_divide(row.get("active_power_kw"), 1000.0) or 0.0,
+            "injected_mvar": _safe_divide(row.get("reactive_power_kvar"), 1000.0) or 0.0,
+            "min_v_pu": None,
+            "max_line_loading_percent": 0.0,
+            "max_trafo_loading_percent": 0.0,
+        }
+
+    for row in _records(solver_bus_steps if solver_bus_steps is not None else pd.DataFrame(), ["step", "vm_pu"]):
+        step = row.get("step")
+        current = by_step.setdefault(step, _empty_metric_row(step))
+        vm = _safe_float(row.get("vm_pu"))
+        if vm is not None and vm > 0:
+            current["min_v_pu"] = vm if current["min_v_pu"] is None else min(current["min_v_pu"], vm)
+
+    for row in _records(solver_line_steps if solver_line_steps is not None else pd.DataFrame(), ["step", "loading_percent"]):
+        step = row.get("step")
+        current = by_step.setdefault(step, _empty_metric_row(step))
+        loading = _safe_float(row.get("loading_percent"))
+        if loading is not None:
+            current["max_line_loading_percent"] = max(current.get("max_line_loading_percent") or 0.0, loading)
+
+    for row in _records(solver_trafo_steps if solver_trafo_steps is not None else pd.DataFrame(), ["step", "loading_percent"]):
+        step = row.get("step")
+        current = by_step.setdefault(step, _empty_metric_row(step))
+        loading = _safe_float(row.get("loading_percent"))
+        if loading is not None:
+            current["max_trafo_loading_percent"] = max(current.get("max_trafo_loading_percent") or 0.0, loading)
+
+    rows = []
+    for row in by_step.values():
+        max_loading = max(row.get("max_line_loading_percent") or 0.0, row.get("max_trafo_loading_percent") or 0.0)
+        injected = row.get("injected_mw") or 0.0
+        available = max(0.0, injected * ((100.0 - max_loading) / max_loading)) if max_loading > 0 else None
+        voltage_stress = 0.0 if row.get("min_v_pu") is None else max(0.0, (0.95 - float(row["min_v_pu"])) * 100.0)
+        thermal_stress = max(0.0, max_loading - 85.0)
+        rows.append({
+            **row,
+            "max_loading_percent": max_loading,
+            "available_headroom_mw": available,
+            "stress_score": max(voltage_stress, thermal_stress),
+        })
+    return sorted(rows, key=lambda row: _safe_float(row.get("step")) or 0.0)
+
+
+def _empty_metric_row(step: Any) -> dict[str, Any]:
+    return {
+        "step": step,
+        "injected_mw": 0.0,
+        "injected_mvar": 0.0,
+        "min_v_pu": None,
+        "max_line_loading_percent": 0.0,
+        "max_trafo_loading_percent": 0.0,
+    }
+
+
+def _topology_metadata_from_summary(summary: dict[str, Any]) -> dict[str, Any]:
+    topology_source = _first_nonempty(summary, "topology_source")
+    is_phase39 = str(topology_source).startswith("phase3_9")
+    phase3_9_snapshot_id = _first_nonempty(summary, "phase3_9_snapshot_id") or _first_nonempty(summary, "topology_snapshot_id")
+    phase4_snapshot_id = _first_nonempty(summary, "phase4_snapshot_id") or _first_nonempty(summary, "scenario_batch_id")
+    return {
+        "topology_source": topology_source,
+        "topology_candidate_id": _first_nonempty(summary, "topology_candidate_id"),
+        "candidate_type": _first_nonempty(summary, "candidate_type"),
+        "secondary_area_id": _first_nonempty(summary, "secondary_area_id") or _first_nonempty(summary, "ukpn_region_id"),
+        "scenario_family": _first_nonempty(summary, "scenario_family"),
+        "phase3_9_snapshot_id": phase3_9_snapshot_id,
+        "phase4_snapshot_id": phase4_snapshot_id,
+        "qa_pass": _safe_bool(_first_nonempty(summary, "qa_pass")) if "qa_pass" in summary else None,
+        "label_valid": _safe_bool(_first_nonempty(summary, "label_valid")) if "label_valid" in summary else None,
+        "screening_label_not_operational_approval": True,
+        "caveats": PHASE39_DASHBOARD_CAVEATS if is_phase39 else ["Representative topology; not observed hidden UKPN cable truth."],
+        "source_truth_caveat": (
+            "This is a representative RNM-lite LV completion, not exact hidden UKPN cable truth."
+            if is_phase39
+            else "Representative synthetic topology; not observed hidden UKPN cable truth."
+        ),
+        "building_caveat": _first_nonempty(summary, "building_caveat") or "Building/load placement is a geospatial prior, not service-cable truth.",
+        "route_truth_status": _first_nonempty(summary, "route_truth_status") or "observed_road_corridor_not_cable",
+        "electrical_truth_status": _first_nonempty(summary, "electrical_truth_status") or "representative_electrical_completion",
+    }
+
+
+def _critical_element_from_summary(summary: dict[str, Any], line_steps: pd.DataFrame, trafo_steps: pd.DataFrame) -> dict[str, Any]:
+    explicit_id = _first_nonempty(summary, "critical_element_id")
+    if explicit_id:
+        return {
+            "critical_element_id": explicit_id,
+            "critical_element_type": _first_nonempty(summary, "critical_element_type"),
+            "critical_element_source_class": _first_nonempty(summary, "critical_element_source_class"),
+            "critical_element_voltage_layer": _first_nonempty(summary, "critical_element_voltage_layer"),
+            "critical_element_installation_type": _first_nonempty(summary, "critical_element_installation_type"),
+            "critical_step": _first_nonempty(summary, "critical_step"),
+        }
+
+    candidates: list[dict[str, Any]] = []
+    for row in _records(line_steps, [
+        "step",
+        "loading_percent",
+        "line_ref",
+        "synthetic_cable_id",
+        "critical_element_source_class",
+        "critical_element_voltage_layer",
+        "critical_element_installation_type",
+    ]):
+        candidates.append({
+            "loading_percent": _safe_float(row.get("loading_percent")) or 0.0,
+            "critical_element_id": row.get("synthetic_cable_id") or row.get("line_ref"),
+            "critical_element_type": "line",
+            "critical_element_source_class": row.get("critical_element_source_class"),
+            "critical_element_voltage_layer": row.get("critical_element_voltage_layer"),
+            "critical_element_installation_type": row.get("critical_element_installation_type"),
+            "critical_step": row.get("step"),
+        })
+    for row in _records(trafo_steps, [
+        "step",
+        "loading_percent",
+        "trafo_ref",
+        "synthetic_transformer_link_id",
+        "critical_element_source_class",
+        "critical_element_voltage_layer",
+        "critical_element_installation_type",
+    ]):
+        candidates.append({
+            "loading_percent": _safe_float(row.get("loading_percent")) or 0.0,
+            "critical_element_id": row.get("synthetic_transformer_link_id") or row.get("trafo_ref"),
+            "critical_element_type": "transformer",
+            "critical_element_source_class": row.get("critical_element_source_class"),
+            "critical_element_voltage_layer": row.get("critical_element_voltage_layer"),
+            "critical_element_installation_type": row.get("critical_element_installation_type"),
+            "critical_step": row.get("step"),
+        })
+    if not candidates:
+        return {}
+    return max(candidates, key=lambda row: row["loading_percent"])
+
+
+def _scenario_summary_row(region_scenarios: pd.DataFrame, scenario_id: Any) -> dict[str, Any]:
+    if region_scenarios.empty or "scenario_id" not in region_scenarios.columns:
+        return {}
+    matches = region_scenarios[region_scenarios["scenario_id"].astype(str) == str(scenario_id)]
+    if matches.empty:
+        return {}
+    return _clean_record(matches.iloc[0].to_dict(), list(matches.columns))
+
+
+def _normalise_summary_record(summary: dict[str, Any] | pd.Series | None) -> dict[str, Any]:
+    if summary is None:
+        return {}
+    if isinstance(summary, pd.Series):
+        raw = summary.to_dict()
+    else:
+        raw = dict(summary)
+    return {str(key): _clean_value(value) for key, value in raw.items()}
+
+
+def _scenario_region_slice(frame: pd.DataFrame, region_id: str, scenario_id: Any) -> pd.DataFrame:
+    if frame.empty:
+        return frame
+    safe = frame
+    if "ukpn_region_id" in safe.columns:
+        safe = safe[safe["ukpn_region_id"].astype(str) == str(region_id)]
+    if "scenario_id" in safe.columns:
+        safe = safe[safe["scenario_id"].astype(str) == str(scenario_id)]
+    return safe.copy()
+
+
+def _allocate_step_loads_to_assets(nodal: pd.DataFrame, assets: pd.DataFrame) -> pd.DataFrame:
+    if nodal.empty or assets.empty:
+        return pd.DataFrame()
+
+    if nodal["asset_id"].astype(str).replace("", pd.NA).notna().any():
+        direct = nodal[nodal["asset_id"].astype(str).ne("")].copy()
+        if not direct.empty:
+            fields = ["asset_id", "asset_type", "synthetic_bus_id", "simbench_node_id"]
+            asset_fields = [
+                "asset_id",
+                "synthetic_asset_placement_id",
+                "feeder_synthetic_bus_id",
+                "asset_pcc_synthetic_bus_id",
+            ]
+            direct = direct.merge(assets[asset_fields].drop_duplicates("asset_id"), on="asset_id", how="left")
+            direct["synthetic_asset_placement_id"] = direct["synthetic_asset_placement_id"].fillna(direct.get("asset_placement_id", ""))
+            return direct[[
+                "step",
+                *fields,
+                "synthetic_asset_placement_id",
+                "feeder_synthetic_bus_id",
+                "asset_pcc_synthetic_bus_id",
+                "component",
+                "active_power_kw",
+                "reactive_power_kvar",
+                "confidence",
+            ]]
+
+    safe_assets = assets.copy()
+    for column in [
+        "asset_id",
+        "asset_type",
+        "synthetic_asset_placement_id",
+        "synthetic_bus_id",
+        "feeder_synthetic_bus_id",
+        "asset_pcc_synthetic_bus_id",
+        "simbench_node_id",
+        "assigned_kw",
+    ]:
+        if column not in safe_assets.columns:
+            safe_assets[column] = None
+    safe_assets["assigned_kw"] = pd.to_numeric(safe_assets["assigned_kw"], errors="coerce").fillna(0.0)
+    safe_assets["simbench_node_id"] = safe_assets["simbench_node_id"].astype(str)
+
+    node_loads = nodal.groupby(["step", "simbench_node_id", "component"], dropna=False).agg(
+        active_power_kw=("active_power_kw", "sum"),
+        reactive_power_kvar=("reactive_power_kvar", "sum"),
+        confidence=("confidence", "mean"),
+    ).reset_index()
+    expanded = safe_assets.merge(node_loads, on="simbench_node_id", how="inner")
+    if expanded.empty:
+        return expanded
+    component = expanded["component"].astype(str)
+    asset_type = expanded["asset_type"].astype(str)
+    expanded = expanded[
+        (asset_type.eq("depot") & component.isin(["depot_background", "depot_ev"]))
+        | (asset_type.eq("public_ev_station") & component.eq("public_ev_ambient"))
+    ].copy()
+    if expanded.empty:
+        return expanded
+    weight_keys = ["step", "simbench_node_id", "component"]
+    expanded["node_assigned_kw_total"] = expanded.groupby(weight_keys, dropna=False)["assigned_kw"].transform("sum")
+    expanded["node_asset_count"] = expanded.groupby(weight_keys, dropna=False)["asset_id"].transform("count").clip(lower=1)
+    expanded["allocation_fraction"] = expanded.apply(
+        lambda row: (
+            float(row["assigned_kw"]) / float(row["node_assigned_kw_total"])
+            if float(row["node_assigned_kw_total"] or 0.0) > 0
+            else 1.0 / float(row["node_asset_count"])
+        ),
+        axis=1,
+    )
+    expanded["active_power_kw"] = expanded["active_power_kw"] * expanded["allocation_fraction"]
+    expanded["reactive_power_kvar"] = expanded["reactive_power_kvar"] * expanded["allocation_fraction"]
+    if "confidence" not in expanded.columns:
+        expanded["confidence"] = pd.to_numeric(expanded.get("confidence_y", 0.0), errors="coerce").fillna(
+            pd.to_numeric(expanded.get("confidence_x", 0.0), errors="coerce").fillna(0.0)
+        )
+    return expanded[[
+        "step",
+        "asset_id",
+        "asset_type",
+        "synthetic_asset_placement_id",
+        "synthetic_bus_id",
+        "feeder_synthetic_bus_id",
+        "asset_pcc_synthetic_bus_id",
+        "simbench_node_id",
+        "component",
+        "active_power_kw",
+        "reactive_power_kvar",
+        "confidence",
+    ]]
+
+
+def _build_summary(
+    region_index: pd.DataFrame,
+    topology_meta: dict[str, Any],
+    phase4_meta: dict[str, Any],
+    phase5_meta: dict[str, Any],
+    gnn_meta: dict[str, Any],
+    readiness: pd.DataFrame,
+    limitations: pd.DataFrame,
+) -> dict[str, Any]:
+    return {
+        "title": "Final Phase 1 UKPN-grounded Representative Hybrid Twin",
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "readiness_tier": phase5_meta.get("readiness_tier", ""),
+        "overall_status": phase5_meta.get("overall_status", ""),
+        "region_count": int(len(region_index)),
+        "node_count": int(region_index["node_count"].sum()),
+        "cable_count": int(region_index["cable_count"].sum()),
+        "asset_count": int(region_index["asset_count"].sum()),
+        "scenario_count": int(phase4_meta.get("scenario_count", 0) or 0),
+        "truth_boundary": "UKPN-grounded representative hybrid twin; synthetic underground cables are not observed UKPN routes.",
+        "topology_source": topology_meta.get("topology_source", ""),
+        "scenario_topology_source": phase4_meta.get("topology_source", ""),
+        "scenario_topology_snapshot_id": phase4_meta.get("topology_snapshot_id", ""),
+        "topology_candidate_id": phase4_meta.get("topology_candidate_id", "") or topology_meta.get("topology_candidate_id", ""),
+        "candidate_type": phase4_meta.get("candidate_type", "") or topology_meta.get("candidate_type", ""),
+        "building_caveat": phase4_meta.get("building_caveat", "") or topology_meta.get("building_caveat", ""),
+        "electrical_truth_status": phase4_meta.get("electrical_truth_status", "") or topology_meta.get("electrical_truth_status", ""),
+        "source_truth_caveat": (
+            "This is a representative RNM-lite LV completion, not exact hidden UKPN cable truth."
+            if str(phase4_meta.get("topology_source", topology_meta.get("topology_source", ""))).startswith("phase3_9")
+            else "UKPN-grounded representative hybrid twin; synthetic underground cables are not observed UKPN routes."
+        ),
+        "route_truth_status": topology_meta.get("route_truth_status", ""),
+        "road_truth_status": topology_meta.get("road_truth_status", ""),
+        "snapshots": {
+            "topology39_snapshot_id": topology_meta.get("phase3_9_snapshot_id", "") or phase4_meta.get("topology_snapshot_id", ""),
+            "topology38_snapshot_id": topology_meta.get("topology38_snapshot_id", ""),
+            "topology37_snapshot_id": topology_meta.get("topology37_snapshot_id", ""),
+            "topology36_snapshot_id": topology_meta.get("topology36_snapshot_id", ""),
+            "scenario_batch_id": phase4_meta.get("scenario_batch_id", ""),
+            "validation_snapshot_id": phase5_meta.get("validation_snapshot_id", ""),
+            "gnn_export_snapshot_id": gnn_meta.get("gnn_export_snapshot_id", ""),
+        },
+        "readiness_gates": _records(readiness, ["readiness_gate", "status", "criteria"]),
+        "model_limitations": _records(limitations, ["limitation_id", "severity", "statement", "mitigation"]),
+    }
+
+
+def _build_manifest(
+    region_index: pd.DataFrame,
+    summary: dict[str, Any],
+    topology_meta: dict[str, Any],
+    phase4_meta: dict[str, Any],
+    phase5_meta: dict[str, Any],
+    gnn_meta: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "payload_version": "final_twin_static_lazy_v2",
+        "generated_at_utc": summary["generated_at_utc"],
+        "startup_files": ["manifest.json", "summary.json", "region_index.json", "scenario_index.json"],
+        "lazy_loading_policy": "load only region_index at startup; fetch per-region chunks on viewport or selection intersection; never load all cables at once",
+        "available_layers": [
+            "observed_ukpn_graph_context",
+            "electrical_node_topology",
+            "asset_service_connections",
+            "road_constrained_synthetic_cables",
+            "synthetic_underground_cables",
+            "transformers",
+            "depots",
+            "public_ev_stations",
+            "asset_loads",
+            "node_loads",
+            "scenario_stress",
+            "validation_confidence",
+            "gnn_features",
+        ],
+        "region_chunk_files": ["nodes.json", "edges.json", "cables.json", "assets.json", "loads.json", "transformers.json", "scenarios.json", "validation.json", "gnn.json"],
+        "scenario_load_chunk_pattern": "regions/{region_key}/scenario-loads/{scenario_id}.json",
+        "scenario_load_metric_scope_contract": "phase3_9_metric_scopes_v1",
+        "region_count": int(len(region_index)),
+        "truth_status": "final_phase1_representative_hybrid_twin",
+        "route_truth_status": topology_meta.get("route_truth_status", "synthetic_not_observed_ukpn_cable"),
+        "road_truth_status": topology_meta.get("road_truth_status", ""),
+        "topology_source": topology_meta.get("topology_source", ""),
+        "scenario_topology_source": phase4_meta.get("topology_source", ""),
+        "scenario_topology_snapshot_id": phase4_meta.get("topology_snapshot_id", ""),
+        "topology_candidate_id": phase4_meta.get("topology_candidate_id", "") or topology_meta.get("topology_candidate_id", ""),
+        "candidate_type": phase4_meta.get("candidate_type", "") or topology_meta.get("candidate_type", ""),
+        "source_truth_caveat": summary.get("source_truth_caveat", ""),
+        "building_caveat": summary.get("building_caveat", ""),
+        "electrical_truth_status": summary.get("electrical_truth_status", ""),
+        "snapshots": {
+            "topology39_snapshot_id": topology_meta.get("phase3_9_snapshot_id", "") or phase4_meta.get("topology_snapshot_id", ""),
+            "topology38_snapshot_id": topology_meta.get("topology38_snapshot_id", ""),
+            "topology37_snapshot_id": topology_meta.get("topology37_snapshot_id", ""),
+            "topology36_snapshot_id": topology_meta.get("topology36_snapshot_id", ""),
+            "scenario_batch_id": phase4_meta.get("scenario_batch_id", ""),
+            "validation_snapshot_id": phase5_meta.get("validation_snapshot_id", ""),
+            "gnn_export_snapshot_id": gnn_meta.get("gnn_export_snapshot_id", ""),
+        },
+    }
+
+
+def _records(frame: pd.DataFrame, fields: list[str]) -> list[dict[str, Any]]:
+    if frame.empty:
+        return []
+    safe = frame.copy()
+    for field in fields:
+        if field not in safe.columns:
+            safe[field] = None
+    return [_clean_record(row, fields) for row in safe[fields].to_dict(orient="records")]
+
+
+def _select_columns(frame: pd.DataFrame, fields: list[str]) -> pd.DataFrame:
+    safe = frame.copy() if frame is not None else pd.DataFrame()
+    for field in fields:
+        if field not in safe.columns:
+            safe[field] = None
+    return safe[fields].copy()
+
+
+def _apply_scenario_metadata_defaults(scenario_solver: pd.DataFrame, phase4_meta: dict[str, Any]) -> None:
+    for field in SCENARIO_EXPORT_FIELDS:
+        if field not in scenario_solver.columns:
+            scenario_solver[field] = None
+    defaults = {
+        "topology_source": phase4_meta.get("topology_source", ""),
+        "topology_candidate_id": phase4_meta.get("topology_candidate_id", ""),
+        "candidate_type": phase4_meta.get("candidate_type", ""),
+        "critical_element_id": phase4_meta.get("critical_element_id", ""),
+        "critical_element_type": phase4_meta.get("critical_element_type", ""),
+        "critical_element_source_class": phase4_meta.get("critical_element_source_class", ""),
+        "critical_element_voltage_layer": phase4_meta.get("critical_element_voltage_layer", ""),
+        "critical_element_installation_type": phase4_meta.get("critical_element_installation_type", ""),
+    }
+    for field, default in defaults.items():
+        if not default:
+            continue
+        text = scenario_solver[field].astype("object")
+        missing = text.isna() | text.astype(str).str.strip().eq("")
+        scenario_solver.loc[missing, field] = default
+
+
+def _clean_record(record: dict[str, Any], fields: list[str]) -> dict[str, Any]:
+    return {field: _clean_value(record.get(field)) for field in fields}
+
+
+def _clean_value(value: Any) -> Any:
+    if value is None:
+        return None
+    try:
+        if pd.isna(value):
+            return None
+    except Exception:
+        pass
+    if hasattr(value, "item"):
+        value = value.item()
+    if isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
+        return None
+    return value
+
+
+def _safe_float(value: Any) -> float | None:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(parsed) or math.isinf(parsed):
+        return None
+    return parsed
+
+
+def _safe_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return value.strip().lower() in {"true", "1", "yes", "y"}
+    try:
+        if pd.isna(value):
+            return False
+    except Exception:
+        pass
+    return bool(value)
+
+
+def _safe_divide(value: Any, denominator: float) -> float | None:
+    parsed = _safe_float(value)
+    if parsed is None or not denominator:
+        return None
+    return parsed / denominator
+
+
+def _first_nonempty(record: dict[str, Any], field: str) -> Any:
+    value = record.get(field)
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    try:
+        if pd.isna(value):
+            return ""
+    except Exception:
+        pass
+    return value
+
+
+def _safe_region_key(value: Any) -> str:
+    text = re.sub(r"[^A-Za-z0-9_-]+", "_", str(value)).strip("_")
+    return text[-96:] or "unknown_region"
+
+
+def _safe_chunk_name(value: Any) -> str:
+    text = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(value)).strip("_")
+    return text[:160] or "unknown"
+
+
+def _write_json(path: Path, payload: Any) -> None:
+    path.write_text(json.dumps(payload, indent=2, allow_nan=False), encoding="utf-8")
+
+
+def _load_json(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def _read_parquet_if_exists(path: Path) -> pd.DataFrame:
+    return pd.read_parquet(path) if path.exists() else pd.DataFrame()
+
+
+def _load_phase4_meta(implementation_root: Path) -> dict[str, Any]:
+    latest = _load_json(implementation_root / "solver" / "latest_snapshot.json")
+    reports_root = Path(str(latest.get("reports_root", "")))
+    if reports_root.exists():
+        summary_path = reports_root / "phase4_summary.json"
+        if summary_path.exists():
+            return {**latest, **_load_json(summary_path)}
+    return latest
