@@ -767,3 +767,805 @@ def run_or_resume_boundary(
         per_step_rows.extend(boundary_steps)
         critical_events.extend(boundary_events)
     return scenario_manifest, station_profiles, bus_injections, labels, per_step_rows, critical_events
+
+
+def write_pf_checkpoints(
+    labels: list[dict[str, Any]],
+    per_step_rows: list[dict[str, Any]],
+    critical_events: list[dict[str, Any]],
+    completed: set[str],
+    logger: RunLogger,
+    config: RunConfig,
+    *,
+    stage: str,
+    total: int,
+    start_time: float,
+    scenario: dict[str, Any],
+) -> None:
+    EXPANDED_LABEL_ROOT.mkdir(parents=True, exist_ok=True)
+    if labels:
+        dedupe_by_scenario(pd.DataFrame(labels)).to_parquet(LABELS_PARTIAL, index=False)
+    if per_step_rows:
+        dedupe_steps(pd.DataFrame(per_step_rows)).to_parquet(PER_STEP_PARTIAL, index=False)
+    if critical_events:
+        dedupe_by_scenario(pd.DataFrame(critical_events)).to_parquet(CRITICAL_EVENTS_PARTIAL, index=False)
+    write_json(COMPLETED_SCENARIOS_JSON, {"completed_scenario_ids": sorted(completed), "updated_at_utc": now_utc()})
+    write_json(RUN_STATE_JSON, {"run_id": config.run_id, "stage": stage, "updated_at_utc": now_utc(), "completed_scenarios": len(completed)})
+    write_progress_status(config, stage, len(completed), total, 0, 0, start_time, scenario, "PARTIAL")
+    logger.log(f"[checkpoint] {stage} partial outputs written {relpath(LABELS_PARTIAL)}")
+
+
+def write_progress_status(
+    config: RunConfig,
+    stage: str,
+    completed_scenarios: int,
+    total_scenarios: int,
+    completed_boundary_scenarios: int,
+    total_boundary_scenarios: int,
+    start_time: float,
+    scenario: dict[str, Any],
+    verdict_so_far: str,
+) -> None:
+    elapsed = max(0.0, time.time() - start_time)
+    avg = elapsed / completed_scenarios if completed_scenarios else None
+    remaining = max(0, total_scenarios - completed_scenarios)
+    eta = avg * remaining if avg is not None else None
+    payload = {
+        "run_id": config.run_id,
+        "stage": stage,
+        "completed_scenarios": completed_scenarios,
+        "total_scenarios": total_scenarios,
+        "completed_boundary_scenarios": completed_boundary_scenarios,
+        "total_boundary_scenarios": total_boundary_scenarios,
+        "elapsed_seconds": elapsed,
+        "avg_seconds_per_scenario": avg,
+        "eta_seconds": eta,
+        "current_scenario_id": scenario.get("scenario_id"),
+        "current_area_id": scenario.get("area_functional_location"),
+        "last_checkpoint_utc": now_utc(),
+        "verdict_so_far": verdict_so_far,
+    }
+    write_json(PROGRESS_STATUS_JSON, payload)
+
+
+def log_scenario_progress(
+    logger: RunLogger,
+    stage: str,
+    completed: int,
+    total: int,
+    start_time: float,
+    scenario: dict[str, Any],
+    label: dict[str, Any],
+    checkpoint_path: Path,
+) -> None:
+    elapsed = max(0.0, time.time() - start_time)
+    percent = (completed / total * 100.0) if total else 100.0
+    avg = elapsed / completed if completed else 0.0
+    eta = avg * max(0, total - completed)
+    failures = 0 if bool(label.get("pf_converged")) else 1
+    logger.log(
+        f"[{stage}] {completed}/{total} scenarios | {percent:.1f}% | elapsed {format_duration(elapsed)} | "
+        f"avg {avg:.1f}s/scenario | ETA {format_duration(eta)} | "
+        f"{scenario.get('area_functional_location')} {scenario.get('scenario_family')} | checkpoint {relpath(checkpoint_path)}"
+    )
+    logger.log(
+        f"[{stage}:result] timesteps={TIMESTEPS} | pf_failures={failures} | primary_class={label.get('primary_class')} | "
+        f"sigma_max={float(label.get('sigma_max') or 0.0):.6f} | label_valid_for_gnn={label.get('label_valid_for_gnn')}"
+    )
+
+
+def timed_out(config: RunConfig, start_time: float) -> bool:
+    if config.timeout_minutes is None:
+        return False
+    return (time.time() - start_time) >= float(config.timeout_minutes) * 60.0
+
+
+def finalize_outputs(
+    *,
+    scenario_manifest: pd.DataFrame,
+    station_profiles: pd.DataFrame,
+    bus_injections: pd.DataFrame,
+    label_df: pd.DataFrame,
+    step_df: pd.DataFrame,
+    critical_df: pd.DataFrame,
+    logger: RunLogger,
+) -> None:
+    checkpoint_scenario_artifacts(scenario_manifest, station_profiles, bus_injections, logger, final=True)
+    label_df.to_parquet(LABELS_PARQUET, index=False)
+    step_df.to_parquet(PER_STEP_PARQUET, index=False)
+    critical_df.to_parquet(CRITICAL_EVENTS_PARQUET, index=False)
+    logger.log("[finalize] final parquet outputs written")
+
+
+def dedupe_by_scenario(frame: pd.DataFrame) -> pd.DataFrame:
+    if frame.empty or "scenario_id" not in frame.columns:
+        return frame
+    return frame.drop_duplicates(subset=["scenario_id"], keep="last").reset_index(drop=True)
+
+
+def dedupe_steps(frame: pd.DataFrame) -> pd.DataFrame:
+    if frame.empty or not {"scenario_id", "time_index"}.issubset(frame.columns):
+        return frame
+    return frame.drop_duplicates(subset=["scenario_id", "time_index"], keep="last").reset_index(drop=True)
+
+
+def concat_frames(frames: list[pd.DataFrame]) -> pd.DataFrame:
+    non_empty = [frame for frame in frames if frame is not None and not frame.empty]
+    if not non_empty:
+        return pd.DataFrame()
+    return pd.concat(non_empty, ignore_index=True, sort=False)
+
+
+def update_timing_stats(label_df: pd.DataFrame, step_df: pd.DataFrame, start_time: float, logger: RunLogger) -> None:
+    elapsed = max(0.0, time.time() - start_time)
+    scenario_count = int(len(label_df))
+    solve_count = int(len(step_df))
+    payload = {
+        "updated_at_utc": now_utc(),
+        "elapsed_seconds_last_run": elapsed,
+        "scenario_count_last_run": scenario_count,
+        "pf_solve_count_last_run": solve_count,
+        "avg_seconds_per_scenario": elapsed / scenario_count if scenario_count else None,
+        "avg_seconds_per_pf_solve": elapsed / solve_count if solve_count else None,
+    }
+    write_json(TIMING_STATS_JSON, payload)
+    logger.log(f"[timing] stats written {relpath(TIMING_STATS_JSON)}")
+
+
+def runtime_controls_record(config: RunConfig, start_time: float) -> dict[str, Any]:
+    return {
+        "run_id": config.run_id,
+        "resume": config.resume,
+        "force": config.force,
+        "checkpoint_every": config.checkpoint_every,
+        "progress_every": config.progress_every,
+        "skip_existing_visuals": config.skip_existing_visuals,
+        "skip_boundary": config.skip_boundary,
+        "boundary_targets": config.boundary_targets,
+        "boundary_iterations": config.boundary_iterations,
+        "max_boundary_areas": config.max_boundary_areas,
+        "max_dundee_sessions": config.max_dundee_sessions,
+        "max_ev_stations_per_area": config.max_ev_stations_per_area,
+        "workers": config.workers,
+        "timeout_minutes": config.timeout_minutes,
+        "log_file": relpath(config.log_file),
+        "elapsed_seconds": max(0.0, time.time() - start_time),
+        "gpu_used": False,
+        "gpu_caveat": "GPU is not used because pandapower, Shapely, pandas, and matplotlib stages are CPU workflows.",
+    }
+
+
+def quality_tradeoff_record(config: RunConfig) -> dict[str, Any]:
+    return {
+        "skip_boundary": "reduced near-boundary diversity" if config.skip_boundary else "full boundary search enabled",
+        "max_boundary_areas": "limits boundary topology coverage" if config.max_boundary_areas is not None else "all boundary-eligible areas",
+        "boundary_iterations": "lower precision if reduced by user" if config.boundary_iterations < 10 else "default/full precision",
+        "max_dundee_sessions": "less empirical diversity" if config.max_dundee_sessions is not None else "all available cleaned sessions or existing cache",
+        "max_ev_stations_per_area": "may underrepresent EV spatial diversity" if config.max_ev_stations_per_area is not None else "all valid EV stations",
+    }
+
+
+def run_estimate_only(config: RunConfig, logger: RunLogger) -> dict[str, Any]:
+    require_inputs()
+    selection = pd.read_parquet(VALID_SELECTION_PARQUET)
+    visual_audit = pd.read_parquet(VISUAL_ROOT / "ev_assignment_visual_audit.parquet") if (VISUAL_ROOT / "ev_assignment_visual_audit.parquet").exists() else pd.DataFrame()
+    eligible_count = int(selection["label_valid_for_gnn"].fillna(False).astype(bool).sum())
+    if not visual_audit.empty:
+        eligible_count = int(len(eligible_cases(selection, visual_audit)))
+    manifest = pd.read_parquet(SCENARIO_MANIFEST_PARQUET) if SCENARIO_MANIFEST_PARQUET.exists() else pd.DataFrame()
+    labels = pd.read_parquet(LABELS_PARQUET) if LABELS_PARQUET.exists() else (pd.read_parquet(LABELS_PARTIAL) if LABELS_PARTIAL.exists() else pd.DataFrame())
+    completed_ids = set(labels["scenario_id"].astype(str)) if not labels.empty and "scenario_id" in labels else set()
+    if not manifest.empty:
+        total_scenarios = int(len(manifest))
+        boundary_scenarios = int(manifest["scenario_family"].astype(str).eq("boundary_near_limit_search").sum())
+    else:
+        total_initial = eligible_count * len(INITIAL_SCENARIO_FAMILIES)
+        boundary_area_count = estimate_boundary_area_count()
+        if config.max_boundary_areas is not None:
+            boundary_area_count = min(boundary_area_count, config.max_boundary_areas)
+        boundary_scenarios = 0 if config.skip_boundary else boundary_area_count * len(config.boundary_targets)
+        total_scenarios = total_initial + boundary_scenarios
+    completed = min(len(completed_ids), total_scenarios)
+    remaining = max(0, total_scenarios - completed)
+    initial_remaining = 0
+    boundary_remaining = 0
+    if not manifest.empty and not labels.empty:
+        merged = manifest[~manifest["scenario_id"].astype(str).isin(completed_ids)]
+        initial_remaining = int(merged["scenario_family"].astype(str).isin(INITIAL_SCENARIO_FAMILIES).sum())
+        boundary_remaining = int(merged["scenario_family"].astype(str).eq("boundary_near_limit_search").sum())
+    else:
+        initial_remaining = max(0, eligible_count * len(INITIAL_SCENARIO_FAMILIES) - completed)
+        boundary_remaining = boundary_scenarios
+    expected_pf_solve_count_initial = initial_remaining * TIMESTEPS
+    expected_boundary_pf_solve_count = 0 if config.skip_boundary else boundary_remaining * TIMESTEPS * (config.boundary_iterations + 3)
+    expected_total_pf_solve_count_remaining = expected_pf_solve_count_initial + expected_boundary_pf_solve_count
+    timing = read_json(TIMING_STATS_JSON) if TIMING_STATS_JSON.exists() else {}
+    observed_solve = numeric_or_none(timing.get("avg_seconds_per_pf_solve"))
+    ranges = {}
+    for seconds_per_solve in [0.10, 0.25, 0.50, 1.00]:
+        ranges[f"{seconds_per_solve:.2f}_sec_per_pf_solve"] = expected_total_pf_solve_count_remaining * seconds_per_solve
+    likely_seconds = expected_total_pf_solve_count_remaining * (observed_solve if observed_solve is not None else 0.50)
+    estimate = clean(
+        {
+            "artifact": "pylovo_v3_ev_synthesis_runtime_estimate",
+            "generated_at_utc": now_utc(),
+            "run_id": config.run_id,
+            "scenario_count_total": total_scenarios,
+            "scenario_count_completed": completed,
+            "scenario_count_remaining": remaining,
+            "timestep_count_per_scenario": TIMESTEPS,
+            "expected_pf_solve_count_initial": expected_pf_solve_count_initial,
+            "boundary_targets": config.boundary_targets,
+            "boundary_iterations": config.boundary_iterations,
+            "expected_boundary_pf_solve_count": expected_boundary_pf_solve_count,
+            "expected_total_pf_solve_count_remaining": expected_total_pf_solve_count_remaining,
+            "observed_avg_seconds_per_pf_solve": observed_solve,
+            "optimistic_seconds": ranges["0.10_sec_per_pf_solve"],
+            "likely_seconds": likely_seconds,
+            "conservative_seconds": ranges["1.00_sec_per_pf_solve"],
+            "range_estimates_seconds": ranges,
+            "boundary_search_dominates_runtime": expected_boundary_pf_solve_count > expected_pf_solve_count_initial,
+            "weak_previous_attempt_evidence": "previous attempt reportedly ran more than 3h34m without final completion; treated as weak evidence, not an exact benchmark",
+            "manual_commands": manual_commands(),
+        }
+    )
+    write_json(RUNTIME_ESTIMATE_JSON, estimate)
+    RUNTIME_ESTIMATE_MD.write_text(render_runtime_estimate_md(estimate), encoding="utf-8")
+    write_json(
+        PROGRESS_STATUS_JSON,
+        {
+            "run_id": config.run_id,
+            "stage": "estimate-only",
+            "completed_scenarios": completed,
+            "total_scenarios": total_scenarios,
+            "completed_boundary_scenarios": None,
+            "total_boundary_scenarios": boundary_scenarios,
+            "elapsed_seconds": 0.0,
+            "avg_seconds_per_scenario": None,
+            "eta_seconds": likely_seconds,
+            "current_scenario_id": None,
+            "current_area_id": None,
+            "last_checkpoint_utc": now_utc(),
+            "verdict_so_far": "ESTIMATE_ONLY",
+        },
+    )
+    logger.log(json.dumps(estimate, indent=2))
+    return estimate
+
+
+def run_dry_run(config: RunConfig, logger: RunLogger) -> dict[str, Any]:
+    require_inputs()
+    selection = pd.read_parquet(VALID_SELECTION_PARQUET)
+    public_ev = pd.read_parquet(PUBLIC_EV_ASSIGNMENT_PATH)
+    checks = {
+        "valid_selection_exists": VALID_SELECTION_PARQUET.exists(),
+        "public_ev_assignment_exists": PUBLIC_EV_ASSIGNMENT_PATH.exists(),
+        "v3_nodes_exists": (V3_ROOT / "electrical_nodes.parquet").exists(),
+        "v3_edges_exists": (V3_ROOT / "electrical_edges.parquet").exists(),
+        "prompt3_labels_exist": (PROMPT3_OUTPUT_ROOT / "labels.parquet").exists(),
+        "ev_assignment_reusable": config.resume and EV_ASSIGNMENT_PARQUET.exists() and not config.force,
+        "visual_qa_reusable": config.resume and config.skip_existing_visuals and visual_outputs_complete(selection),
+        "scenario_manifest_reusable": config.resume and SCENARIO_MANIFEST_PARQUET.exists() and not config.force,
+        "final_labels_reusable": config.resume and LABELS_PARQUET.exists() and not config.force,
+        "checkpoint_labels_reusable": config.resume and LABELS_PARTIAL.exists() and not config.force,
+    }
+    planned = {
+        "ev_assignment": "load existing" if checks["ev_assignment_reusable"] else "rebuild",
+        "visual_qa": "load existing" if checks["visual_qa_reusable"] else "rerun",
+        "scenario_manifest": "load existing" if checks["scenario_manifest_reusable"] else "generate",
+        "pf_labels": "load final existing" if checks["final_labels_reusable"] else ("resume partial" if checks["checkpoint_labels_reusable"] else "run missing scenarios"),
+        "boundary": "skip by user" if config.skip_boundary else "enabled/checkpointed",
+        "workers": config.workers,
+    }
+    dry_run = clean(
+        {
+            "artifact": "pylovo_v3_ev_synthesis_dry_run",
+            "generated_at_utc": now_utc(),
+            "run_id": config.run_id,
+            "checks": checks,
+            "planned_actions": planned,
+            "counts": {
+                "selection_records": int(len(selection)),
+                "label_valid_for_gnn_cases": int(selection["label_valid_for_gnn"].fillna(False).astype(bool).sum()),
+                "public_ev_rows": int(len(public_ev)),
+            },
+            "manual_commands": manual_commands(),
+            "gpu_used": False,
+            "gpu_caveat": "GPU is not used because pandapower, Shapely, pandas, and matplotlib stages are CPU workflows.",
+        }
+    )
+    write_json(RUN_STATE_JSON, {"run_id": config.run_id, "stage": "dry-run", "updated_at_utc": now_utc(), "planned_actions": planned})
+    write_json(
+        PROGRESS_STATUS_JSON,
+        {
+            "run_id": config.run_id,
+            "stage": "dry-run",
+            "completed_scenarios": None,
+            "total_scenarios": None,
+            "completed_boundary_scenarios": None,
+            "total_boundary_scenarios": None,
+            "elapsed_seconds": 0.0,
+            "avg_seconds_per_scenario": None,
+            "eta_seconds": None,
+            "current_scenario_id": None,
+            "current_area_id": None,
+            "last_checkpoint_utc": now_utc(),
+            "verdict_so_far": "DRY_RUN",
+        },
+    )
+    logger.log(json.dumps(dry_run, indent=2))
+    return dry_run
+
+
+def estimate_boundary_area_count() -> int:
+    if BUS_INJECTIONS_PARQUET.exists():
+        injections = pd.read_parquet(BUS_INJECTIONS_PARQUET, columns=["scenario_family", "area_functional_location", "p_ev_kw"])
+        medium = injections[injections["scenario_family"].astype(str).eq("medium_public_ev")]
+        return int(medium.groupby("area_functional_location")["p_ev_kw"].sum().gt(0).sum()) if not medium.empty else 0
+    if EV_ASSIGNMENT_PARQUET.exists():
+        ev = pd.read_parquet(EV_ASSIGNMENT_PARQUET, columns=["assignment_valid_for_labels", "area_functional_location"])
+        valid = ev[ev["assignment_valid_for_labels"].fillna(False).astype(bool)]
+        return int(valid["area_functional_location"].nunique())
+    return 0
+
+
+def render_runtime_estimate_md(estimate: dict[str, Any]) -> str:
+    return "\n".join(
+        [
+            "# PyLoVo v3 EV Synthesis Runtime Estimate",
+            "",
+            f"- scenario_count_total: `{estimate['scenario_count_total']}`",
+            f"- scenario_count_completed: `{estimate['scenario_count_completed']}`",
+            f"- scenario_count_remaining: `{estimate['scenario_count_remaining']}`",
+            f"- expected_total_pf_solve_count_remaining: `{estimate['expected_total_pf_solve_count_remaining']}`",
+            f"- optimistic: `{format_duration(float(estimate['optimistic_seconds']))}`",
+            f"- likely: `{format_duration(float(estimate['likely_seconds']))}`",
+            f"- conservative: `{format_duration(float(estimate['conservative_seconds']))}`",
+            f"- boundary_search_dominates_runtime: `{estimate['boundary_search_dominates_runtime']}`",
+            "",
+            "## Manual Commands",
+            "",
+            *[f"- {name}: `{command}`" for name, command in estimate["manual_commands"].items()],
+        ]
+    )
+
+
+def write_runtime_patch_report(
+    mode: str,
+    config: RunConfig,
+    *,
+    estimate: dict[str, Any] | None = None,
+    dry_run: dict[str, Any] | None = None,
+    scenario_report: dict[str, Any] | None = None,
+) -> None:
+    if estimate is None and RUNTIME_ESTIMATE_JSON.exists():
+        try:
+            estimate = read_json(RUNTIME_ESTIMATE_JSON)
+        except Exception:
+            estimate = None
+    payload = clean(
+        {
+            "artifact": "pylovo_v3_ev_synthesis_runtime_patch",
+            "generated_at_utc": now_utc(),
+            "mode": mode,
+            "verdict": "EV_SYNTHESIS_RUNTIME_PATCH_READY",
+            "what_changed": [
+                "Added argparse CLI controls for resume, force, estimate-only, dry-run, checkpoint cadence, progress cadence, visual reuse, boundary controls, caps, workers, timeout, log file, and run id.",
+                "Added canonical checkpoint files for scenario artifacts, partial labels, per-step summaries, critical events, completed scenario lists, run state, timing stats, and progress status.",
+                "Added resume paths for EV assignment, visual QA/screenshots, scenario manifest, EV profiles/injections, PF labels, and boundary scenarios.",
+                "Added progress and ETA logging to console and log file.",
+                "Added runtime estimate JSON/Markdown and manual-run notebook.",
+                "Added Dundee cleaned-session cache and EV assignment bounding-box prefilter using existing polygon-first columns when available.",
+            ],
+            "outputs": {
+                "scenario_root": relpath(OUTPUT_ROOT),
+                "expanded_label_root": relpath(EXPANDED_LABEL_ROOT),
+                "run_log_root": relpath(RUN_LOG_ROOT),
+                "checkpoint_root": relpath(CHECKPOINT_ROOT),
+                "runtime_estimate_json": relpath(RUNTIME_ESTIMATE_JSON),
+                "runtime_estimate_md": relpath(RUNTIME_ESTIMATE_MD),
+                "notebook": relpath(IMPLEMENTATION_ROOT / "notebooks" / "run_pylovo_v3_ev_expansion_pipeline.ipynb"),
+            },
+            "what_can_resume": [
+                "EV assignment table",
+                "visual QA audit and screenshots",
+                "scenario manifest",
+                "EV station profiles",
+                "EV bus injections",
+                "initial PF scenario labels",
+                "boundary scenario labels and completed scenario list",
+            ],
+            "what_cannot_resume_from_old_runs": [
+                "A killed run that never wrote partial checkpoint files cannot recover scenario work that only lived in memory.",
+                "Old final outputs can be reused, but old runs before this patch do not contain per-scenario timing stats unless timing_stats.json exists.",
+            ],
+            "runtime_estimate": estimate,
+            "dry_run": dry_run,
+            "scenario_report_summary": scenario_report.get("summary") if scenario_report else None,
+            "optimization_list": [
+                "Reuse existing final and partial outputs by scenario_id.",
+                "Reuse visual screenshots/audit when complete.",
+                "Cache cleaned Dundee sessions.",
+                "Build pandapower contexts once per candidate and deep-copy for scenario solves.",
+                "Use existing polygon-first columns and bbox prefilter for containment checks.",
+            ],
+            "tradeoffs": quality_tradeoff_record(config),
+            "manual_commands": manual_commands(),
+            "gpu_warning": "GPU is not used because pandapower/Shapely/matplotlib/pandas are CPU workflows.",
+        }
+    )
+    write_json(RUNTIME_PATCH_REPORT_JSON, payload)
+    RUNTIME_PATCH_REPORT_MD.write_text(render_runtime_patch_report_md(payload), encoding="utf-8")
+
+
+def render_runtime_patch_report_md(report: dict[str, Any]) -> str:
+    lines = [
+        "# PyLoVo v3 EV Synthesis Runtime Patch",
+        "",
+        f"Verdict: `{report['verdict']}`",
+        "",
+        "## What Changed",
+        "",
+    ]
+    lines.extend(f"- {item}" for item in report["what_changed"])
+    lines.extend(["", "## Resume Coverage", ""])
+    lines.extend(f"- {item}" for item in report["what_can_resume"])
+    lines.extend(["", "## Cannot Resume From Old Runs", ""])
+    lines.extend(f"- {item}" for item in report["what_cannot_resume_from_old_runs"])
+    lines.extend(["", "## Optimizations", ""])
+    lines.extend(f"- {item}" for item in report["optimization_list"])
+    lines.extend(["", "## Trade-offs", ""])
+    for key, value in report["tradeoffs"].items():
+        lines.append(f"- {key}: `{value}`")
+    lines.extend(["", "## Manual Commands", ""])
+    for name, command in report["manual_commands"].items():
+        lines.append(f"- {name}: `{command}`")
+    lines.extend(["", "## Outputs", ""])
+    for key, value in report["outputs"].items():
+        lines.append(f"- {key}: `{value}`")
+    lines.extend(["", f"GPU note: {report['gpu_warning']}"])
+    return "\n".join(lines)
+
+
+def manual_commands() -> dict[str, str]:
+    return {
+        "estimate_only": r"python -B implementation_root\scenario_factory\pylovo_v3_ev_schedule_synthesis.py --resume --estimate-only",
+        "dry_run": r"python -B implementation_root\scenario_factory\pylovo_v3_ev_schedule_synthesis.py --resume --dry-run",
+        "full_quality_resume": r"python -B implementation_root\scenario_factory\pylovo_v3_ev_schedule_synthesis.py --resume --workers 1",
+        "full_quality_resume_boundary_explicit": r"python -B implementation_root\scenario_factory\pylovo_v3_ev_schedule_synthesis.py --resume --workers 1 --boundary-targets 0.25,0.50,0.75,1.00,1.25",
+        "quick_skip_boundary": r"python -B implementation_root\scenario_factory\pylovo_v3_ev_schedule_synthesis.py --resume --skip-boundary --workers 1",
+    }
+
+
+def format_duration(seconds: float | None) -> str:
+    if seconds is None or not math.isfinite(float(seconds)):
+        return "unknown"
+    seconds = max(0, int(round(float(seconds))))
+    hours, rem = divmod(seconds, 3600)
+    minutes, secs = divmod(rem, 60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def require_inputs() -> None:
+    required = [
+        VALID_SELECTION_JSON,
+        VALID_SELECTION_PARQUET,
+        CLASSIFICATION_JSON,
+        V3_ROOT / "electrical_nodes.parquet",
+        V3_ROOT / "electrical_edges.parquet",
+        V3_ROOT / "topology_candidates.parquet",
+        V3_ROOT / "pylovo_backed_demand_evidence.parquet",
+        PROMPT3_OUTPUT_ROOT / "labels.parquet",
+        PROMPT3_OUTPUT_ROOT / "per_step_summary.parquet",
+        PROMPT3_OUTPUT_ROOT / "critical_events.parquet",
+        PROMPT3_OUTPUT_ROOT / "topology_visual_audit.parquet",
+        PUBLIC_EV_ASSIGNMENT_PATH,
+    ]
+    missing = [relpath(path) for path in required if not path.exists()]
+    if missing:
+        raise FileNotFoundError("Missing required EV synthesis inputs: " + ", ".join(missing))
+
+
+def import_prompt3_pf_factory() -> Any:
+    solver_root = IMPLEMENTATION_ROOT / "solver"
+    if str(solver_root) not in sys.path:
+        sys.path.insert(0, str(solver_root))
+    return importlib.import_module("pylovo_v3_pf_label_factory")
+
+
+def import_visual_qa_module() -> Any:
+    factory_root = IMPLEMENTATION_ROOT / "scenario_factory"
+    if str(factory_root) not in sys.path:
+        sys.path.insert(0, str(factory_root))
+    return importlib.import_module("pylovo_v3_visual_ev_topology_qa")
+
+
+def validate_prompt3_visual_qa() -> dict[str, Any]:
+    audit_path = PROMPT3_OUTPUT_ROOT / "topology_visual_audit.parquet"
+    screenshot_dir = PROMPT3_OUTPUT_ROOT / "topology_screenshots"
+    screenshot_count = len(list(screenshot_dir.glob("*.png"))) if screenshot_dir.exists() else 0
+    if audit_path.exists():
+        audit = pd.read_parquet(audit_path)
+        hard = int(audit.get("visual_hard_issue_count", pd.Series(dtype=int)).sum())
+        warning = int(audit.get("visual_warning_count", pd.Series(dtype=int)).sum())
+        table_screenshots = int(audit.get("screenshot_exists", pd.Series(dtype=bool)).fillna(False).astype(bool).sum())
+        return {
+            "prompt3_visual_audit_present": True,
+            "topology_screenshot_count": max(screenshot_count, table_screenshots),
+            "visual_hard_issue_count": hard,
+            "visual_warning_count": warning,
+            "prompt3_visual_acceptance": max(screenshot_count, table_screenshots) == 20 and hard == 0 and warning == 0,
+            "audit_path": relpath(audit_path),
+            "screenshot_dir": relpath(screenshot_dir),
+        }
+    return {
+        "prompt3_visual_audit_present": False,
+        "topology_screenshot_count": screenshot_count,
+        "visual_hard_issue_count": None,
+        "visual_warning_count": None,
+        "prompt3_visual_acceptance": screenshot_count == 20,
+        "audit_path": relpath(audit_path),
+        "screenshot_dir": relpath(screenshot_dir),
+        "caveat": "Prompt 3 visual audit table missing; continuing because screenshots exist." if screenshot_count == 20 else "Prompt 3 visual audit missing; EV visual QA will regenerate screenshots.",
+    }
+
+
+def load_public_ev_inventory() -> pd.DataFrame:
+    if PUBLIC_EV_ASSIGNMENT_PATH.exists():
+        frame = pd.read_parquet(PUBLIC_EV_ASSIGNMENT_PATH)
+        frame["inventory_source"] = relpath(PUBLIC_EV_ASSIGNMENT_PATH)
+        return frame
+    raise FileNotFoundError(f"Public EV station inventory missing: {relpath(PUBLIC_EV_ASSIGNMENT_PATH)}")
+
+
+def load_dundee_prior(
+    max_clean_sessions: int | None = None,
+    *,
+    config: RunConfig | None = None,
+    logger: RunLogger | None = None,
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    if config is not None and config.resume and not config.force and DUNDEE_CLEAN_CACHE.exists():
+        prior = pd.read_parquet(DUNDEE_CLEAN_CACHE)
+        source_count = int(len(prior))
+        if max_clean_sessions is not None and len(prior) > max_clean_sessions:
+            prior = prior.sample(n=max_clean_sessions, random_state=RANDOM_SEED).reset_index(drop=True)
+        if logger is not None:
+            logger.log(f"[resume] Dundee cleaned cache loaded ({len(prior)} sessions)")
+        return prior, {
+            "dundee_dataset_present": True,
+            "dundee_path": relpath(DUNDEE_SESSIONS_ROOT),
+            "dundee_sessions_used": int(len(prior)),
+            "dundee_cache_source_rows": source_count,
+            "dundee_parts_used": None,
+            "source_method": "resume_cleaned_dundee_cache",
+            "max_dundee_sessions": max_clean_sessions,
+            "quality_tradeoff": "capped by user" if max_clean_sessions is not None else "none",
+        }
+    if not DUNDEE_SESSIONS_ROOT.exists():
+        return fallback_dundee_prior(), {
+            "dundee_dataset_present": False,
+            "missing_dundee_path": relpath(DUNDEE_SESSIONS_ROOT),
+            "dundee_sessions_used": 0,
+            "dundee_parts_used": 0,
+            "source_method": "fallback_default_prior_due_missing_dundee",
+        }
+
+    wanted = ["Site", "CP ID", "Connector Type", "Consum(kWh)", "Duration", "Start", "End"]
+    frames: list[pd.DataFrame] = []
+    parts_used = 0
+    for part in sorted(DUNDEE_SESSIONS_ROOT.glob("part-*.parquet")):
+        try:
+            schema_names = set(pq.read_schema(part).names)
+            cols = [col for col in wanted if col in schema_names]
+            if not {"Consum(kWh)", "Duration", "Start"}.issubset(cols):
+                continue
+            frame = pd.read_parquet(part, columns=cols)
+        except Exception:
+            continue
+        if frame.empty:
+            continue
+        cleaned = clean_dundee_part(frame, part.name)
+        if cleaned.empty:
+            continue
+        frames.append(cleaned)
+        parts_used += 1
+        if max_clean_sessions is not None and sum(len(item) for item in frames) >= max_clean_sessions:
+            break
+
+    if not frames:
+        return fallback_dundee_prior(), {
+            "dundee_dataset_present": True,
+            "dundee_sessions_used": 0,
+            "dundee_parts_used": parts_used,
+            "source_method": "fallback_default_prior_due_empty_clean_dundee",
+        }
+
+    prior = pd.concat(frames, ignore_index=True)
+    if max_clean_sessions is not None and len(prior) > max_clean_sessions:
+        prior = prior.sample(n=max_clean_sessions, random_state=RANDOM_SEED).reset_index(drop=True)
+    CACHE_ROOT.mkdir(parents=True, exist_ok=True)
+    prior.to_parquet(DUNDEE_CLEAN_CACHE, index=False)
+    if logger is not None:
+        logger.log(f"[checkpoint] Dundee cleaned cache written {relpath(DUNDEE_CLEAN_CACHE)} ({len(prior)} sessions)")
+    report = {
+        "dundee_dataset_present": True,
+        "dundee_path": relpath(DUNDEE_SESSIONS_ROOT),
+        "dundee_sessions_used": int(len(prior)),
+        "dundee_parts_used": int(parts_used),
+        "source_method": "empirical_dundee_session_sample",
+        "max_dundee_sessions": max_clean_sessions,
+        "quality_tradeoff": "capped by user" if max_clean_sessions is not None else "none",
+        "arrival_hour_quantiles": quantiles(prior["arrival_hour"], [0.1, 0.5, 0.9]),
+        "duration_h_quantiles": quantiles(prior["duration_h"], [0.1, 0.5, 0.9]),
+        "delivered_energy_kwh_quantiles": quantiles(prior["delivered_energy_kwh"], [0.1, 0.5, 0.9]),
+        "avg_power_kw_quantiles": quantiles(prior["avg_power_kw"], [0.5, 0.75, 0.9]),
+        "charger_class_counts": prior["charger_class"].value_counts().to_dict(),
+    }
+    return prior.reset_index(drop=True), clean(report)
+
+
+def clean_dundee_part(frame: pd.DataFrame, part_name: str) -> pd.DataFrame:
+    result = pd.DataFrame()
+    result["station_site"] = frame.get("Site", pd.Series("", index=frame.index)).astype(str)
+    result["charger_class"] = frame.get("Connector Type", pd.Series("", index=frame.index)).astype(str).map(normalise_charger_class)
+    result["delivered_energy_kwh"] = pd.to_numeric(frame.get("Consum(kWh)", pd.Series(dtype=float)), errors="coerce")
+    result["duration_h"] = pd.to_timedelta(frame.get("Duration", pd.Series(dtype=str)).astype(str), errors="coerce").dt.total_seconds() / 3600.0
+    start = pd.to_datetime(frame.get("Start", pd.Series(dtype=str)), errors="coerce", dayfirst=True)
+    result["arrival_hour"] = start.dt.hour + start.dt.minute / 60.0 + start.dt.second / 3600.0
+    result["is_weekend"] = start.dt.dayofweek.ge(5).fillna(False)
+    result["source_part"] = part_name
+    result["avg_power_kw"] = result["delivered_energy_kwh"] / result["duration_h"]
+    mask = (
+        result["delivered_energy_kwh"].between(0.5, 180.0)
+        & result["duration_h"].between(0.08, 24.0)
+        & result["arrival_hour"].between(0.0, 24.0)
+        & result["avg_power_kw"].between(1.0, 350.0)
+    )
+    return result[mask].copy()
+
+
+def fallback_dundee_prior() -> pd.DataFrame:
+    rows = []
+    for charger_class, p50 in [("AC", 7.0), ("Rapid", 45.0), ("Ultra-Rapid", 95.0)]:
+        for hour in [8.0, 12.0, 17.5, 19.0]:
+            rows.append(
+                {
+                    "station_site": "fallback",
+                    "charger_class": charger_class,
+                    "delivered_energy_kwh": p50 * 1.1,
+                    "duration_h": 1.1,
+                    "arrival_hour": hour,
+                    "is_weekend": False,
+                    "source_part": "fallback",
+                    "avg_power_kw": p50,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def build_ev_assignment_table(
+    public_ev: pd.DataFrame,
+    selection: pd.DataFrame,
+    nodes: pd.DataFrame,
+    polygons: pd.DataFrame,
+) -> pd.DataFrame:
+    visual_qa = import_visual_qa_module()
+    polygon_lookup = visual_qa.build_polygon_lookup(polygons)
+    selected_secondary_ids = set(selection["secondary_area_id"].astype(str))
+    polygon_items = [(key, geom) for key, geom in polygon_lookup.items() if key in selected_secondary_ids]
+    selection_by_secondary = selection.set_index("secondary_area_id").to_dict(orient="index")
+    selection_by_area = selection.set_index("area_functional_location").to_dict(orient="index")
+    load_nodes = nodes[nodes.get("bus_role", pd.Series(dtype=str)).astype(str).eq("load_bus")].copy()
+    load_nodes["x_num"] = pd.to_numeric(load_nodes.get("x", pd.Series(dtype=float)), errors="coerce")
+    load_nodes["y_num"] = pd.to_numeric(load_nodes.get("y", pd.Series(dtype=float)), errors="coerce")
+
+    rows: list[dict[str, Any]] = []
+    for row in public_ev.to_dict(orient="records"):
+        station_id = str(row.get("source_asset_id") or row.get("demand_point_id") or row.get("id") or "")
+        x = numeric_or_none(row.get("x"))
+        y = numeric_or_none(row.get("y"))
+        point = Point(x, y) if x is not None and y is not None else None
+        existing_inside = bool(row.get("inside_authoritative_polygon"))
+        existing_overlap_value = numeric_or_none(row.get("polygon_overlap_count"))
+        existing_overlap = int(existing_overlap_value) if existing_overlap_value is not None else 0
+        existing_secondary = str(row.get("secondary_area_id") or row.get("new_secondary_area_id") or "")
+        if point is not None and existing_inside and existing_overlap == 1 and existing_secondary in selected_secondary_ids:
+            containing_unique = [existing_secondary]
+        elif point is not None and not existing_inside and existing_overlap == 0:
+            containing_unique = []
+        else:
+            containing_unique = unique_list(containing_polygons(point, polygon_items))
+            existing_overlap = int(existing_overlap or len(containing_unique))
+        if point is None:
+            station_inside = False
+            assigned_secondary = ""
+            assignment_authority = "missing_station_coordinates"
+        elif len(containing_unique) == 1:
+            station_inside = True
+            assigned_secondary = containing_unique[0]
+            assignment_authority = "ukpn_secondary_polygon_containment"
+        elif len(containing_unique) > 1 or existing_overlap > 1:
+            station_inside = True
+            assigned_secondary = str(row.get("secondary_area_id") or row.get("new_secondary_area_id") or "")
+            assignment_authority = "ambiguous_overlap_review_only"
+        else:
+            station_inside = False
+            assigned_secondary = str(row.get("secondary_area_id") or row.get("new_secondary_area_id") or "")
+            assignment_authority = "outside_polygon_review"
+
+        assigned_area = assigned_secondary.split(":")[-1] if assigned_secondary else str(row.get("area_id") or "")
+        selection_row = selection_by_secondary.get(assigned_secondary) or selection_by_area.get(assigned_area) or {}
+        in_eligible_case = bool(selection_row.get("label_valid_for_gnn")) and str(selection_row.get("candidate_class")) not in BLOCKED_CLASSES
+
+        bus = nearest_same_secondary_load_bus(load_nodes, assigned_secondary, row, x, y)
+        distance = bus.get("station_to_bus_distance_m")
+        cross_polygon = bool(bus.get("assigned_bus_secondary_area_id")) and assigned_secondary and str(bus.get("assigned_bus_secondary_area_id")) != assigned_secondary
+        reasons: list[str] = []
+        production_eligible = bool(row.get("production_assignment_eligible"))
+        if point is None:
+            reasons.append("missing_station_coordinates")
+        if not station_inside:
+            reasons.append("outside_polygon_review")
+        if len(containing_unique) > 1 or existing_overlap > 1:
+            reasons.append("ambiguous_overlap")
+        if not production_eligible:
+            reasons.append("source_not_production_assignment_eligible")
+        if not in_eligible_case:
+            reasons.append("secondary_area_not_eligible_for_v3_gnn_labels")
+        if not bus.get("assigned_bus_id"):
+            reasons.append("no_valid_bus_same_secondary")
+        if cross_polygon:
+            reasons.append("assigned_bus_in_different_secondary_area")
+        if distance is not None and distance > HARD_ASSIGNMENT_DISTANCE_M:
+            reasons.append("station_to_bus_distance_above_hard_threshold")
+        assignment_valid = not reasons
+        warning = distance is not None and WARNING_ASSIGNMENT_DISTANCE_M < distance <= HARD_ASSIGNMENT_DISTANCE_M
+        if warning:
+            reasons_for_caveat = ["station_to_bus_distance_above_warning_threshold"]
+        else:
+            reasons_for_caveat = []
+
+        rating_kw, rating_source = infer_station_rating_kw(row)
+        rows.append(
+            clean(
+                {
+                    "station_id": station_id,
+                    "source_asset_id": row.get("source_asset_id"),
+                    "demand_point_id": row.get("demand_point_id"),
+                    "station_x": x,
+                    "station_y": y,
+                    "station_inside_polygon": station_inside,
+                    "polygon_overlap_count": int(max(existing_overlap, len(containing_unique))),
+                    "containing_secondary_area_ids": containing_unique,
+                    "assigned_secondary_area_id": assigned_secondary,
+                    "area_functional_location": assigned_area,
+                    "topology_candidate_id": selection_row.get("topology_candidate_id"),
+                    "candidate_class": selection_row.get("candidate_class"),
+                    "in_eligible_v3_case": in_eligible_case,
+                    "assigned_bus_id": bus.get("assigned_bus_id"),
+                    "assigned_bus_x": bus.get("assigned_bus_x"),
+                    "assigned_bus_y": bus.get("assigned_bus_y"),
+                    "assigned_bus_secondary_area_id": bus.get("assigned_bus_secondary_area_id"),
+                    "station_to_bus_distance_m": distance,
+                    "station_near_polygon_boundary": bool(row.get("is_boundary_near")) or (
+                        numeric_or_none(row.get("distance_to_polygon_boundary_m")) is not None
+                        and float(row.get("distance_to_polygon_boundary_m")) <= WARNING_ASSIGNMENT_DISTANCE_M
+                    ),
+                    "cross_polygon_assignment": cross_polygon,
+                    "assignment_method": "polygon_containment_nearest_same_secondary_load_bus" if assignment_valid else assignment_authority,
+                    "assignment_valid_for_labels": assignment_valid,
+                    "reason_if_invalid": ";".join(reasons),
+                    "assignment_caveat": ";".join(reasons_for_caveat),
+                    "station_connector_rating_kw": rating_kw,
+                    "station_connector_rating_source": rating_source,
+                    "existing_public_ev_kw_proxy": numeric_or_none(row.get("p_base_kw")),
+                    "source_method": "UKPN polygon-first assignment output",
+                    "caveat": "PyLoVo-backed topology is representative synthetic LV topology, not hidden UKPN cable truth.",
+                }
+            )
+        )
+    return pd.DataFrame(rows)
