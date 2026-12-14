@@ -506,3 +506,551 @@ def write_v3_physical_scenario_snapshot(
         },
     )
     return outputs
+
+
+def run_v3_physical_pf_smoke(
+    topology_root: Path | str,
+    scenario_root: Path | str,
+    solver_root: Path | str,
+    pf_mode: str = "peak",
+    pf_detail_mode: str = "critical",
+    source_vm_pu: float = 1.02,
+    worker_id: str = "local_v3_smoke",
+    shard_id: str = "local_v3_smoke",
+    reuse_existing: bool = True,
+) -> dict[str, Path]:
+    topology_root = Path(topology_root)
+    scenario_root = Path(scenario_root)
+    solver_root = Path(solver_root)
+    solver_root.mkdir(parents=True, exist_ok=True)
+    from implementation_root.solver.run_pylovo_backbone_uprn_simbench_pf_labels import run_pf_labels
+
+    scenario_manifest = _safe_read_parquet(scenario_root / "scenario_manifest.parquet")
+    expected_scenarios = int(len(scenario_manifest))
+    expected_pf_runs = _expected_pf_run_count(scenario_manifest, pf_mode=pf_mode)
+    outputs = _physical_solver_outputs(solver_root)
+    if reuse_existing and _core_solver_outputs_exist(outputs):
+        _progress_log(f"found existing physical PF outputs in {solver_root}; finalizing wrapper manifest without rerunning PF")
+        results = _load_existing_pf_results(outputs)
+        checkpoint = _safe_read_json(solver_root / "pf_progress_checkpoint.json")
+        runtime_seconds = _safe_float(checkpoint.get("elapsed_seconds"), 0.0)
+        avg_seconds_per_scenario = runtime_seconds / max(expected_scenarios, 1)
+        avg_seconds_per_pf_run = runtime_seconds / max(expected_pf_runs, 1)
+        return _finalize_physical_pf_smoke_outputs(
+            outputs=outputs,
+            results=results,
+            topology_root=topology_root,
+            scenario_root=scenario_root,
+            solver_root=solver_root,
+            pf_mode=pf_mode,
+            pf_detail_mode=pf_detail_mode,
+            expected_scenarios=expected_scenarios,
+            expected_pf_runs=expected_pf_runs,
+            runtime_seconds=runtime_seconds,
+            avg_seconds_per_scenario=avg_seconds_per_scenario,
+            avg_seconds_per_pf_run=avg_seconds_per_pf_run,
+        )
+    _progress_log(
+        "starting V3 physical PF worker; "
+        f"scenarios={expected_scenarios}, expected_pf_runs={expected_pf_runs}, "
+        "PF worker will report rolling average and ETA per scenario"
+    )
+    pf_start = time.perf_counter()
+    results = run_pf_labels(
+        topology_root=topology_root,
+        scenario_root=scenario_root,
+        label_root=solver_root,
+        pf_mode=pf_mode,
+        source_vm_pu=source_vm_pu,
+        pf_detail_mode=pf_detail_mode,
+        worker_id=worker_id,
+        shard_id=shard_id,
+        visual_review_status="not_run_v3_physical_worker",
+        visual_waiver_applied=False,
+    )
+    runtime_seconds = time.perf_counter() - pf_start
+    avg_seconds_per_scenario = runtime_seconds / max(expected_scenarios, 1)
+    avg_seconds_per_pf_run = runtime_seconds / max(expected_pf_runs, 1)
+    _progress_log(
+        "V3 physical PF worker finished; "
+        f"runtime={_format_duration(runtime_seconds)}, "
+        f"avg={_format_duration(avg_seconds_per_scenario)}/scenario, "
+        f"avg_pf={_format_duration(avg_seconds_per_pf_run)}/PF"
+    )
+    return _finalize_physical_pf_smoke_outputs(
+        outputs=outputs,
+        results=results,
+        topology_root=topology_root,
+        scenario_root=scenario_root,
+        solver_root=solver_root,
+        pf_mode=pf_mode,
+        pf_detail_mode=pf_detail_mode,
+        expected_scenarios=expected_scenarios,
+        expected_pf_runs=expected_pf_runs,
+        runtime_seconds=runtime_seconds,
+        avg_seconds_per_scenario=avg_seconds_per_scenario,
+        avg_seconds_per_pf_run=avg_seconds_per_pf_run,
+    )
+
+
+def write_physical_smoke_readiness(
+    paths: PhysicalSmokePaths,
+    area_count: int,
+    scenario_count_expected: int | None = None,
+    run_real_pf: bool = False,
+    qa_root_name_filter: str | None = None,
+) -> dict[str, Path]:
+    paths.report_root.mkdir(parents=True, exist_ok=True)
+    scenario_manifest = _safe_read_parquet(paths.scenario_root / "scenario_manifest.parquet")
+    labels = _safe_read_parquet(paths.solver_root / "labels.parquet")
+    nodes = _safe_read_parquet(paths.solver_root / "pf_node_labels.parquet")
+    edges = _safe_read_parquet(paths.solver_root / "pf_edge_labels.parquet")
+    qa_rows = build_qa_gate_rows(
+        solver_root=paths.solver_root.parent,
+        root_name_filter=qa_root_name_filter or paths.solver_root.name,
+    )
+    readiness = build_physical_smoke_readiness(
+        paths=paths,
+        area_count=area_count,
+        scenario_manifest=scenario_manifest,
+        labels=labels,
+        node_labels=nodes,
+        edge_labels=edges,
+        qa_rows=qa_rows,
+        scenario_count_expected=scenario_count_expected,
+        run_real_pf=run_real_pf,
+    )
+    outputs = {
+        "physical_smoke_readiness": paths.report_root / "physical_smoke_readiness.md",
+        "physical_smoke_readiness_json": paths.report_root / "physical_smoke_readiness.json",
+        "physical_smoke_qa_rows": paths.report_root / "physical_smoke_qa_rows.parquet",
+    }
+    write_report(outputs["physical_smoke_readiness"], render_physical_smoke_readiness(readiness))
+    outputs["physical_smoke_readiness_json"].write_text(json.dumps(readiness, indent=2, default=str), encoding="utf-8")
+    qa_rows.to_parquet(outputs["physical_smoke_qa_rows"], index=False)
+    return outputs
+
+
+def build_physical_smoke_readiness(
+    paths: PhysicalSmokePaths,
+    area_count: int,
+    scenario_manifest: pd.DataFrame,
+    labels: pd.DataFrame,
+    node_labels: pd.DataFrame,
+    edge_labels: pd.DataFrame,
+    qa_rows: pd.DataFrame,
+    scenario_count_expected: int | None = None,
+    run_real_pf: bool = False,
+) -> dict[str, Any]:
+    scenario_count_expected = scenario_count_expected or area_count * len(CANARY_FAMILY_SPECS)
+    required_files = {
+        name: (paths.solver_root / name).exists() and (paths.solver_root / name).stat().st_size > 0
+        for name in REQUIRED_PHYSICAL_SOLVER_FILES
+    }
+    scenario_rows = int(len(scenario_manifest))
+    label_rows = int(len(labels))
+    pf_converged_rate = _rate(labels.get("pf_converged")) if not labels.empty else 0.0
+    valid_rate = _rate(labels.get("label_valid_for_gnn")) if not labels.empty else 0.0
+    qa_counts = qa_rows.get("qa_action", pd.Series(dtype=str)).astype(str).value_counts().to_dict() if not qa_rows.empty else {}
+    hard_quarantine_rate = float(qa_counts.get("quarantine", 0) / max(len(qa_rows), 1)) if len(qa_rows) else 1.0
+    if not qa_rows.empty and "scenario_family" in qa_rows.columns:
+        production_mask = qa_rows["scenario_family"].astype(str).str.contains("production", case=False, na=False)
+        production_like = qa_rows[production_mask]
+    else:
+        production_like = pd.DataFrame()
+    production_quarantine_rate = (
+        float((production_like.get("qa_action", pd.Series(dtype=str)).astype(str) == "quarantine").sum() / max(len(production_like), 1))
+        if len(production_like)
+        else 0.0
+    )
+    severity_ok = True
+    if not qa_rows.empty and "operator_severity_0_100" in qa_rows.columns:
+        severity_ok = bool(pd.to_numeric(qa_rows["operator_severity_0_100"], errors="coerce").between(0, 100).all())
+    run_manifest = _safe_read_json(paths.solver_root / "run_manifest.json")
+    pf_mode = str(run_manifest.get("pf_mode") or "")
+    pf_detail_mode = str(run_manifest.get("pf_detail_mode") or "")
+    can_claim_sampled_time_slice = pf_detail_mode == "sampled" and is_sampled_pf_mode(pf_mode)
+    can_claim_full_time_slice = pf_detail_mode == "all" and pf_mode in {"full48", "full96"}
+    blockers: list[str] = []
+    if scenario_rows != scenario_count_expected:
+        blockers.append("scenario_count_mismatch")
+    if run_real_pf and label_rows != scenario_count_expected:
+        blockers.append("label_count_mismatch")
+    if run_real_pf and not all(required_files.values()):
+        blockers.append("missing_required_pf_files")
+    if run_real_pf and len(node_labels) <= 0:
+        blockers.append("missing_node_labels")
+    if run_real_pf and len(edge_labels) <= 0:
+        blockers.append("missing_edge_labels")
+    if run_real_pf and pf_converged_rate < 0.95:
+        blockers.append("pf_convergence_rate_below_95pct")
+    if run_real_pf and valid_rate < 0.90:
+        blockers.append("gnn_valid_rate_below_90pct")
+    if run_real_pf and production_quarantine_rate > 0.05:
+        blockers.append("production_quarantine_rate_above_5pct")
+    if run_real_pf and hard_quarantine_rate > 0.15:
+        blockers.append("overall_quarantine_rate_above_15pct")
+    if not run_real_pf:
+        blockers.append("real_pandapower_pf_not_run")
+    if not severity_ok:
+        blockers.append("operator_severity_out_of_bounds")
+    decision = _readiness_decision(blockers, run_real_pf)
+    return {
+        "created_at_utc": _now_utc(),
+        "decision": decision,
+        "blockers": blockers,
+        "area_count_requested": int(area_count),
+        "expected_scenario_count": int(scenario_count_expected),
+        "scenario_count": scenario_rows,
+        "label_count": label_rows,
+        "pf_node_label_rows": int(len(node_labels)),
+        "pf_edge_label_rows": int(len(edge_labels)),
+        "pf_converged_rate": pf_converged_rate,
+        "gnn_valid_rate": valid_rate,
+        "qa_action_counts": {str(k): int(v) for k, v in qa_counts.items()},
+        "overall_quarantine_rate": hard_quarantine_rate,
+        "production_quarantine_rate": production_quarantine_rate,
+        "required_file_status": required_files,
+        "run_real_pf": bool(run_real_pf),
+        "runtime_estimates": _runtime_estimates_from_manifest(paths.solver_root / "run_manifest.json"),
+        "pf_mode": pf_mode,
+        "pf_detail_mode": pf_detail_mode,
+        "can_claim_sampled_time_slice_pf": bool(can_claim_sampled_time_slice),
+        "can_claim_full_time_slice_pf": bool(can_claim_full_time_slice),
+        "can_claim_full_ac_opf": False,
+        "can_claim_full_connected_upstream_grid": False,
+        "paths": paths.to_record(),
+        "caveat": "Physical smoke is secondary-area LV PF only; overhead data is route evidence, not hidden underground LV truth.",
+    }
+
+
+def build_integration_gap_report(
+    selected: pd.DataFrame,
+    rejected: pd.DataFrame,
+    report_root: Path,
+) -> dict[str, Any]:
+    source_manifest = _safe_read_json(report_root / "source_dataset_manifest.json")
+    return {
+        "created_at_utc": _now_utc(),
+        "source_count": int(source_manifest.get("source_count", 0)),
+        "missing_required_source_count": int(source_manifest.get("missing_required_count", 0)),
+        "selected_area_count": int(len(selected)),
+        "rejected_area_count": int(len(rejected)),
+        "selected_constraint_counts": _counts(selected, "constraint_status"),
+        "rejection_reason_counts": _exploded_counts(rejected, "rejection_reasons"),
+        "selected_topology_roots": _counts(selected, "topology_root_name"),
+        "primary_bridge_evidence_counts": _counts(selected, "primary_bridge_evidence_level"),
+        "full_connected_upstream_grid_claim_allowed": False,
+        "caveat": "Selected areas are smoke-safe for secondary-area LV PF; primary bridge remains a separate evidence layer.",
+    }
+
+
+def render_integration_gap_report(report: dict[str, Any]) -> str:
+    return "\n".join(
+        [
+            "# Scenario Factory V3 Physical Smoke Integration Gap Report",
+            "",
+            f"- Created UTC: `{report['created_at_utc']}`",
+            f"- Source count: `{report['source_count']}`",
+            f"- Missing required sources: `{report['missing_required_source_count']}`",
+            f"- Selected smoke areas: `{report['selected_area_count']}`",
+            f"- Rejected / not selected areas: `{report['rejected_area_count']}`",
+            f"- Full connected upstream grid claim allowed: `{report['full_connected_upstream_grid_claim_allowed']}`",
+            "",
+            "Do not claim hidden UKPN LV cable truth.",
+            "",
+            "## Selected Constraint Counts",
+            "",
+            markdown_table(_dict_counts_frame(report["selected_constraint_counts"], "constraint_status")),
+            "",
+            "## Rejection Reason Counts",
+            "",
+            markdown_table(_dict_counts_frame(report["rejection_reason_counts"], "reason"), max_rows=30),
+            "",
+            "## Selected Topology Roots",
+            "",
+            markdown_table(_dict_counts_frame(report["selected_topology_roots"], "topology_root_name"), max_rows=30),
+            "",
+            "## Primary Bridge Evidence Counts",
+            "",
+            markdown_table(_dict_counts_frame(report["primary_bridge_evidence_counts"], "primary_bridge_evidence_level")),
+            "",
+            "## Engineering Meaning",
+            "",
+            "- This selection is designed for a 100-area physical secondary-area LV smoke test.",
+            "- Areas without assigned PCCs, transformer ratings, valid topology, or secondary transformer headroom are rejected.",
+            "- Primary/grid roll-up remains blocked until a direct or explicitly proxied bridge is implemented.",
+        ]
+    )
+
+
+def render_physical_smoke_readiness(readiness: dict[str, Any]) -> str:
+    return "\n".join(
+        [
+            "# Scenario Factory V3 Physical Smoke Readiness",
+            "",
+            f"- Created UTC: `{readiness['created_at_utc']}`",
+            f"- Decision: `{readiness['decision']}`",
+            f"- Blockers: `{readiness['blockers']}`",
+            f"- Expected scenarios: `{readiness['expected_scenario_count']}`",
+            f"- Scenario rows: `{readiness['scenario_count']}`",
+            f"- Label rows: `{readiness['label_count']}`",
+            f"- Node label rows: `{readiness['pf_node_label_rows']}`",
+            f"- Edge label rows: `{readiness['pf_edge_label_rows']}`",
+            f"- PF convergence rate: `{readiness['pf_converged_rate']:.3f}`",
+            f"- GNN valid rate: `{readiness['gnn_valid_rate']:.3f}`",
+            f"- Overall quarantine rate: `{readiness['overall_quarantine_rate']:.3f}`",
+            f"- Production quarantine rate: `{readiness['production_quarantine_rate']:.3f}`",
+            f"- PF mode: `{readiness.get('pf_mode', '')}`",
+            f"- PF detail mode: `{readiness.get('pf_detail_mode', '')}`",
+            f"- Sampled time-slice PF claim allowed: `{readiness.get('can_claim_sampled_time_slice_pf')}`",
+            f"- Full time-slice PF claim allowed: `{readiness['can_claim_full_time_slice_pf']}`",
+            f"- Full AC OPF claim allowed: `{readiness['can_claim_full_ac_opf']}`",
+            f"- Full connected upstream grid claim allowed: `{readiness['can_claim_full_connected_upstream_grid']}`",
+            "",
+            "Do not claim hidden UKPN LV cable truth.",
+            "",
+            "## Runtime Estimates",
+            "",
+            markdown_table(_runtime_estimate_frame(readiness.get("runtime_estimates", {}))),
+            "",
+            "## Required File Status",
+            "",
+            markdown_table(_dict_counts_frame(readiness["required_file_status"], "file", value_name="exists")),
+            "",
+            "## QA Action Counts",
+            "",
+            markdown_table(_dict_counts_frame(readiness["qa_action_counts"], "qa_action")),
+        ]
+    )
+
+
+def _build_pf_worker_manifest(scenarios: pd.DataFrame, timesteps: int) -> pd.DataFrame:
+    frame = scenarios.copy()
+    frame["base_multiplier"] = 1.0
+    frame["ev_multiplier"] = 1.0
+    frame["production_proxy"] = frame["scenario_group"].astype(str).eq("production")
+    frame["stress_training"] = ~frame["production_proxy"]
+    frame["synthetic_stress"] = frame["scenario_group"].astype(str).isin(["boundary", "diagnostic"])
+    frame["synthetic_ev_session"] = True
+    frame["scenario_category"] = frame["scenario_group"]
+    frame["profile_source"] = "v3_empirical_session_replay_plus_calibrated_base_shape"
+    frame["base_profile_source"] = "ukpn_base_load_calibration_v3_smoke_shape"
+    frame["ev_profile_source"] = "acn_dundee_optimise_prime_session_replay"
+    frame["timesteps"] = int(timesteps)
+    frame["critical_time_index"] = frame["scenario_family"].map(_default_critical_step)
+    frame["admd_mode"] = "v3_calibrated_base_load"
+    frame["admd_kw_per_customer"] = 0.0
+    frame["sensitivity_only"] = False
+    frame["scenario_generation_suite"] = "pf_surrogate_v3"
+    frame["boundary_target"] = frame["scenario_group"].astype(str).isin(["boundary", "diagnostic"])
+    frame["target_overall_tier"] = frame["target_tier"]
+    frame["target_subtier"] = frame["target_tier"]
+    frame["stress_ladder_step"] = frame["boundary_selected_count"].fillna(0).astype(int)
+    frame["scenario_seed"] = frame["random_seed"].fillna(0).astype(int)
+    frame["synthetic_terminal_fraction"] = 0.0
+    frame["max_synthetic_terminals"] = 0
+    frame["synthetic_kw_per_terminal"] = 0.0
+    frame["synthetic_ev_selection_policy"] = "v3_pcc_session_replay"
+    frame["ev_profile_variant"] = frame["scenario_family"]
+    frame["stop_if_overall_tier_at_least"] = ""
+    frame["class_policy_target_version"] = frame.get("class_policy_target_version", "class_policy_v1_2026_05_28")
+    frame["class_target_tier"] = frame.get("class_target_tier", frame["target_tier"])
+    frame["class_target_subtier"] = frame.get("class_target_subtier", "")
+    frame["scenario_generation_role"] = frame.get("scenario_generation_role", frame["scenario_category"])
+    frame["season_profile"] = frame.get("season_profile", "annual_mean")
+    frame["evening_peak_overlap"] = frame.get("evening_peak_overlap", "none")
+    frame["unbalance_proxy"] = frame.get("unbalance_proxy", False)
+    frame["weak_feeder_targeted"] = frame.get("weak_feeder_targeted", False)
+    frame["eligible_for_gnn"] = frame.get("eligible_for_gnn", True)
+    frame["eligible_for_opf_proxy"] = frame.get("eligible_for_opf_proxy", False)
+    frame["eligible_for_dashboard"] = frame.get("eligible_for_dashboard", True)
+    frame["diagnostic_only_reason"] = frame.get("diagnostic_only_reason", "")
+    frame["do_not_use_for_regression_training"] = frame.get("do_not_use_for_regression_training", False)
+    frame["force_classification_infeasible"] = frame.get("force_classification_infeasible", False)
+    columns = [
+        "scenario_id",
+        "secondary_area_id",
+        "scenario_family",
+        "base_multiplier",
+        "ev_multiplier",
+        "production_proxy",
+        "stress_training",
+        "synthetic_stress",
+        "synthetic_ev_session",
+        "scenario_category",
+        "profile_source",
+        "base_profile_source",
+        "ev_profile_source",
+        "timesteps",
+        "critical_time_index",
+        "admd_mode",
+        "admd_kw_per_customer",
+        "sensitivity_only",
+        "scenario_generation_suite",
+        "boundary_target",
+        "target_overall_tier",
+        "target_subtier",
+        "stress_ladder_step",
+        "scenario_seed",
+        "synthetic_terminal_fraction",
+        "max_synthetic_terminals",
+        "synthetic_kw_per_terminal",
+        "synthetic_ev_selection_policy",
+        "ev_profile_variant",
+        "stop_if_overall_tier_at_least",
+        "class_policy_target_version",
+        "class_target_tier",
+        "class_target_subtier",
+        "scenario_generation_role",
+        "season_profile",
+        "evening_peak_overlap",
+        "unbalance_proxy",
+        "weak_feeder_targeted",
+        "eligible_for_gnn",
+        "eligible_for_opf_proxy",
+        "eligible_for_dashboard",
+        "diagnostic_only_reason",
+        "do_not_use_for_regression_training",
+        "force_classification_infeasible",
+    ]
+    return frame[columns].reset_index(drop=True)
+
+
+def _build_injection_timeseries(
+    scenarios: pd.DataFrame,
+    topology_nodes: pd.DataFrame,
+    base_loads: pd.DataFrame,
+    pcc_assignments: pd.DataFrame,
+    ev_sessions: pd.DataFrame | None,
+    timesteps: int,
+    progress_interval: int = DEFAULT_PROGRESS_INTERVAL,
+    output_path: Path | str | None = None,
+    chunk_size: int = 10_000,
+) -> pd.DataFrame:
+    base_by_area = base_loads.set_index("secondary_area_id").to_dict("index")
+    pcc_by_area = {
+        str(area): group[group["status"].astype(str).str.lower().eq("assigned")].copy()
+        for area, group in pcc_assignments.groupby("secondary_area_id", sort=False)
+    }
+    ev_session_lookup = _ev_session_lookup(ev_sessions)
+    nodes_by_area = {str(area): group.copy() for area, group in topology_nodes.groupby("secondary_area_id", sort=False)}
+    output_path = Path(output_path) if output_path is not None else None
+    if output_path is not None and output_path.exists():
+        output_path.unlink()
+    rows: list[dict[str, Any]] = []
+    row_count = 0
+    parquet_writer = None
+
+    def flush_rows() -> None:
+        nonlocal rows, row_count, parquet_writer
+        if not rows:
+            return
+        frame = pd.DataFrame.from_records(rows, columns=INJECTION_TIMESERIES_COLUMNS)
+        if output_path is None:
+            return
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        table = pa.Table.from_pandas(frame, preserve_index=False)
+        if parquet_writer is None:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            parquet_writer = pq.ParquetWriter(output_path, table.schema)
+        parquet_writer.write_table(table)
+        row_count += int(len(frame))
+        rows = []
+        del frame
+        del table
+        import gc
+
+        gc.collect()
+    start = time.perf_counter()
+    total = int(len(scenarios))
+    _progress_log(f"building physical injection timeseries; scenarios={total}, timesteps={timesteps}")
+    for scenario_index, (_, scenario) in enumerate(scenarios.iterrows(), start=1):
+        area_id = str(scenario["secondary_area_id"])
+        area_nodes = nodes_by_area.get(area_id, pd.DataFrame())
+        if area_nodes.empty:
+            _maybe_log_progress("injection export", start, scenario_index, total, progress_interval)
+            continue
+        base_nodes = _base_distribution_nodes(area_nodes)
+        base_peak = _safe_float(base_by_area.get(area_id, {}).get("base_peak_kw"), _safe_float(scenario.get("base_peak_kw"), 0.0))
+        base_profile = _base_profile(timesteps)
+        ev_profile, ev_profile_source, ev_source_mix, ev_power_factor = _scenario_ev_replay_profile(
+            scenario,
+            ev_session_lookup,
+            timesteps,
+        )
+        pcc_nodes = _scenario_pcc_nodes(scenario, pcc_by_area.get(area_id, pd.DataFrame()))
+        scenario_cap_multiplier = max(_safe_float(scenario.get("pcc_cap_multiplier"), 0.95), 0.0)
+        ev_peak = min(
+            _safe_float(scenario.get("total_ev_peak_kw"), 0.0),
+            max(_safe_float(scenario.get("pcc_headroom_kw"), 0.0) * scenario_cap_multiplier, 0.0),
+        )
+        production_proxy = bool(str(scenario.get("scenario_group")) == "production")
+        stress_training = not production_proxy
+        synthetic_stress = bool(str(scenario.get("scenario_group")) in {"boundary", "diagnostic"})
+        for time_index in range(timesteps):
+            base_total = base_peak * float(base_profile[time_index])
+            for node_id, share in base_nodes:
+                p_kw = base_total * share
+                rows.append(
+                    _injection_row(
+                        scenario,
+                        electrical_node_id=node_id,
+                        time_index=time_index,
+                        injection_type="base_calibrated_load",
+                        p_kw=p_kw,
+                        q_kvar=_q_from_p(p_kw, 0.97),
+                        production_proxy=production_proxy,
+                        stress_training=stress_training,
+                        synthetic_stress=synthetic_stress,
+                        synthetic_ev_session=False,
+                        profile_source="ukpn_base_load_calibration_v3_smoke_shape",
+                        source_dataset="base_load_calibration",
+                    )
+                )
+                if output_path is not None and len(rows) >= chunk_size:
+                    flush_rows()
+            ev_total = ev_peak * float(ev_profile[time_index])
+            if ev_total <= 0 or not pcc_nodes:
+                continue
+            for node_id, share in pcc_nodes:
+                p_kw = ev_total * share
+                rows.append(
+                    _injection_row(
+                        scenario,
+                        electrical_node_id=node_id,
+                        time_index=time_index,
+                        injection_type="ev_session_replay_load",
+                        p_kw=p_kw,
+                        q_kvar=_q_from_p(p_kw, ev_power_factor),
+                        production_proxy=production_proxy,
+                        stress_training=stress_training,
+                        synthetic_stress=synthetic_stress,
+                        synthetic_ev_session=True,
+                        profile_source=ev_profile_source,
+                        source_dataset=ev_source_mix,
+                        session_ids_json=str(scenario.get("session_ids_json", "[]")),
+                        ev_session_source_mix=str(scenario.get("session_source_mix_json", "{}")),
+                        ev_session_use_case_mix=str(scenario.get("session_use_case_mix_json", "{}")),
+                        ev_charger_current_mix=str(scenario.get("charger_current_mix_json", "{}")),
+                        power_factor=ev_power_factor,
+                    )
+                )
+                if output_path is not None and len(rows) >= chunk_size:
+                    flush_rows()
+        _maybe_log_progress("injection export", start, scenario_index, total, progress_interval)
+    if output_path is not None:
+        flush_rows()
+        if parquet_writer is not None:
+            parquet_writer.close()
+    _progress_log(
+        "physical injection timeseries complete; "
+        f"rows={row_count if output_path is not None else len(rows)}, {_eta_text(start, total, total, unit='scenario')}"
+    )
+    if output_path is not None:
+        result = pd.DataFrame(columns=INJECTION_TIMESERIES_COLUMNS)
+        result.attrs["row_count"] = row_count
+        return result
+    return pd.DataFrame.from_records(rows, columns=INJECTION_TIMESERIES_COLUMNS)
