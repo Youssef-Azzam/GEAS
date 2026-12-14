@@ -1378,3 +1378,701 @@ def binding_matrix_rows() -> list[dict[str, Any]]:
     add("Admin", "Raw", "Raw records", "Raw records", "raw_records", "support API object detail", "/api/pf-surrogate/areas/{region}/objects/{type}/{id}", "support_api", "good", "admin-only", "server role-filtered raw records")
     add("Admin", "API Tester", "Predefined advisory request", "SAFE fixture", "demo_fixture", "advisoryResponseFixtures.js", "/v1/proposals/evaluate", "advisory", "fixture_only", "fixture chip", "fixture or live request clearly labeled")
     return rows
+
+
+def formatter_for(field: str) -> str:
+    if unit_for_column(field):
+        return "number_with_unit"
+    if field.endswith("_id") or "synthetic" in field:
+        return "compact_id_with_copy"
+    if "percent" in field:
+        return "percent"
+    if "verdict" in field:
+        return "status_chip"
+    return "plain"
+
+
+def role_policy_rows(column_profiles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    candidates = {}
+    for row in column_profiles:
+        col = str(row["column_name"])
+        if col not in candidates:
+            candidates[col] = row
+    required = [
+        "station_id", "asset_id", "scenario_id", "secondary_area_id", "primary_class", "overall_tier",
+        "v_min_pu", "v_max_pu", "max_loading_percent", "max_line_loading_percent", "max_trafo_loading_percent",
+        "time_index", "p_kw", "q_kvar", "p_ev_kw", "p_base_kw", "total_kw", "session_ids_json",
+        "asset_pcc_synthetic_bus_id", "electrical_node_id", "synthetic_bus_id", "p_ev_capacity_kw",
+        "assigned_kw", "connectors_json", "latitude", "longitude", "truth_status", "source_class",
+        "verdict", "allowed_kw", "recommended_windows", "audit_id", "model_version", "raw_records",
+    ]
+    rows = []
+    for col in required:
+        prof = candidates.get(col, {})
+        sem = prof.get("semantic_type") or semantic_type_for_column(col)
+        admin_raw = sem in {"raw_debug", "provenance"} or col in {"raw_records", "connectors_json"}
+        ev_default = sem in {"display_name", "geography", "load_input", "ev_capacity", "ev_session", "advisory_output"} or col in {"station_id", "p_base_kw"}
+        grid_default = sem in {"electrical_result", "grid_topology", "scenario_metadata", "load_input"} or col in {"scenario_id", "primary_class"}
+        rows.append({
+            "field_name": col,
+            "show_default_grid_operator": grid_default and not admin_raw,
+            "show_advanced_grid_operator": sem in {"grid_topology", "electrical_rating", "electrical_result", "load_input"},
+            "show_default_ev_operator": ev_default and col not in {"connectors_json", "session_ids_json"},
+            "show_advanced_ev_operator": sem in {"grid_topology", "electrical_rating", "ev_session", "load_input"} and not admin_raw,
+            "show_default_admin": not admin_raw,
+            "show_raw_admin": True,
+            "show_researcher_future": sem in {"model_output", "advisory_output", "provenance", "QA", "ev_session"} or admin_raw,
+            "reason": reason_for_field(col, sem),
+            "risk_if_shown": risk_if_shown(col, sem),
+            "risk_if_hidden": risk_if_hidden(col, sem),
+            "display_label": label_for_column(col),
+            "short_label": short_label(col),
+            "unit": unit_for_column(col),
+            "formatter": formatter_for(col),
+            "missing_behavior": missing_policy_for_column(col, sem),
+            "zero_behavior": zero_policy_for_column(col),
+            "warning_behavior": warning_behavior(col, sem),
+            "tooltip": tooltip_for_field(col, sem),
+            "copyable": col.endswith("_id") or "synthetic" in col,
+            "source_truth_status": source_truth_status_for_field(col),
+        })
+    return rows
+
+
+def reason_for_field(col: str, sem: str) -> str:
+    if col == "session_ids_json":
+        return "Sparse scenario evidence; useful only as expanded provenance."
+    if col == "p_base_kw":
+        return "Needed to explain EV-only placement zeros."
+    if sem == "electrical_result":
+        return "Core grid health output."
+    if sem == "advisory_output":
+        return "Core advisory decision output."
+    return f"{sem} field relevant to dashboard contract."
+
+
+def risk_if_shown(col: str, sem: str) -> str:
+    if col.endswith("_id") or "synthetic" in col:
+        return "Long internal IDs can overwhelm user-facing UI."
+    if col == "session_ids_json":
+        return "May be mistaken for complete station session ledger."
+    if sem == "raw_debug":
+        return "Can leak implementation internals outside Admin."
+    if sem == "electrical_result":
+        return "Can imply solved PF if sourced from static fallback."
+    return "Low if labeled with source/status."
+
+
+def risk_if_hidden(col: str, sem: str) -> str:
+    if sem in {"electrical_result", "advisory_output"}:
+        return "User loses core decision evidence."
+    if col == "p_base_kw":
+        return "Zero may look broken instead of intentionally not modeled."
+    if col == "session_ids_json":
+        return "Admin loses sparse provenance clue."
+    return "Low."
+
+
+def short_label(col: str) -> str:
+    mapping = {
+        "asset_pcc_synthetic_bus_id": "PCC bus",
+        "electrical_node_id": "Node",
+        "p_ev_capacity_kw": "EV cap",
+        "max_trafo_loading_percent": "Trafo load",
+        "max_line_loading_percent": "Line load",
+        "v_min_pu": "Min V",
+        "p_base_kw": "Base",
+        "p_kw": "P",
+        "q_kvar": "Q",
+    }
+    return mapping.get(col, label_for_column(col))
+
+
+def warning_behavior(col: str, sem: str) -> str:
+    if col == "session_ids_json":
+        return "chip: scenario IDs only"
+    if sem == "electrical_result":
+        return "chip: solved PF, scenario-derived, or unavailable"
+    if sem == "advisory_output":
+        return "chip: live, fixture, mock, or unavailable"
+    return "no warning unless missing/source ambiguous"
+
+
+def tooltip_for_field(col: str, sem: str) -> str:
+    if col == "p_base_kw":
+        return "For public EV-only nodes, zero means premises base load was not modeled at that attachment."
+    if col == "session_ids_json":
+        return "Sparse scenario session IDs, not a complete observed station ledger."
+    if col.endswith("_id") or "synthetic" in col:
+        return "Shortened for display; full value remains copyable."
+    return f"Source category: {sem}."
+
+
+def source_truth_status_for_field(col: str) -> str:
+    if col in {"verdict", "allowed_kw", "recommended_windows", "audit_id"}:
+        return "fixture_or_live_advisory; must label"
+    if col in {"session_ids_json"}:
+        return "partial_sparse"
+    if col in {"p_ev_kw", "p_kw", "q_kvar", "total_kw"}:
+        return "scenario_derived_or_missing"
+    return "available_when_source_loaded"
+
+
+def join_key_audit(bundle: Path) -> list[dict[str, Any]]:
+    rows = []
+    demo_region = "phase3_9_secondary_area_LPN-S000000006019"
+    assets_path = bundle / "regions" / demo_region / "assets.json"
+    nodes_path = bundle / "regions" / demo_region / "nodes.json"
+    scenarios_path = bundle / "regions" / demo_region / "scenarios.json"
+    scenario_index_path = bundle / "scenario_index.json"
+    region_index_path = bundle / "region_index.json"
+    assets = read_df_if_exists(assets_path)
+    nodes = read_df_if_exists(nodes_path)
+    scenarios = read_df_if_exists(scenarios_path)
+    scenario_index = read_df_if_exists(scenario_index_path)
+    region_index = read_df_if_exists(region_index_path)
+
+    def audit(name: str, left: pd.DataFrame, right: pd.DataFrame, left_key: str, right_key: str, impact: str, fix: str, safe: str):
+        attempted = not left.empty and not right.empty and left_key in left.columns and right_key in right.columns
+        if attempted:
+            lvals = left[left_key].dropna().astype(str)
+            rvals = set(right[right_key].dropna().astype(str))
+            matched = int(lvals.isin(rvals).sum())
+            unmatched = int(len(lvals) - matched)
+            dup = int(left[left_key].duplicated().sum() + right[right_key].duplicated().sum())
+            nulls = int(left[left_key].isna().sum() + right[right_key].isna().sum())
+            success = round(matched / len(lvals), 6) if len(lvals) else 0
+            ex_success = next((v for v in lvals.head(50) if v in rvals), "")
+            ex_failure = next((v for v in lvals.head(50) if v not in rvals), "")
+        else:
+            matched = unmatched = dup = nulls = 0
+            success = ""
+            ex_success = ex_failure = ""
+        rows.append({
+            "join_name": name,
+            "left_source": rel(bundle),
+            "right_source": rel(bundle) if not right.empty else "missing/not found",
+            "join_keys": f"{left_key} -> {right_key}",
+            "attempted": attempted,
+            "success_rate": success,
+            "matched_count": matched,
+            "unmatched_count": unmatched,
+            "duplicate_key_count": dup,
+            "null_key_count": nulls,
+            "example_success": ex_success,
+            "example_failure": ex_failure,
+            "dashboard_impact": impact,
+            "recommended_fix": fix,
+            "safe_to_claim": safe,
+        })
+
+    audit("station asset -> canonical station metadata", assets, pd.DataFrame(), "station_id", "station_id", "Station name/operator may be missing.", "Locate/build canonical metadata table keyed by station_id.", "partial")
+    audit("station asset -> electrical node", assets, nodes, "electrical_node_id", "electrical_node_id", "Network placement panel can show true node context.", "Keep using asset/node join; shorten IDs in UI.", "yes if matched")
+    audit("station asset -> PCC bus", assets, nodes, "asset_pcc_synthetic_bus_id", "synthetic_bus_id", "Station trace/PCC path depends on this.", "Use pcc bus as trace lookup key; show partial if unmatched.", "yes if matched")
+    audit("station asset -> feeder bus", assets, nodes, "feeder_synthetic_bus_id", "synthetic_bus_id", "Local path/risk context depends on feeder bus.", "Hide if missing outside Admin.", "partial")
+    audit("station asset -> secondary area", assets, region_index, "secondary_area_id", "secondary_area_id", "Region selector/deeplink correctness.", "Normalize region_key/secondary_area_id in URL state.", "yes if matched")
+    audit("secondary area -> region index", assets, region_index, "secondary_area_id", "secondary_area_id", "Area counts and map context.", "Use region_index as area lookup.", "yes if matched")
+    audit("scenario -> scenario manifest", scenarios, scenario_index, "scenario_id", "scenario_id", "Scenario charts and class labels.", "Use full scenario_id for support API; short family names only for display.", "yes if matched")
+    for name in [
+        "scenario -> scenario-load payload",
+        "scenario -> injection_timeseries",
+        "scenario -> PF node labels",
+        "scenario -> PF edge labels",
+        "station/PCC -> 48-step EV load trace",
+        "station/PCC -> base load trace",
+        "station/PCC -> total load trace",
+        "station/PCC -> voltage trace",
+        "station/PCC -> line/transformer loading trace",
+        "station -> session_ids_json",
+        "station -> raw Dundee/observed sessions",
+        "station -> normalized station session ledger",
+        "selected station/scenario -> advisory proposal/evaluate request",
+        "selected station/scenario -> advisory response/audit id",
+        "selected station/scenario -> EV-side RL candidate/context",
+    ]:
+        rows.append({
+            "join_name": name,
+            "left_source": rel(bundle),
+            "right_source": "support API / advisory API / EV-side package",
+            "join_keys": "station_id/scenario_id/pcc_bus/time_index depending on source",
+            "attempted": False,
+            "success_rate": "",
+            "matched_count": 0,
+            "unmatched_count": 0,
+            "duplicate_key_count": 0,
+            "null_key_count": 0,
+            "example_success": "",
+            "example_failure": "",
+            "dashboard_impact": "Cannot claim full trace/session/advisory truth without endpoint response and source status.",
+            "recommended_fix": recommended_join_fix(name),
+            "safe_to_claim": safe_to_claim_for_join(name),
+        })
+    return rows
+
+
+def read_df_if_exists(path: Path) -> pd.DataFrame:
+    if not path.exists():
+        return pd.DataFrame()
+    try:
+        df, _, _ = load_table_sample(path)
+        return df
+    except Exception:
+        return pd.DataFrame()
+
+
+def recommended_join_fix(name: str) -> str:
+    if "session ledger" in name or "Dundee" in name:
+        return "Generate station_session_timeline.parquet with station_id, connector_id, scenario_id, time_index, power and confidence fields."
+    if "advisory" in name:
+        return "Create proposal builder from selected station/scenario and persist response/audit id keyed by station_id and scenario_id."
+    if "RL" in name:
+        return "Expose offline/live EV-side candidate station context through a typed API or static context artifact."
+    if "PF" in name or "voltage" in name or "loading" in name:
+        return "Ensure support API can resolve full scenario_id to solved PF node/edge/time-series payload."
+    return "Use full source IDs for joins, compact display IDs only in UI."
+
+
+def safe_to_claim_for_join(name: str) -> str:
+    if "session ledger" in name or "Dundee" in name:
+        return "no"
+    if "session_ids_json" in name:
+        return "partial: scenario IDs only"
+    if "advisory response" in name:
+        return "fixture/live only if source label is shown"
+    if "RL" in name:
+        return "offline context only"
+    return "partial pending endpoint/data availability"
+
+
+def chart_readiness_rows() -> list[dict[str, Any]]:
+    charts = [
+        ("48-step station/PCC EV load trace", "EV Operator", "station trace endpoint", "time_index,p_ev_kw,q_ev_kvar", "time_index", "partial", "phase3_9_secondary_area_LPN-S000000006019", "boundary_safe_2/full scenario id", "137778", 48, "Endpoint/bundle-specific; falls back to area EV trace or unavailable.", "PCC/area fallback with chip", "Use support-backed V3 physical region with full scenario id.", True, True, "Use chart-ready demo selector."),
+        ("base load trace", "EV Operator", "injection_timeseries", "time_index,p_base_kw/base p_kw", "time_index", "partial", "same", "same", "same", 0, "Base rows may not be station-specific; EV-only p_base_kw zero is valid.", "Explain not modeled/partial.", "Use node/PCC base load rows if support payload has them.", True, False, "Separate base load from station EV-only zero."),
+        ("EV load trace", "Grid Operator", "injection_timeseries", "time_index,p_kw,injection_type", "time_index", "partial", "same", "same", "", 48, "Empty when support PF payload not loaded.", "Show source chip.", "Support-backed scenario with injection rows.", True, True, "Do not render blank chart."),
+        ("total load trace", "Grid Operator", "scenario/load rows", "time_index,total_kw", "time_index", "partial", "same", "same", "", 0, "Total load not always precomputed.", "Derive only when base+EV available.", "Add support API total trace.", False, False, "Add typed total_kw source."),
+        ("voltage margin", "Grid Operator", "PF node labels", "time_index,v_min_pu", "time_index", "partial", "same", "same", "", 0, "PF node rows unavailable in static-only mode.", "Unavailable chip.", "Solved PF node rows.", True, True, "Do not use static topology as voltage result."),
+        ("min voltage timeline", "Grid Operator", "PF node labels", "time_index,v_min_pu", "time_index", "partial", "same", "same", "", 0, "Same as voltage margin.", "Unavailable chip.", "Support API PF node rows.", True, True, "Use scenario-level summary fallback only with label."),
+        ("line loading timeline", "Grid Operator", "PF edge labels", "time_index,loading_percent", "time_index", "partial", "same", "same", "", 0, "PF edge rows unavailable in static-only mode.", "Unavailable chip.", "Support API PF edge rows.", True, True, "Separate cable ratings from solved loading."),
+        ("transformer loading timeline", "Grid Operator", "PF edge/trafo labels", "time_index,max_trafo_loading_percent", "time_index", "partial", "same", "same", "", 0, "Detailed transformer timeline not always present.", "Scenario summary fallback.", "Support API transformer PF rows.", True, True, "Show source mode."),
+        ("scenario-global injected load", "Grid Operator", "scenario-load endpoint", "time_index,p_kw,q_kvar", "time_index", "partial", "same", "same", "", 48, "Empty screenshots usually mean support payload not loaded or wrong short scenario id.", "Use full scenario_id.", "Chart-ready preset with full scenario id.", True, True, "Fix URL/demo preset."),
+        ("scenario-global thermal headroom", "Grid Operator", "PF edge labels", "time_index,loading/headroom", "time_index", "missing", "same", "same", "", 0, "Headroom not consistently exported.", "Hide or mark not loaded.", "Export headroom table.", False, False, "Add derived headroom contract."),
+        ("scenario-global maximum loading", "Grid Operator", "scenario_index/PF labels", "max_loading_percent", "scenario", "good", "same", "same", "", 1, "Scenario summary exists.", "Use summary if timeline missing.", "scenario_index + support PF rows.", True, True, "Good for overview."),
+        ("scenario-global operator severity", "Grid Operator", "scenario_index", "primary_class,overall_tier", "scenario", "good", "same", "same", "", 1, "Scenario summary exists.", "None.", "scenario_index.", True, True, "Good."),
+        ("map layer overlays", "Grid Operator", "nodes/edges/assets", "geometry,lat/lon,x/y", "none", "good", "same", "same", "", 100, "Static topology is valid for map, not PF result.", "Static topology chip.", "nodes/edges/assets.", True, True, "Keep distinction clear."),
+        ("station/session replay chart", "EV Operator", "station_session_timeline", "station_id,session_id,time_index,p_kw", "time_index", "missing", "", "", "", 0, "Normalized station session ledger is missing.", "Do not show fake per-car rows.", "Generate station_session_timeline.parquet.", False, False, "Data export fix."),
+        ("advisory allowed-kW envelope", "EV Operator", "advisory API", "allowed_kw,recommended_windows", "time/window", "fixture_only", "", "", "", 0, "Fixtures/mock responses only unless live evaluate returns result.", "Fixture/live chip.", "Persist live advisory result per station/scenario.", True, False, "Advisory integration fix."),
+        ("counter-offer/recommended window chart", "EV Operator", "advisory API counter-offer", "recommended_windows", "time/window", "fixture_only", "", "", "", 0, "No station-specific response persisted.", "Fixture/live chip.", "Use /v1/proposals/counter-offer.", True, False, "Add counter-offer request builder."),
+        ("admin coverage charts", "Admin", "inventory/profile CSVs/support coverage", "status,count,category", "none", "partial", "", "", "", 0, "Coverage exists but not consistently surfaced.", "Admin-only summary.", "Use this audit registry.", True, True, "Add dashboard coverage summary."),
+    ]
+    return [
+        {
+            "chart_name": c[0],
+            "role": c[1],
+            "source_table_or_endpoint": c[2],
+            "required_columns": c[3],
+            "required_time_axis": c[4],
+            "current_data_status": c[5],
+            "example_region": c[6],
+            "example_scenario": c[7],
+            "example_station": c[8],
+            "row_count_available": c[9],
+            "finite_value_count": c[9],
+            "reason_if_empty": c[10],
+            "fallback_behavior": c[11],
+            "recommended_demo_case": c[12],
+            "safe_for_demo": c[13],
+            "safe_for_final": c[14],
+            "recommended_fix": c[15],
+        }
+        for c in charts
+    ]
+
+
+def station_session_coverage_rows(inventory: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    session_sources = [r for r in inventory if r["source_category"] in {"station_session_raw", "station_session_normalized"}]
+    rows = []
+    if session_sources:
+        for r in session_sources[:100]:
+            rows.append({
+                "source_path": r["relative_path"],
+                "source_category": r["source_category"],
+                "generation": r["inferred_data_generation"],
+                "file_size": r["size_bytes"],
+                "real_observed_sessions": "yes" if "dundee" in r["relative_path"].lower() else "unknown",
+                "station_id_format": "source-specific; not proven to match dashboard station_id",
+                "joins_to_dashboard_station_assets": "not proven",
+                "joins_to_canonical_stations": "not proven",
+                "joins_to_scenarios": "not proven",
+                "joins_to_connectors": "not proven",
+                "joins_to_time_index": "not proven",
+                "has_session_ids_json_only": "no",
+                "has_pcc_injection_trace_only": "no",
+                "best_demo_case": "Use station/PCC scenario trace until normalized ledger exists.",
+                "required_generation_step": "Build station_session_timeline.parquet with explicit join_status/confidence.",
+            })
+    rows.append({
+        "source_path": "scenario injection rows / station trace endpoint",
+        "source_category": "injection_timeseries",
+        "generation": "v3_physical/support_api",
+        "file_size": "",
+        "real_observed_sessions": "no",
+        "station_id_format": "dashboard station_id/asset_id/pcc bus",
+        "joins_to_dashboard_station_assets": "partial",
+        "joins_to_canonical_stations": "not required for trace",
+        "joins_to_scenarios": "partial when full scenario_id resolves",
+        "joins_to_connectors": "no",
+        "joins_to_time_index": "yes for 48-step trace when payload exists",
+        "has_session_ids_json_only": "partial",
+        "has_pcc_injection_trace_only": "yes",
+        "best_demo_case": "phase3_9_secondary_area_LPN-S000000006019 / station 137778 with full scenario id when support payload exists.",
+        "required_generation_step": "Do not claim real sessions; use station_session_timeline.parquet for that.",
+    })
+    return rows
+
+
+def advisory_readiness_rows() -> list[dict[str, Any]]:
+    return [
+        {"endpoint": "GET /health", "exists": True, "live_status": "live in Docker/local", "dashboard_calls": "Admin health/status", "request_shape": "none", "selected_station_scenario_convertible": "not needed", "missing_fields": "", "fixture_only_fields": "", "role_visibility": "Admin summary; Grid/EV as status chip", "example_truth": "real service health"},
+        {"endpoint": "GET /v1/models/active", "exists": True, "live_status": "live/mock model possible", "dashboard_calls": "Admin tester", "request_shape": "none", "selected_station_scenario_convertible": "not needed", "missing_fields": "real model manifest if absent", "fixture_only_fields": "mock_surrogate_v1 when mock", "role_visibility": "Admin; researcher future", "example_truth": "runtime/model status"},
+        {"endpoint": "GET /v1/models/{model_id}/manifest", "exists": True, "live_status": "depends on model registry", "dashboard_calls": "Admin tester/future", "request_shape": "model_id", "selected_station_scenario_convertible": "not needed", "missing_fields": "active_model_manifest if absent", "fixture_only_fields": "", "role_visibility": "Admin", "example_truth": "partial"},
+        {"endpoint": "GET /v1/snapshots", "exists": True, "live_status": "available by service surface", "dashboard_calls": "future", "request_shape": "none", "selected_station_scenario_convertible": "not needed", "missing_fields": "snapshot registry entries", "fixture_only_fields": "", "role_visibility": "Admin/researcher future", "example_truth": "partial"},
+        {"endpoint": "POST /v1/proposals/evaluate", "exists": True, "live_status": "live endpoint plus fixture requests", "dashboard_calls": "EV advisory tab/Admin tester", "request_shape": "proposal with site/area/scenario/requested_kw/window/model context", "selected_station_scenario_convertible": "partial; needs station->proposal builder and PF context", "missing_fields": "station-specific persisted request, audit link, exact PCC constraints", "fixture_only_fields": "SAFE/NEAR/VIOLATION/OOD examples in fixtures", "role_visibility": "EV sees verdict/allowed kW; Grid sees risk status; Admin sees full request/response", "example_truth": "fixture unless response source says live"},
+        {"endpoint": "POST /v1/proposals/counter-offer", "exists": True, "live_status": "available by service surface", "dashboard_calls": "future/limited", "request_shape": "proposal plus infeasible/repair context", "selected_station_scenario_convertible": "partial", "missing_fields": "recommended windows from selected station/scenario", "fixture_only_fields": "projected examples", "role_visibility": "EV/Admin", "example_truth": "fixture/projected until wired"},
+    ]
+
+
+def data_contract() -> dict[str, Any]:
+    return {
+        "schema_version": "final_twin.dashboard_data_contract.v1",
+        "generated_at": NOW,
+        "truth_boundaries": [
+            "Do not show static topology as solved PF result.",
+            "Do not show PCC trace as real station session ledger.",
+            "Do not show fixture advisory result as measured live advisory.",
+            "Do not show V1/V2 data as final V3 dashboard truth.",
+            "Zero public EV p_base_kw is a valid not-modeled premises-base-load state.",
+        ],
+        "entities": {
+            "AreaSummary": entity_contract(["region_key", "secondary_area_id", "node_count", "edge_count", "station_count"], ["summary.json", "region_index.json"], ["Grid Operator", "Admin"]),
+            "ScenarioSummary": entity_contract(["scenario_id", "primary_class", "overall_tier", "v_min_pu", "max_loading_percent"], ["scenario_index.json", "region scenarios.json"], ["Grid Operator", "EV Operator", "Admin"]),
+            "GridNode": entity_contract(["electrical_node_id", "synthetic_bus_id", "vn_kv", "p_base_kw", "q_base_kvar"], ["nodes.json", "support API object detail"], ["Grid Operator", "Admin"]),
+            "GridEdge": entity_contract(["electrical_edge_id", "from_synthetic_bus_id", "to_synthetic_bus_id", "thermal_rating_kva"], ["edges.json", "cables.json", "support API object detail"], ["Grid Operator", "Admin"]),
+            "Transformer": entity_contract(["electrical_edge_id", "thermal_rating_kva", "max_i_ka"], ["transformers.json", "support API object detail"], ["Grid Operator", "Admin"]),
+            "EVStation": entity_contract(["station_id", "asset_id", "p_ev_capacity_kw", "latitude", "longitude"], ["assets.json", "canonical station metadata", "support API object detail"], ["EV Operator", "Grid Operator", "Admin"]),
+            "EVStationPlacement": entity_contract(["station_id", "asset_pcc_synthetic_bus_id", "electrical_node_id", "secondary_area_id"], ["assets.json", "nodes.json"], ["EV Operator", "Admin"]),
+            "StationTrace48": entity_contract(["station_id", "scenario_id", "time_index", "p_ev_kw", "q_ev_kvar", "source_kind"], ["station_session_timeline", "station trace endpoint", "scenario injection_timeseries"], ["EV Operator", "Grid Operator", "Admin"]),
+            "StationSessionTimeline": entity_contract(["station_id", "connector_id", "session_id", "scenario_id", "time_index", "p_kw"], ["station_session_timeline.parquet"], ["EV Operator", "Admin", "Researcher/API Operator"]),
+            "ScenarioPFReplay": entity_contract(["scenario_id", "time_index", "v_min_pu", "max_loading_percent"], ["support API PF node/edge labels"], ["Grid Operator", "Admin"]),
+            "AdvisoryResult": entity_contract(["verdict", "allowed_kw", "reason_codes", "audit_id", "source_kind"], ["advisory API live response", "labeled fixture"], ["EV Operator", "Grid Operator", "Admin"]),
+            "AdminDataCoverage": entity_contract(["source_id", "source_category", "dashboard_relevance", "dashboard_usable_now"], ["final_twin_dashboard_data_inventory.csv", "support coverage endpoint"], ["Admin", "Researcher/API Operator"]),
+            "DataAvailabilityStatus": entity_contract(["status", "source_kind", "message"], ["support API", "frontend loaders", "audit CSVs"], ["Grid Operator", "EV Operator", "Admin"]),
+        },
+    }
+
+
+def entity_contract(required: list[str], sources: list[str], roles: list[str]) -> dict[str, Any]:
+    return {
+        "required_fields": required,
+        "optional_fields": ["source_status", "quality_flags", "provenance", "raw_records"],
+        "source_priority_order": sources,
+        "units": {field: unit_for_column(field) for field in required},
+        "null_behavior": "show unavailable/partial/missing status chip for decision-critical fields; hide unimportant missing fields outside Admin",
+        "zero_behavior": "respect semantic zero policies; p_base_kw=0 on public EV node means no premises base load modeled",
+        "role_visibility": roles,
+        "display_labels": {field: label_for_column(field) for field in required},
+        "forbidden_source_substitutions": [
+            "static topology for solved PF",
+            "PCC trace for real station session ledger",
+            "fixture advisory for measured approval",
+            "V1/V2 for final V3 dashboard truth",
+        ],
+        "quality_flags": ["measured", "scenario-derived", "synthetic", "observed", "model-predicted", "advisory", "fixture", "missing", "not modeled", "not loaded", "partial", "raw/debug"],
+    }
+
+
+def simple_markdown_report(title: str, bottom_line: str, sections: list[tuple[str, str]]) -> str:
+    body = "\n\n".join(f"## {heading}\n\n{text.strip()}" for heading, text in sections)
+    return f"# {title}\n\nGenerated: {NOW}\n\n## Bottom Line\n\n{bottom_line.strip()}\n\n{body}\n"
+
+
+def rows_to_md_table(rows: list[dict[str, Any]], keys: list[str], limit: int = 30) -> str:
+    head = "| " + " | ".join(keys) + " |\n| " + " | ".join(["---"] * len(keys)) + " |"
+    lines = []
+    for row in rows[:limit]:
+        vals = [str(row.get(k, "")).replace("\n", " ")[:180] for k in keys]
+        lines.append("| " + " | ".join(vals) + " |")
+    return head + "\n" + "\n".join(lines)
+
+
+def main() -> int:
+    OUT_ROOT.mkdir(parents=True, exist_ok=True)
+    DOC_ROOT.mkdir(parents=True, exist_ok=True)
+
+    inventory = walk_inventory()
+    write_csv(OUT_ROOT / "final_twin_dashboard_data_inventory.csv", inventory)
+
+    profile_paths = pick_profile_files(inventory)
+    registry, column_profiles = profile_tables(profile_paths)
+    write_csv(OUT_ROOT / "final_twin_table_registry.csv", registry)
+    write_csv(OUT_ROOT / "final_twin_column_profile.csv", column_profiles)
+
+    bundle_counts = {
+        "v3_public": load_bundle_counts(ROOT / "dashboard" / "public" / "data" / "final-twin-v3"),
+        "v3_dist": load_bundle_counts(ROOT / "dashboard" / "dist" / "data" / "final-twin-v3"),
+        "v3_empirical_public": load_bundle_counts(ROOT / "dashboard" / "public" / "data" / "final-twin-v3-empirical-balanced"),
+        "v3_empirical_dist": load_bundle_counts(ROOT / "dashboard" / "dist" / "data" / "final-twin-v3-empirical-balanced"),
+    }
+
+    ev_docs = find_ev_docs()
+    write_md(DOC_ROOT / "FINAL_TWIN_EXISTING_DATA_DOCS_SYNTHESIS.md", doc_synthesis_md(bundle_counts, ev_docs))
+
+    lineage = version_lineage_rows()
+    write_csv(OUT_ROOT / "final_twin_data_version_lineage.csv", lineage)
+    write_md(DOC_ROOT / "FINAL_TWIN_DATA_VERSION_LINEAGE.md", version_lineage_md(lineage))
+
+    binding_rows = binding_matrix_rows()
+    write_csv(OUT_ROOT / "final_twin_dashboard_binding_matrix.csv", binding_rows)
+    write_md(
+        DOC_ROOT / "FINAL_TWIN_DASHBOARD_BINDING_AUDIT.md",
+        simple_markdown_report(
+            "Final Twin Dashboard Binding Audit",
+            "The dashboard needs per-panel source status: overview and map tables are mostly good from V3 physical, but traces, PF timelines, station sessions, and advisory results are partial or fixture-backed unless the exact support/advisory endpoint returns live data.",
+            [
+                ("Binding Matrix Preview", rows_to_md_table(binding_rows, ["role", "workspace", "panel_name", "UI field label", "raw field name", "current_status", "recommended_source"], 60)),
+                ("Key Rules", "- Use full `scenario_id` for endpoint calls and compact display names only in UI.\n- Every chart needs a source chip.\n- Static topology can populate maps and placement, not solved PF charts.\n- PCC traces are scenario evidence, not station session ledgers."),
+            ],
+        ),
+    )
+
+    role_rows = role_policy_rows(column_profiles)
+    write_csv(OUT_ROOT / "final_twin_role_field_policy.csv", role_rows)
+    write_md(
+        DOC_ROOT / "FINAL_TWIN_ROLE_FIELD_POLICY.md",
+        simple_markdown_report(
+            "Final Twin Role Field Policy",
+            "Grid Operator gets grid health and PF context, EV Operator gets station/advisory/session context, Admin gets raw/provenance/debug; long IDs and raw JSON should stay hidden by default.",
+            [
+                ("Policy Preview", rows_to_md_table(role_rows, ["field_name", "show_default_grid_operator", "show_default_ev_operator", "show_raw_admin", "display_label", "missing_behavior", "source_truth_status"], 80)),
+                ("Zero And Missing Policy", "`p_base_kw = 0` on public EV nodes is semantically valid. Missing station sessions, advisory verdicts, or solved PF payloads must show partial/missing/not loaded chips rather than blank charts."),
+            ],
+        ),
+    )
+
+    join_rows = join_key_audit(ROOT / "dashboard" / "public" / "data" / "final-twin-v3")
+    write_csv(OUT_ROOT / "final_twin_join_key_audit.csv", join_rows)
+    write_md(
+        DOC_ROOT / "FINAL_TWIN_JOIN_KEY_AUDIT.md",
+        simple_markdown_report(
+            "Final Twin Join Key Audit",
+            "Station assets join to local topology keys in the V3 physical bundle, but observed session and station-specific advisory/RL joins are not proven. Full session truth needs a new normalized ledger.",
+            [
+                ("Join Results", rows_to_md_table(join_rows, ["join_name", "join_keys", "attempted", "success_rate", "dashboard_impact", "safe_to_claim"], 80)),
+                ("Impact", "The dashboard can safely claim placement/PCC context when joins match, but it cannot claim real observed station sessions or persisted advisory approvals for arbitrary clicked stations."),
+            ],
+        ),
+    )
+
+    chart_rows = chart_readiness_rows()
+    write_csv(OUT_ROOT / "final_twin_chart_readiness_matrix.csv", chart_rows)
+    write_md(
+        DOC_ROOT / "FINAL_TWIN_CHART_READINESS_AUDIT.md",
+        simple_markdown_report(
+            "Final Twin Chart Readiness Audit",
+            "Charts are empty when the selected area/scenario lacks a support PF payload, when a short scenario family is used instead of the full scenario id, or when the table has not been exported at station/PCC granularity.",
+            [
+                ("Chart Matrix", rows_to_md_table(chart_rows, ["chart_name", "role", "current_data_status", "reason_if_empty", "safe_for_demo", "safe_for_final", "recommended_fix"], 80)),
+                ("Demo Selector Requirement", "Use a chart-ready preset that pins role, region, full scenario_id, station_id, tab, and time_index. Do not let screenshots depend on whatever region happens to load first."),
+            ],
+        ),
+    )
+
+    station_rows = station_session_coverage_rows(inventory)
+    write_csv(OUT_ROOT / "final_twin_station_session_coverage.csv", station_rows)
+    write_md(
+        DOC_ROOT / "FINAL_TWIN_STATION_SESSION_TRUTH_AUDIT.md",
+        simple_markdown_report(
+            "Final Twin Station Session Truth Audit",
+            "Real raw session evidence exists in project lineage, but a dashboard-ready station/session/scenario/time_index ledger is missing. Current station session panels must stay labeled as PCC/scenario trace fallback unless a normalized ledger is generated.",
+            [
+                ("Coverage Preview", rows_to_md_table(station_rows, ["source_path", "source_category", "real_observed_sessions", "joins_to_dashboard_station_assets", "joins_to_scenarios", "has_pcc_injection_trace_only"], 80)),
+                ("Required Normalized Table", "`station_session_timeline.parquet` should include `station_id`, `asset_id`, `connector_id`, `session_id`, `scenario_id`, `secondary_area_id`, `electrical_node_id`, `pcc_bus_id`, `time_index`, `timestamp`, `p_kw`, `q_kvar`, `energy_kwh`, `arrival_time`, `departure_time`, `duration_minutes`, `source_dataset`, `observed_or_synthetic`, `scenario_derived`, `confidence`, and `join_status`."),
+            ],
+        ),
+    )
+
+    advisory_rows = advisory_readiness_rows()
+    write_csv(OUT_ROOT / "final_twin_advisory_readiness.csv", advisory_rows)
+    write_md(
+        DOC_ROOT / "FINAL_TWIN_ADVISORY_DATA_TRUTH_AUDIT.md",
+        simple_markdown_report(
+            "Final Twin Advisory Data Truth Audit",
+            "The advisory runtime endpoints exist and can return live/mock service responses, but dashboard station advisory cards are fixture or pending-live unless a selected station/scenario proposal is built, evaluated, and persisted with an audit id.",
+            [
+                ("Endpoint Readiness", rows_to_md_table(advisory_rows, ["endpoint", "exists", "live_status", "dashboard_calls", "selected_station_scenario_convertible", "example_truth"], 80)),
+                ("Role Presentation", "EV Operator should see verdict, allowed kW, reason codes, windows, UQ/OOD flags, and source chip. Grid Operator should see advisory readiness/risk status. Admin should see full request/response, fixture source, model manifest, and audit id."),
+            ],
+        ),
+    )
+
+    contract = data_contract()
+    write_json(OUT_ROOT / "final_twin_dashboard_data_contract_v1.json", contract)
+    write_md(
+        DOC_ROOT / "FINAL_TWIN_DASHBOARD_DATA_CONTRACT_V1.md",
+        simple_markdown_report(
+            "Final Twin Dashboard Data Contract V1",
+            "This contract defines frontend-ready entities and forbids the main misleading substitutions: static topology as PF result, PCC trace as station ledger, fixture advisory as live approval, and V1/V2 as final V3 truth.",
+            [
+                ("Entities", "\n".join(f"- `{name}`: required `{', '.join(spec['required_fields'])}`; source priority `{', '.join(spec['source_priority_order'])}`." for name, spec in contract["entities"].items())),
+                ("Quality Flags", "`measured`, `scenario-derived`, `synthetic`, `observed`, `model-predicted`, `advisory`, `fixture`, `missing`, `not modeled`, `not loaded`, `partial`, `raw/debug`."),
+            ],
+        ),
+    )
+
+    backlog = fix_backlog_md()
+    write_md(DOC_ROOT / "FINAL_TWIN_DATA_FIX_BACKLOG.md", backlog)
+    write_md(DOC_ROOT / "FINAL_TWIN_SCREENSHOT_DATA_ISSUE_REVIEW.md", screenshot_issue_review_md())
+
+    write_md(DOC_ROOT / "FINAL_TWIN_DATA_AUDIT_EXECUTIVE_SUMMARY.md", executive_summary_md(bundle_counts))
+
+    run_summary = {
+        "generated_at": NOW,
+        "inventory_rows": len(inventory),
+        "profiled_tables": len(registry),
+        "profiled_columns": len(column_profiles),
+        "profile_sample_rows": SAMPLE_ROWS,
+        "bundle_counts": bundle_counts,
+        "outputs": [
+            "FINAL_TWIN_EXISTING_DATA_DOCS_SYNTHESIS.md",
+            "final_twin_dashboard_data_inventory.csv",
+            "final_twin_table_registry.csv",
+            "final_twin_column_profile.csv",
+            "FINAL_TWIN_DATA_VERSION_LINEAGE.md",
+            "final_twin_data_version_lineage.csv",
+            "FINAL_TWIN_DASHBOARD_BINDING_AUDIT.md",
+            "final_twin_dashboard_binding_matrix.csv",
+            "FINAL_TWIN_ROLE_FIELD_POLICY.md",
+            "final_twin_role_field_policy.csv",
+            "FINAL_TWIN_JOIN_KEY_AUDIT.md",
+            "final_twin_join_key_audit.csv",
+            "FINAL_TWIN_CHART_READINESS_AUDIT.md",
+            "final_twin_chart_readiness_matrix.csv",
+            "FINAL_TWIN_STATION_SESSION_TRUTH_AUDIT.md",
+            "final_twin_station_session_coverage.csv",
+            "FINAL_TWIN_ADVISORY_DATA_TRUTH_AUDIT.md",
+            "final_twin_advisory_readiness.csv",
+            "FINAL_TWIN_DASHBOARD_DATA_CONTRACT_V1.md",
+            "final_twin_dashboard_data_contract_v1.json",
+            "FINAL_TWIN_DATA_FIX_BACKLOG.md",
+            "FINAL_TWIN_SCREENSHOT_DATA_ISSUE_REVIEW.md",
+            "FINAL_TWIN_DATA_AUDIT_EXECUTIVE_SUMMARY.md",
+        ],
+    }
+    write_json(OUT_ROOT / "final_twin_data_audit_run_summary.json", run_summary)
+    print(json.dumps(run_summary, indent=2))
+    return 0
+
+
+def fix_backlog_md() -> str:
+    rows = [
+        ("A. Immediate dashboard fixes", "P0", "dashboard/src/components/FinalTwin/FinalTwinExplorer.jsx", "Empty charts render without enough source-mode context.", "Add chart source/status chips and explicit empty states keyed to `not_loaded`, `static_only`, `missing`, `partial`.", "Support endpoint mode/status.", "No more blank charts.", "Low.", "Open chart tabs with static-only and PF-backed cases."),
+        ("A. Immediate dashboard fixes", "P0", "dashboard/src/components/FinalTwin/FinalTwinExplorer.jsx", "Demo presets can select short scenario family instead of full scenario id.", "Pin chart-ready full scenario_id in demo presets and URL state.", "scenario_index full IDs.", "Station traces load more reliably.", "Low.", "Preset URL loads 48-step trace."),
+        ("A. Immediate dashboard fixes", "P1", "fieldRegistry.js", "Long PCC/node IDs leak into EV Network Placement.", "Aggressively compact bus/node IDs by default; keep copy-full action.", "Existing IDs.", "Cleaner EV Operator panel.", "Low.", "No long synthetic ID wraps in default EV view."),
+        ("B. Support API fixes", "P0", "scripts/serve_pf_surrogate_dashboard.py", "Station trace endpoint can return unavailable for short scenario ids.", "Accept scenario family by resolving to full scenario_id for selected region or return suggestions.", "scenario_index.", "Fewer false-empty session charts.", "Medium.", "Short family returns deterministic match or suggestions."),
+        ("B. Support API fixes", "P1", "scripts/serve_pf_surrogate_dashboard.py", "Support health endpoint is shallow.", "Add `/api/pf-surrogate/health` with bundle/support/parquet/coverage status.", "Local source checks.", "Admin coverage becomes reliable.", "Low.", "Docker health and Admin status agree."),
+        ("C. Data export fixes", "P0", "data export pipeline", "No normalized station session timeline.", "Generate `station_session_timeline.parquet` with explicit join_status/confidence.", "Raw Dundee/session library + station assets.", "Real session drawer can exist.", "High.", "Join coverage report > target threshold."),
+        ("C. Data export fixes", "P1", "dashboard bundle export", "Some traces depend on support-only payload.", "Export small chart-ready scenario trace summaries for selected demo cases.", "Solved PF/injection rows.", "Demos work offline.", "Medium.", "Demo bundle includes 48 rows for pinned station."),
+        ("D. Field registry fixes", "P1", "fieldRegistry.js", "Some `n/a` electrical truth fields show outside Admin.", "Hide sparse route/electrical truth fields unless advanced/Admin.", "Column profile policies.", "Less noisy EV Network Placement.", "Low.", "EV default panel has no unexplained `n/a` grid internals."),
+        ("E. Demo case selection", "P0", "demo preset config", "Screenshots can land on static-only cases.", "Create `demo=chart-ready` with known support-backed V3 physical region/station/full scenario.", "Support API trace test.", "Charts are populated.", "Low.", "Manifest records selected case and endpoint mode."),
+        ("F. Final thesis-grade data fixes", "P0", "data contract/export", "Advisory fixtures are not station-specific operational approvals.", "Persist live advisory response/audit id per station/scenario proposal.", "Advisory API + station proposal builder.", "Advisory tab becomes evidence-grade.", "Medium.", "Clicked station has audit id and source=live."),
+    ]
+    table = "\n".join(f"| {g} | {p} | `{f}` | {i} | {x} | {d} | {v} | {r} | {a} |" for g, p, f, i, x, d, v, r, a in rows)
+    return f"""
+# Final Twin Data Fix Backlog
+
+Generated: {NOW}
+
+| Group | Priority | Affected file | Issue | Proposed fix | Source data needed | Expected visual impact | Risk | Acceptance test |
+|---|---|---|---|---|---|---|---|---|
+{table}
+"""
+
+
+def screenshot_issue_review_md() -> str:
+    rows = [
+        ("Network Placement", "Long synthetic IDs and many n/a truth fields.", "Asset/node IDs are raw join keys; sparse route/electrical truth fields.", "Field registry does not hide/compact enough.", "assets.json, nodes.json, support object detail", "UI", "P1", "Compact IDs and hide sparse internals outside Admin."),
+        ("Advisory tab", "No attached station advisory response or ambiguous fixture state.", "No persisted selected station/scenario advisory result.", "Fixture/live source labels still need stronger placement.", "advisory API, advisoryResponseFixtures.js", "API/UI", "P0", "Build proposal from selected station/scenario and persist audit id."),
+        ("Sessions tab", "Unavailable/missing or PCC trace fallback.", "No normalized station session ledger; support PF payload may be absent.", "Fallback is correct but needs chart-ready preset.", "station trace endpoint, injection_timeseries", "data/API/demo", "P0", "Generate ledger or clearly show PCC trace mode."),
+        ("Metrics tab", "0 rows and unavailable PF replay.", "Selected scenario/region lacks local PF payload or uses short scenario id.", "Chart renders before data source mode is clear.", "support API scenario-loads/PF rows", "API/demo", "P0", "Resolve full scenario id and add source chips."),
+        ("Charts tab", "Empty scenario-global charts.", "No support injection/PF rows loaded for selected case.", "No strong empty-state guidance.", "scenario-load endpoint", "API/UI/demo", "P0", "Use chart-ready demo case and explicit empty-state."),
+        ("Summary", "Looks good when canonical metadata is available.", "Station metadata and asset row are available.", "Good hierarchy.", "assets.json, canonical metadata", "none", "P2", "Keep source labels and compact IDs."),
+        ("Admin raw", "Raw area data exists but is too raw for non-admin.", "Raw records are exposed through Admin support detail.", "Role gate works but should be audited.", "support API object detail/raw_records", "UI", "P1", "Raw tabs Admin-only."),
+        ("Static-only cases", "Offline/static topology can look like broken data.", "PF parquet/support payload missing locally.", "Mode label insufficient on every panel.", "static bundle and support API", "UI/demo", "P0", "Show `static topology only` versus `data broken`."),
+    ]
+    table = "\n".join(f"| {a} | {b} | {c} | {d} | {e} | {f} | {g} | {h} |" for a, b, c, d, e, f, g, h in rows)
+    return f"""
+# Final Twin Screenshot Data Issue Review
+
+Generated: {NOW}
+
+| Screenshot/type | Visible issue | Likely data cause | Likely UI cause | Source table/endpoint | Fix type | Priority | Recommended action |
+|---|---|---|---|---|---|---|---|
+{table}
+"""
+
+
+def executive_summary_md(bundle_counts: dict[str, Any]) -> str:
+    v3 = bundle_counts.get("v3_public", {})
+    empirical = bundle_counts.get("v3_empirical_public", {})
+    return f"""
+# Final Twin Data Audit Executive Summary
+
+Generated: {NOW}
+
+## Which data source should `/final-twin` use by default?
+
+Use `dashboard/public/data/final-twin-v3` as the default static bundle, with `scripts/serve_pf_surrogate_dashboard.py` as the source for support-backed PF replay, object detail, station trace, and coverage. The static bundle is allowed for topology, scenario summaries, and station placement; solved PF charts should require support API/source-mode evidence.
+
+## Which bundle is best for demo?
+
+Use V3 physical plus a chart-ready demo preset pinned to a region, full scenario ID, station ID, tab, and time index. The current best class of demo case is a support-backed V3 physical area such as `phase3_9_secondary_area_LPN-S000000006019`, but the preset must use the full `scenario_id`, not only `boundary_safe_2`.
+
+## Which bundle is best for final evidence?
+
+Use V3 physical/support API for dashboard evidence. Use V3 empirical-balanced for training diversity/class-balance evidence only when labeled; do not present it as solved PF dashboard truth unless the specific solved PF payload exists locally.
+
+## Which fields are safe to show?
+
+- Grid Operator: scenario class/tier, voltage/loading summaries, topology counts, map topology, PF replay when source is solved/support-backed, EV impact when scenario-derived.
+- EV Operator: station identity/location, connector/capacity, PCC placement with compact IDs, station/PCC trace status, advisory verdict/source, allowed kW/windows when live or fixture-labeled, RL context as offline/portable unless live.
+- Admin only: raw records, raw IDs/JSON, source rows, debug counts, sparse `session_ids_json`, model manifests, API request/response bodies, field coverage.
+
+## Why are charts empty?
+
+Charts are empty when the selected area/scenario is static-only, when the support API cannot resolve the exact full `scenario_id`, when PF parquet/payload roots are unavailable locally, or when a table such as `station_session_timeline.parquet` has not been generated. Empty charts are not proof that the grid has zero load.
+
+## What station/session data really exists?
+
+Station assets and station/PCC placement exist in V3 physical. Sparse `session_ids_json` can appear in scenario evidence. Raw/normalized session source material exists in project lineage, but a dashboard-ready station/session/scenario/time-index ledger is missing. Current session panels are partial PCC/scenario traces, not real observed per-car session replay.
+
+## What advisory data is real vs fixture?
+
+The advisory runtime service and endpoints exist. Health/model status can be live. SAFE/NEAR/VIOLATION/OOD examples in the dashboard are fixtures or mock/model examples unless a selected station/scenario proposal is evaluated live and returns an audit id. Fixtures must remain labeled.
+
+## What should be fixed first?
+
+1. Add a chart-ready demo preset that uses full source IDs and a support-backed region/station/scenario.
+2. Add source/status chips and explicit empty states to every chart.
+3. Resolve short scenario-family IDs to full scenario IDs in the support API or demo URL logic.
+4. Generate `station_session_timeline.parquet` before claiming real station sessions.
+5. Build a selected station/scenario advisory proposal mapper and persist response/audit id.
+6. Tighten field registry defaults so long IDs and sparse `n/a` truth fields stay out of normal role views.
+
+## Measured Bundle Notes
+
+- V3 public bundle: `{v3.get('path')}`, region count `{v3.get('region_count', 'unknown')}`, scenario index rows `{v3.get('scenario_index.json', 'unknown')}`.
+- Empirical-balanced public bundle: `{empirical.get('path')}`, region count `{empirical.get('region_count', 'unknown')}`, scenario index rows `{empirical.get('scenario_index.json', 'unknown')}`.
+"""
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
