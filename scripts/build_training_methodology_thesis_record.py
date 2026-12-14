@@ -2154,3 +2154,17 @@ def build_document() -> str:
             idx += 1
 
     return "\n".join(doc)
+
+
+def main() -> int:
+    DOC_DIR.mkdir(parents=True, exist_ok=True)
+    text = build_document()
+    OUT_PATH.write_text(text, encoding="utf-8")
+    print(OUT_PATH)
+    print(f"words={_word_count(text)}")
+    print(f"bytes={OUT_PATH.stat().st_size}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
