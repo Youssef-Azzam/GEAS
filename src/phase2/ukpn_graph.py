@@ -1225,3 +1225,496 @@ def _build_unresolved_regions(
         )
 
     return pd.DataFrame(region_rows), membership_df.sort_values(["ukpn_region_id", "node_type", "node_id"]).reset_index(drop=True)
+
+
+def _build_graph_qa_report(
+    *,
+    nodes_df: pd.DataFrame,
+    edges_df: pd.DataFrame,
+    unresolved_regions_df: pd.DataFrame,
+    depot_nodes_df: pd.DataFrame,
+    public_station_nodes_df: pd.DataFrame,
+    depot_attachment_edges_df: pd.DataFrame,
+    public_station_attachment_edges_df: pd.DataFrame,
+    secondary_site_nodes_df: pd.DataFrame,
+    secondary_transformer_nodes_df: pd.DataFrame,
+    secondary_site_context: pd.DataFrame,
+) -> pd.DataFrame:
+    metrics: list[dict[str, Any]] = []
+
+    def add_metric(metric_name: str, metric_value: float | int, status: str, notes: str) -> None:
+        metrics.append(
+            {
+                "metric_name": metric_name,
+                "metric_value": metric_value,
+                "status": status,
+                "notes": notes,
+            }
+        )
+
+    add_metric("total_node_count", len(nodes_df), "pass" if len(nodes_df) > 0 else "fail", "Graph node inventory size.")
+    add_metric("total_edge_count", len(edges_df), "pass" if len(edges_df) > 0 else "fail", "Graph edge inventory size.")
+    add_metric("unresolved_region_count", len(unresolved_regions_df), "pass" if len(unresolved_regions_df) > 0 else "warn", "Regions available for later completion.")
+
+    secondary_with_primary = 0
+    if not secondary_site_nodes_df.empty:
+        attrs = secondary_site_nodes_df["attributes_json"].map(json.loads)
+        secondary_with_primary = int(
+            sum(bool(_coerce_text(item.get("primaryfeederfunctionallocation"))) for item in attrs)
+        )
+        secondary_ratio = secondary_with_primary / max(len(secondary_site_nodes_df), 1)
+        add_metric(
+            "secondary_sites_with_primary_context_pct",
+            round(secondary_ratio * 100, 2),
+            "pass" if secondary_ratio >= 0.9 else "warn",
+            "Share of secondary sites with an upstream primary feeder functional location.",
+        )
+
+    transformer_with_secondary = 0
+    if not secondary_transformer_nodes_df.empty:
+        attrs = secondary_transformer_nodes_df["attributes_json"].map(json.loads)
+        transformer_with_secondary = int(
+            sum(bool(_coerce_text(item.get("secondary_site_native_id"))) for item in attrs)
+        )
+        transformer_ratio = transformer_with_secondary / max(len(secondary_transformer_nodes_df), 1)
+        add_metric(
+            "secondary_transformers_with_site_context_pct",
+            round(transformer_ratio * 100, 2),
+            "pass" if transformer_ratio >= 0.95 else "warn",
+            "Share of secondary transformers that point back to a secondary site functional location.",
+        )
+
+    depot_attachment_ratio = len(depot_attachment_edges_df) / max(len(depot_nodes_df), 1) if len(depot_nodes_df) else 1.0
+    add_metric(
+        "depot_attachment_coverage_pct",
+        round(depot_attachment_ratio * 100, 2),
+        "pass" if depot_attachment_ratio >= 1.0 else "fail",
+        "Share of depot anchors attached into the observed graph.",
+    )
+
+    station_attachment_ratio = len(public_station_attachment_edges_df) / max(len(public_station_nodes_df), 1) if len(public_station_nodes_df) else 1.0
+    add_metric(
+        "public_station_attachment_coverage_pct",
+        round(station_attachment_ratio * 100, 2),
+        "pass" if station_attachment_ratio >= 0.99 else "warn",
+        "Share of public EV stations attached into the observed graph.",
+    )
+
+    isolated_depot_count = max(len(depot_nodes_df) - len(depot_attachment_edges_df), 0)
+    isolated_station_count = max(len(public_station_nodes_df) - len(public_station_attachment_edges_df), 0)
+    add_metric("isolated_depot_count", isolated_depot_count, "pass" if isolated_depot_count == 0 else "fail", "Depots without an attachment edge.")
+    add_metric(
+        "isolated_public_station_count",
+        isolated_station_count,
+        "pass" if isolated_station_count == 0 else "warn",
+        "Public stations without an attachment edge.",
+    )
+
+    edge_types = edges_df.groupby("edge_type").size().to_dict() if not edges_df.empty else {}
+    add_metric(
+        "engineering_relation_edge_count",
+        int(edge_types.get("engineering_relation", 0)),
+        "pass" if int(edge_types.get("engineering_relation", 0)) > 0 else "warn",
+        "Explicit engineering relations from UKPN or LTDS context.",
+    )
+
+    return pd.DataFrame(metrics)
+
+
+def _build_graph_summary(
+    *,
+    graph_snapshot_id: str,
+    canonical_snapshot_id: str,
+    started_at: datetime,
+    finished_at: datetime,
+    nodes_df: pd.DataFrame,
+    edges_df: pd.DataFrame,
+    unresolved_regions_df: pd.DataFrame,
+    qa_df: pd.DataFrame,
+) -> dict[str, Any]:
+    return {
+        "graph_snapshot_id": graph_snapshot_id,
+        "canonical_snapshot_id": canonical_snapshot_id,
+        "started_at_utc": started_at.isoformat(),
+        "finished_at_utc": finished_at.isoformat(),
+        "duration_seconds": round((finished_at - started_at).total_seconds(), 2),
+        "node_count": len(nodes_df),
+        "edge_count": len(edges_df),
+        "unresolved_region_count": len(unresolved_regions_df),
+        "node_counts_by_type": nodes_df.groupby("node_type").size().sort_index().to_dict(),
+        "edge_counts_by_type": edges_df.groupby("edge_type").size().sort_index().to_dict(),
+        "qa_status_counts": qa_df.groupby("status").size().sort_index().to_dict() if not qa_df.empty else {},
+    }
+
+
+def _write_phase2_outputs(
+    *,
+    implementation_root: Path,
+    graph_root: Path,
+    reports_root: Path,
+    docs_root: Path,
+    nodes_df: pd.DataFrame,
+    edges_df: pd.DataFrame,
+    unresolved_regions_df: pd.DataFrame,
+    region_membership_df: pd.DataFrame,
+    qa_df: pd.DataFrame,
+    summary: dict[str, Any],
+) -> dict[str, Path]:
+    paths: dict[str, Path] = {}
+
+    graph_frames = {
+        "nodes": nodes_df,
+        "edges": edges_df,
+        "unresolved_regions": unresolved_regions_df,
+        "region_membership": region_membership_df,
+    }
+    for name, frame in graph_frames.items():
+        csv_path = graph_root / f"{name}.csv"
+        parquet_path = graph_root / f"{name}.parquet"
+        frame.to_csv(csv_path, index=False)
+        frame.to_parquet(parquet_path, index=False)
+        paths[f"{name}_csv"] = csv_path
+        paths[f"{name}_parquet"] = parquet_path
+
+    node_counts_path = graph_root / "node_counts_by_type.csv"
+    edge_counts_path = graph_root / "edge_counts_by_type.csv"
+    nodes_df.groupby("node_type").size().rename("count").reset_index().to_csv(node_counts_path, index=False)
+    edges_df.groupby("edge_type").size().rename("count").reset_index().to_csv(edge_counts_path, index=False)
+    paths["node_counts_by_type_csv"] = node_counts_path
+    paths["edge_counts_by_type_csv"] = edge_counts_path
+
+    summary_json_path = reports_root / "phase2_graph_summary.json"
+    with open(summary_json_path, "w", encoding="utf-8") as handle:
+        json.dump(_json_safe(summary), handle, indent=2)
+    paths["phase2_graph_summary_json"] = summary_json_path
+
+    qa_csv_path = reports_root / "graph_qa_report.csv"
+    qa_parquet_path = reports_root / "graph_qa_report.parquet"
+    qa_md_path = reports_root / "graph_qa_report.md"
+    qa_df.to_csv(qa_csv_path, index=False)
+    qa_df.to_parquet(qa_parquet_path, index=False)
+    with open(qa_md_path, "w", encoding="utf-8") as handle:
+        handle.write(_build_qa_markdown(qa_df, summary))
+    paths["graph_qa_report_csv"] = qa_csv_path
+    paths["graph_qa_report_parquet"] = qa_parquet_path
+    paths["graph_qa_report_md"] = qa_md_path
+
+    dictionary_path = docs_root / "phase2_graph_data_dictionary.md"
+    with open(dictionary_path, "w", encoding="utf-8") as handle:
+        handle.write(
+            _build_data_dictionary_markdown(
+                {
+                    "nodes": nodes_df,
+                    "edges": edges_df,
+                    "unresolved_regions": unresolved_regions_df,
+                    "region_membership": region_membership_df,
+                    "graph_qa_report": qa_df,
+                }
+            )
+        )
+    paths["phase2_graph_data_dictionary_md"] = dictionary_path
+    return paths
+
+
+def _build_qa_markdown(qa_df: pd.DataFrame, summary: dict[str, Any]) -> str:
+    lines = [
+        "# Phase 2 Graph QA Report",
+        "",
+        f"- Graph Snapshot ID: `{summary['graph_snapshot_id']}`",
+        f"- Canonical Snapshot ID: `{summary['canonical_snapshot_id']}`",
+        f"- Node Count: `{summary['node_count']}`",
+        f"- Edge Count: `{summary['edge_count']}`",
+        f"- Unresolved Region Count: `{summary['unresolved_region_count']}`",
+        "",
+        "| Metric | Value | Status | Notes |",
+        "|---|---:|---|---|",
+    ]
+    for row in qa_df.to_dict(orient="records"):
+        lines.append(
+            f"| `{row['metric_name']}` | {row['metric_value']} | `{row['status']}` | {row['notes']} |"
+        )
+    return "\n".join(lines)
+
+
+def _build_data_dictionary_markdown(frames: dict[str, pd.DataFrame]) -> str:
+    lines = [
+        "# Phase 2 Graph Data Dictionary",
+        "",
+        "This dictionary documents the rebuilt Phase 2 graph artefacts generated from the latest Phase 1 canonical snapshot.",
+        "",
+    ]
+    for frame_name, frame in frames.items():
+        lines.extend([f"## {frame_name}", "", "| Column | DType |", "|---|---|"])
+        if frame.empty:
+            lines.append("| _empty_ | _empty_ |")
+        else:
+            for column_name, dtype in frame.dtypes.items():
+                lines.append(f"| `{column_name}` | `{dtype}` |")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def _finalize_node_frame(
+    *,
+    frame: pd.DataFrame,
+    graph_snapshot_id: str,
+    canonical_snapshot_id: str,
+    source_family: str,
+    attributes_builder,
+    node_type: str | None = None,
+) -> pd.DataFrame:
+    if frame.empty:
+        return pd.DataFrame(columns=_node_columns())
+
+    finalized_rows: list[dict[str, Any]] = []
+    for row in frame.to_dict(orient="records"):
+        finalized_rows.append(
+            {
+                "graph_snapshot_id": graph_snapshot_id,
+                "canonical_snapshot_id": canonical_snapshot_id,
+                "node_id": row["node_id"],
+                "node_type": node_type or row["node_type"],
+                "native_id": row["native_id"],
+                "display_name": row["display_name"],
+                "source_system": "ukpn" if str(source_family).startswith("ukpn.") or "working_truth" not in str(source_family) else "optimise_prime",
+                "source_family": source_family,
+                "licence_area": _canonicalize_licence_area(row.get("licence_area")),
+                "voltage_kv": row.get("voltage_kv"),
+                "capacity_kva": row.get("capacity_kva"),
+                "latitude": row.get("latitude"),
+                "longitude": row.get("longitude"),
+                "attributes_json": _json_dumps(attributes_builder(row)),
+                "provenance_json": _json_dumps(
+                    {
+                        "source_family": source_family,
+                        "native_id": row["native_id"],
+                    }
+                ),
+            }
+        )
+    return pd.DataFrame(finalized_rows, columns=_node_columns())
+
+
+def _make_edge_row(
+    *,
+    graph_snapshot_id: str,
+    canonical_snapshot_id: str,
+    from_node_id: str,
+    to_node_id: str,
+    edge_type: str,
+    source_family: str,
+    relation_method: str,
+    confidence: float,
+    review_required: bool,
+    distance_km: Any,
+    attributes: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "graph_snapshot_id": graph_snapshot_id,
+        "canonical_snapshot_id": canonical_snapshot_id,
+        "from_node_id": from_node_id,
+        "to_node_id": to_node_id,
+        "edge_type": edge_type,
+        "source_family": source_family,
+        "relation_method": relation_method,
+        "confidence": confidence,
+        "review_required": review_required,
+        "distance_km": distance_km,
+        "attributes_json": _json_dumps(attributes),
+        "provenance_json": _json_dumps({"source_family": source_family, "relation_method": relation_method}),
+    }
+
+
+def _make_region_seed(
+    *,
+    region_id: str,
+    boundary_node_id: str,
+    boundary_native_id: str,
+    boundary_node_type: str,
+    boundary_display_name: str,
+    licence_area: Any,
+) -> dict[str, Any]:
+    return {
+        "ukpn_region_id": region_id,
+        "boundary_node_id": boundary_node_id,
+        "boundary_native_id": boundary_native_id,
+        "boundary_node_type": boundary_node_type,
+        "boundary_display_name": boundary_display_name,
+        "licence_area": _canonicalize_licence_area(licence_area),
+    }
+
+
+def _make_region_membership_row(
+    *,
+    region_id: str,
+    node_id: str,
+    node_type: str,
+    membership_reason: str,
+) -> dict[str, Any]:
+    return {
+        "ukpn_region_id": region_id,
+        "node_id": node_id,
+        "node_type": node_type,
+        "membership_reason": membership_reason,
+    }
+
+
+def _node_columns() -> list[str]:
+    return [
+        "graph_snapshot_id",
+        "canonical_snapshot_id",
+        "node_id",
+        "node_type",
+        "native_id",
+        "display_name",
+        "source_system",
+        "source_family",
+        "licence_area",
+        "voltage_kv",
+        "capacity_kva",
+        "latitude",
+        "longitude",
+        "attributes_json",
+        "provenance_json",
+    ]
+
+
+def _build_node_lookup(frame: pd.DataFrame, key_column: str) -> dict[str, str]:
+    if frame.empty:
+        return {}
+    subset = frame.dropna(subset=[key_column]).copy()
+    return dict(zip(subset[key_column].astype("string"), subset["node_id"].astype("string")))
+
+
+def _build_normalized_name_lookup(site_nodes_df: pd.DataFrame) -> dict[str, str]:
+    lookup: dict[str, str] = {}
+    if site_nodes_df.empty:
+        return lookup
+    for row in site_nodes_df.to_dict(orient="records"):
+        key = _normalize_name(row["display_name"])
+        if key and key not in lookup:
+            lookup[key] = row["node_id"]
+    return lookup
+
+
+def _build_gsp_name_lookup(gsp_lookup: dict[str, str]) -> dict[str, str]:
+    return {_normalize_name(native_id): node_id for native_id, node_id in gsp_lookup.items()}
+
+
+def _classify_site_node_type(value: Any) -> str:
+    text = _coerce_text(value).lower()
+    if "grid" in text:
+        return "grid_site"
+    if "primary" in text:
+        return "primary_site"
+    return "site"
+
+
+def _canonicalize_licence_area(value: Any) -> str:
+    text = _coerce_text(value).upper()
+    if not text:
+        return ""
+    if "EPN" in text:
+        return "EPN"
+    if "LPN" in text:
+        return "LPN"
+    if "SPN" in text:
+        return "SPN"
+    return text
+
+
+def _parse_lat_lon_pair(value: Any) -> tuple[float | None, float | None]:
+    text = _coerce_text(value)
+    if not text:
+        return (None, None)
+    matches = re.findall(r"-?\d+(?:\.\d+)?", text)
+    if len(matches) < 2:
+        return (None, None)
+    return (_safe_float(matches[0]), _safe_float(matches[1]))
+
+
+def _parse_numeric(value: Any) -> float | None:
+    if _is_missing(value):
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if "%" in text and "-" in text:
+        numbers = re.findall(r"-?\d+(?:\.\d+)?", text)
+        if len(numbers) >= 2:
+            return (float(numbers[0]) + float(numbers[1])) / 2.0
+    matches = re.findall(r"-?\d+(?:\.\d+)?", text.replace(",", ""))
+    if not matches:
+        return None
+    return _safe_float(matches[0])
+
+
+def _safe_float(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _normalize_name(value: Any) -> str:
+    text = _coerce_text(value).lower()
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _is_missing(value: Any) -> bool:
+    if value is None:
+        return True
+    try:
+        return bool(pd.isna(value))
+    except (TypeError, ValueError):
+        return False
+
+
+def _coerce_text(value: Any) -> str:
+    if _is_missing(value):
+        return ""
+    return str(value).strip()
+
+
+def _json_safe(value: Any) -> Any:
+    if _is_missing(value):
+        return None
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, pd.Timestamp):
+        return value.isoformat()
+    if isinstance(value, np.generic):
+        return value.item()
+    return value
+
+
+def _json_dumps(value: Any) -> str:
+    return json.dumps(_json_safe(value), sort_keys=True)
+
+
+def _distance_confidence(distance_km: float) -> float:
+    if distance_km <= 0.1:
+        return 0.98
+    if distance_km <= 0.5:
+        return 0.92
+    if distance_km <= 1.0:
+        return 0.85
+    if distance_km <= 2.5:
+        return 0.72
+    if distance_km <= 5.0:
+        return 0.55
+    return 0.35
+
+
+def _concat_frames(frames: list[pd.DataFrame]) -> pd.DataFrame:
+    non_empty_frames = [frame for frame in frames if not frame.empty]
+    if not non_empty_frames:
+        return pd.DataFrame()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FutureWarning)
+        return pd.concat(non_empty_frames, ignore_index=True)
