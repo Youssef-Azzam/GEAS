@@ -696,3 +696,1068 @@ class ScenarioCoverageRepository:
             "message": "Scenario resolved exactly." if status == "exact" else f"Scenario {requested} resolved to {resolved_id}.",
             "generated_at": payload.get("summary", {}).get("generated_at"),
         }
+
+
+class AreaCache:
+    def __init__(self, policy_path: Path, max_areas: int = 8) -> None:
+        self.policy_path = policy_path
+        self.max_areas = max_areas
+        self.policy = pd.read_csv(policy_path)
+        self.area_to_root = {
+            str(row.secondary_area_id): _normalize_project_path(row.keep_root)
+            for row in self.policy.itertuples(index=False)
+        }
+        self.key_to_area = {_safe_key(area_id): area_id for area_id in self.area_to_root}
+        self._cache: OrderedDict[str, dict] = OrderedDict()
+        self._cache_lock = threading.RLock()
+        self._scenario_payload_cache: OrderedDict[tuple[str, str], dict] = OrderedDict()
+        self._advisory_bridge_cache: dict | None = None
+        self.scenario_coverage_repository = ScenarioCoverageRepository(DEFAULT_PF_SUPPORT_COVERAGE)
+        self.station_metadata = self._load_station_metadata(DEFAULT_STATION_METADATA)
+
+    def _load_station_metadata(self, path: Path) -> dict[str, dict]:
+        if not path.exists():
+            return {}
+        try:
+            stations = pd.read_parquet(path)
+        except ImportError as exc:
+            print(
+                "Warning: station metadata parquet could not be loaded because parquet support is missing. "
+                "Run this server with .\\.venv\\Scripts\\python.exe or install pyarrow in the active Python. "
+                f"Path: {path}. Details: {exc}",
+                file=sys.stderr,
+            )
+            return {}
+        except Exception as exc:
+            print(
+                f"Warning: station metadata parquet could not be loaded from {path}: {exc}",
+                file=sys.stderr,
+            )
+            return {}
+        keep_columns = [
+            column for column in [
+                "station_id",
+                "uuid",
+                "name",
+                "address",
+                "operator",
+                "rating_text",
+                "rating_value",
+                "rating_count",
+                "total_devices",
+                "location_url",
+                "connectors_json",
+            ]
+            if column in stations.columns
+        ]
+        metadata: dict[str, dict] = {}
+        for row in stations[keep_columns].itertuples(index=False):
+            record = row._asdict()
+            station_id = str(record.get("station_id") or record.get("uuid") or "").strip()
+            if not station_id:
+                continue
+            connectors = record.get("connectors_json")
+            if isinstance(connectors, str) and connectors:
+                try:
+                    record["connectors"] = json.loads(connectors)
+                except Exception:
+                    record["connectors"] = []
+            elif isinstance(connectors, list):
+                record["connectors"] = connectors
+            else:
+                record["connectors"] = []
+            metadata[station_id] = _jsonable(record)
+        return metadata
+
+    def _station_metadata_for_area(self, bundle: dict) -> dict[str, dict]:
+        assets = bundle["topology"].get("electrical_nodes", pd.DataFrame())
+        if assets.empty or not self.station_metadata:
+            return {}
+        ids: set[str] = set()
+        for column in ["station_id", "asset_id", "electrical_node_id"]:
+            if column in assets.columns:
+                ids.update(str(value) for value in assets[column].dropna().astype(str).unique().tolist())
+        return {station_id: self.station_metadata[station_id] for station_id in sorted(ids) if station_id in self.station_metadata}
+
+    def _advisory_bridge(self) -> dict:
+        if self._advisory_bridge_cache is not None:
+            return self._advisory_bridge_cache
+        if not DEFAULT_ADVISORY_SNAPSHOT_BRIDGE.exists():
+            self._advisory_bridge_cache = {
+                "bridge_version": "final_twin_advisory_snapshot_bridge_v1",
+                "generated_at": None,
+                "mappings": [],
+                "unmatched": [],
+                "error": "bridge_manifest_missing",
+                "message": f"Run scripts/build_final_twin_advisory_snapshot_bridge.py to generate {DEFAULT_ADVISORY_SNAPSHOT_BRIDGE}",
+            }
+            return self._advisory_bridge_cache
+        self._advisory_bridge_cache = json.loads(DEFAULT_ADVISORY_SNAPSHOT_BRIDGE.read_text(encoding="utf-8"))
+        return self._advisory_bridge_cache
+
+    def advisory_context(self, region_key: str, scenario_id: str) -> dict:
+        bridge = self._advisory_bridge()
+        requested = str(scenario_id or "").strip()
+        requested_safe = _safe_key(requested)
+        try:
+            area_id = self.get_area_id(region_key)
+        except Exception:
+            area_id = ""
+        mappings = bridge.get("mappings") or []
+        region_matches = [
+            item for item in mappings
+            if str(item.get("region_key") or "") == str(region_key)
+            or str(item.get("secondary_area_id") or "") == str(area_id)
+        ]
+        exact = [
+            item for item in region_matches
+            if str(item.get("scenario_id") or "") == requested
+            or _safe_key(str(item.get("scenario_id") or "")) == requested_safe
+        ]
+        if exact:
+            item = dict(exact[0])
+            item.update({
+                "schema_version": "final_twin.advisory_context.v1",
+                "status": "available",
+                "requested_scenario_id": requested,
+                "requested_region_key": region_key,
+                "area_id": item.get("secondary_area_id"),
+                "message": "Exact dashboard scenario_id matched an advisory runtime sequence_id.",
+                "bridge_generated_at": bridge.get("generated_at"),
+            })
+            return item
+        unmatched = bridge.get("unmatched") or []
+        unmatched_exact = [
+            item for item in unmatched
+            if (str(item.get("region_key") or "") == str(region_key) or str(item.get("secondary_area_id") or "") == str(area_id))
+            and (str(item.get("scenario_id") or "") == requested or _safe_key(str(item.get("scenario_id") or "")) == requested_safe)
+        ]
+        reason = unmatched_exact[0].get("match_status") if unmatched_exact else bridge.get("error") or "missing_exact_mapping"
+        return {
+            "schema_version": "final_twin.advisory_context.v1",
+            "status": "missing",
+            "requested_region_key": region_key,
+            "requested_scenario_id": requested,
+            "region_key": region_key,
+            "secondary_area_id": area_id or None,
+            "snapshot_id": None,
+            "sequence_id": None,
+            "source_kind": "advisory_training_sequence_manifest",
+            "match_status": reason,
+            "safe_for_live_advisory": False,
+            "bridge_generated_at": bridge.get("generated_at"),
+            "message": "No exact advisory runtime sequence mapping exists for this selected dashboard scenario.",
+        }
+
+    def get_area_id(self, region_key: str) -> str:
+        area_id = self.key_to_area.get(region_key)
+        if not area_id:
+            raise KeyError(f"Unknown region key: {region_key}")
+        return area_id
+
+    def get_area_bundle(self, region_key: str) -> dict:
+        area_id = self.get_area_id(region_key)
+        with self._cache_lock:
+            if area_id in self._cache:
+                self._cache.move_to_end(area_id)
+                return self._cache[area_id]
+            bundle = self._load_area(area_id)
+            self._cache[area_id] = bundle
+            while len(self._cache) > self.max_areas:
+                self._cache.popitem(last=False)
+            return bundle
+
+    def _load_area(self, area_id: str) -> dict:
+        solver_root = self.area_to_root[area_id]
+        if not (solver_root / "labels.parquet").exists():
+            return self._load_static_area(area_id, solver_root)
+        topology_root = _matching_topology_root(solver_root)
+        scenario_root = _matching_scenario_root(solver_root)
+        area_ids = [area_id]
+
+        labels = pd.read_parquet(solver_root / "labels.parquet")
+        labels = labels[labels["secondary_area_id"].astype(str) == area_id].copy()
+        node_labels = pd.read_parquet(solver_root / "pf_node_labels.parquet")
+        node_labels = node_labels[node_labels["secondary_area_id"].astype(str) == area_id].copy()
+        edge_labels = pd.read_parquet(solver_root / "pf_edge_labels.parquet")
+        edge_labels = edge_labels[edge_labels["secondary_area_id"].astype(str) == area_id].copy()
+        per_step = pd.read_parquet(solver_root / "per_step_summary.parquet")
+        per_step = per_step[per_step["secondary_area_id"].astype(str) == area_id].copy()
+        margins = pd.read_parquet(solver_root / "timeseries_margins.parquet")
+        margins = margins[margins["secondary_area_id"].astype(str) == area_id].copy()
+        ladder = pd.read_parquet(solver_root / "boundary_ladder_summary.parquet")
+        ladder = ladder[ladder["secondary_area_id"].astype(str) == area_id].copy()
+
+        topology = _slice_tables(_load_topology_tables(topology_root, area_ids), area_id)
+        scenarios = _slice_tables(_load_scenario_tables(scenario_root, area_ids), area_id)
+
+        return {
+            "area_id": area_id,
+            "solver_root": solver_root,
+            "topology_root": topology_root,
+            "scenario_root": scenario_root,
+            "labels": labels,
+            "node_labels": node_labels,
+            "edge_labels": edge_labels,
+            "per_step": per_step,
+            "margins": margins,
+            "ladder": ladder,
+            "topology": topology,
+            "scenarios": scenarios,
+        }
+
+    def _static_region_root(self, area_id: str) -> Path:
+        region_key = _safe_key(area_id)
+        candidates = [
+            FINAL_TWIN_STATIC_BUNDLE_ROOT / "regions" / region_key,
+            PROJECT_ROOT / "dashboard" / "dist" / "data" / "final-twin-v3" / "regions" / region_key,
+            PROJECT_ROOT / "archive" / "dashboard_data" / "final-twin-v3_20260523T000047Z" / "regions" / region_key,
+        ]
+        for candidate in candidates:
+            if candidate.exists():
+                return candidate
+        raise FileNotFoundError(f"No parquet source or static dashboard chunk exists for {area_id}")
+
+    def _read_static_table(self, root: Path, filename: str) -> pd.DataFrame:
+        path = root / filename
+        if not path.exists():
+            return pd.DataFrame()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return pd.DataFrame()
+        return pd.DataFrame(data if isinstance(data, list) else [])
+
+    def _read_area_parquet(self, path: Path, area_id: str, scenario_id: str | None = None) -> pd.DataFrame:
+        if not path.exists():
+            return pd.DataFrame()
+        filters = [("secondary_area_id", "==", area_id)]
+        if scenario_id:
+            filters.append(("scenario_id", "==", scenario_id))
+        try:
+            return pd.read_parquet(path, filters=filters)
+        except Exception:
+            frame = pd.read_parquet(path)
+            if "secondary_area_id" in frame.columns:
+                frame = frame[frame["secondary_area_id"].astype(str) == str(area_id)].copy()
+            if scenario_id and "scenario_id" in frame.columns:
+                frame = frame[frame["scenario_id"].astype(str) == str(scenario_id)].copy()
+            return frame
+
+    def _scenario_base_payload(self, region_key: str, safe_scenario_id: str) -> dict:
+        area_id = self.get_area_id(region_key)
+        solver_root = self.area_to_root[area_id]
+        labels_path = solver_root / "labels.parquet"
+        if not labels_path.exists():
+            raise RuntimeError("PF parquet source is unavailable locally.")
+        labels = self._read_area_parquet(labels_path, area_id)
+        scenario_resolution = self._resolve_scenario_id(labels, safe_scenario_id)
+        scenario_id = scenario_resolution.get("resolved_scenario_id") or ""
+        if not scenario_id:
+            raise KeyError(scenario_resolution.get("warning") or f"Unknown scenario {safe_scenario_id} for {region_key}")
+        label = labels[labels["scenario_id"].astype(str) == str(scenario_id)].copy()
+        margins = self._read_area_parquet(solver_root / "timeseries_margins.parquet", area_id, scenario_id)
+        per_step = self._read_area_parquet(solver_root / "per_step_summary.parquet", area_id, scenario_id)
+        metric_source = margins if not margins.empty else per_step
+        metrics = metric_source.rename(columns={"time_index": "step"}).copy() if not metric_source.empty else pd.DataFrame()
+        metric_rows = _records(metrics)
+        step_values: list[int] = []
+        if not metrics.empty and "step" in metrics:
+            step_values = pd.to_numeric(metrics["step"], errors="coerce").dropna().astype(int).tolist()
+        total_steps = (max(step_values) + 1) if step_values else 48
+        chunk_sizes = {"injections": 4, "pf_buses": 1, "pf_edges": 1}
+        return {
+            "scenario_id": scenario_id,
+            "ukpn_region_id": area_id,
+            "secondary_area_id": area_id,
+            "scenario_summary": _records(label)[0] if not label.empty else {},
+            "step_totals": [],
+            "node_step_loads": [],
+            "asset_step_loads": [],
+            "injection_component_totals": [],
+            "ev_session_replay": {},
+            "bus_step_results": [],
+            "line_step_results": [],
+            "trafo_step_results": [],
+            "line_topology_index": [],
+            "metric_scopes": {
+                "scenario_global": {
+                    "scenario_total_injection_series": [],
+                    "scenario_worst_loading_series": [{
+                        "step": row.get("step"),
+                        "loading_percent": max(
+                            _number_from_text(row.get("max_line_loading_percent")) or 0,
+                            _number_from_text(row.get("max_trafo_loading_percent")) or 0,
+                        ),
+                        "max_line_loading_percent": row.get("max_line_loading_percent"),
+                        "max_trafo_loading_percent": row.get("max_trafo_loading_percent"),
+                        "min_v_pu": row.get("min_v_pu", row.get("v_min_pu")),
+                    } for row in metric_rows],
+                    "scenario_voltage_series": [{
+                        "step": row.get("step"),
+                        "min_v_pu": row.get("min_v_pu", row.get("v_min_pu")),
+                    } for row in metric_rows],
+                    "scenario_stress_score_series": [{
+                        "step": row.get("step"),
+                        "stress_score": row.get("stress_score"),
+                    } for row in metric_rows],
+                    "scenario_headroom_series": [{
+                        "step": row.get("step"),
+                        "headroom_percent": row.get("margin_line"),
+                    } for row in metric_rows],
+                    "critical_element_id": label.iloc[0].get("critical_element_id") if not label.empty else None,
+                    "critical_element_type": label.iloc[0].get("critical_element_type") if not label.empty else None,
+                    "critical_step": label.iloc[0].get("critical_time_index") if not label.empty else None,
+                },
+                "metadata": {
+                    "topology_source": "pylovo_backbone_uprn_simbench",
+                    "secondary_area_id": area_id,
+                    "scenario_family": label.iloc[0].get("scenario_family") if not label.empty else None,
+                    "phase4_snapshot_id": "pf_surrogate_v2_full6700_b50",
+                    "screening_label_not_operational_approval": True,
+                    "source_truth_caveat": "Representative UKPN/LPN anchored synthetic LV topology; not hidden UKPN cable truth.",
+                },
+            },
+            "raw_tables": {
+                "injection_timeseries_rows": 0,
+                "note": "Heavy selected-scenario rows are served by lazy detail endpoints: injections, pf-buses, and pf-edges.",
+            },
+            "detail_endpoints": {
+                "injections": "scenario-loads/{safe_scenario_id}/injections",
+                "pf_buses": "scenario-loads/{safe_scenario_id}/pf-buses",
+                "pf_edges": "scenario-loads/{safe_scenario_id}/pf-edges",
+            },
+            "detail_chunking": {
+                "total_steps": int(total_steps),
+                "chunk_strategy": "logical_parts",
+                "why": "Base metadata is lightweight; complete detail rows are served by logical part endpoints for stable production loading.",
+                "parts": {
+                    name: {
+                        "steps_per_chunk": int(size),
+                        "chunk_count": int((total_steps + size - 1) // size) if total_steps else 0,
+                    }
+                    for name, size in chunk_sizes.items()
+                },
+            },
+            "scenario_resolution": scenario_resolution,
+            "requested_scenario_id": safe_scenario_id,
+        }
+
+    def _load_static_area(self, area_id: str, solver_root: Path) -> dict:
+        static_root = self._static_region_root(area_id)
+        assets = self._read_static_table(static_root, "assets.json")
+        nodes = self._read_static_table(static_root, "nodes.json")
+        cables = self._read_static_table(static_root, "cables.json")
+        edges = self._read_static_table(static_root, "edges.json")
+        transformers = self._read_static_table(static_root, "transformers.json")
+        scenarios = self._read_static_table(static_root, "scenarios.json")
+        service_terminals = assets.copy()
+        electrical_nodes = pd.concat([nodes, assets], ignore_index=True, sort=False) if not assets.empty else nodes
+        electrical_edges = edges if not edges.empty else cables
+        empty = pd.DataFrame()
+        return {
+            "area_id": area_id,
+            "solver_root": solver_root,
+            "topology_root": static_root,
+            "scenario_root": static_root,
+            "static_only": True,
+            "static_caveat": "PF parquet source is unavailable locally; using static dashboard topology chunk only.",
+            "labels": empty,
+            "node_labels": empty,
+            "edge_labels": empty,
+            "per_step": empty,
+            "margins": empty,
+            "ladder": empty,
+            "topology": {
+                "electrical_nodes": electrical_nodes,
+                "electrical_edges": electrical_edges,
+                "transformer_links": transformers,
+                "service_terminals": service_terminals,
+            },
+            "scenarios": {
+                "scenario_manifest": scenarios,
+                "injection_timeseries": empty,
+            },
+        }
+
+    def area_detail(self, region_key: str) -> dict:
+        bundle = self.get_area_bundle(region_key)
+        if bundle.get("static_only"):
+            topology = bundle["topology"]
+            payload = {
+                "area_id": bundle["area_id"],
+                "table_counts": {
+                    "electrical_nodes": int(len(topology.get("electrical_nodes", pd.DataFrame()))),
+                    "electrical_edges": int(len(topology.get("electrical_edges", pd.DataFrame()))),
+                    "transformer_links": int(len(topology.get("transformer_links", pd.DataFrame()))),
+                    "service_terminals": int(len(topology.get("service_terminals", pd.DataFrame()))),
+                    "labels": 0,
+                    "pf_node_labels": 0,
+                    "pf_edge_labels": 0,
+                },
+                "tables": {"topology": {}, "scenario": {}},
+                "quality": {"static_only": True, "caveat": bundle.get("static_caveat")},
+                "station_metadata_by_id": self._station_metadata_for_area(bundle),
+                "station_metadata_source": str(DEFAULT_STATION_METADATA),
+            }
+            return payload
+        payload = _area_detail_payload(
+            solver_root=bundle["solver_root"],
+            topology_root=bundle["topology_root"],
+            scenario_root=bundle["scenario_root"],
+            labels=bundle["labels"],
+            node_labels=bundle["node_labels"],
+            edge_labels=bundle["edge_labels"],
+            per_step=bundle["per_step"],
+            margins=bundle["margins"],
+            ladder=bundle["ladder"],
+            topology=bundle["topology"],
+            scenarios=bundle["scenarios"],
+            detail_mode="full",
+        )
+        payload["station_metadata_by_id"] = self._station_metadata_for_area(bundle)
+        payload["station_metadata_source"] = str(DEFAULT_STATION_METADATA)
+        return _compact_area_detail_payload(payload)
+
+    def scenario_load(self, region_key: str, safe_scenario_id: str) -> dict:
+        return self._scenario_payload(region_key, safe_scenario_id, detail_level="base")
+
+    def scenario_load_part(self, region_key: str, safe_scenario_id: str, part: str, chunk_index: int | None = None) -> dict:
+        payload = self._scenario_payload(region_key, safe_scenario_id, detail_level="full")
+        chunk_steps = {"injections": 4, "pf-buses": 1, "pf-edges": 1}
+        step_size = chunk_steps.get(part)
+        step_start = chunk_index * step_size if chunk_index is not None and step_size else None
+        step_end = step_start + step_size if step_start is not None and step_size else None
+        def step_slice(rows: list[dict]) -> list[dict]:
+            if step_start is None:
+                return rows
+            return [
+                row for row in rows
+                if step_start <= int(float(row.get("step", row.get("time_index", -1)) or -1)) < step_end
+            ]
+        if part == "injections":
+            return {
+                "scenario_id": payload.get("scenario_id"),
+                "part": part,
+                "chunk_index": chunk_index,
+                "step_start": step_start,
+                "step_end": step_end,
+                "asset_step_loads": step_slice(payload.get("asset_step_loads", [])),
+                "injection_component_totals": step_slice(payload.get("injection_component_totals", [])),
+                "ev_session_replay": payload.get("ev_session_replay", {}) if chunk_index in {None, 0} else {},
+                "raw_tables": {
+                    "injection_timeseries_rows": payload.get("raw_tables", {}).get("injection_timeseries_rows", 0),
+                    "injection_timeseries_served_as": payload.get("raw_tables", {}).get("injection_timeseries_served_as"),
+                },
+            }
+        if part == "pf-buses":
+            return {
+                "scenario_id": payload.get("scenario_id"),
+                "part": part,
+                "chunk_index": chunk_index,
+                "step_start": step_start,
+                "step_end": step_end,
+                "bus_step_results": step_slice(payload.get("bus_step_results", [])),
+            }
+        if part == "pf-edges":
+            return {
+                "scenario_id": payload.get("scenario_id"),
+                "part": part,
+                "chunk_index": chunk_index,
+                "step_start": step_start,
+                "step_end": step_end,
+                "line_step_results": step_slice(payload.get("line_step_results", [])),
+                "trafo_step_results": step_slice(payload.get("trafo_step_results", [])),
+                "line_topology_index": payload.get("line_topology_index", []) if chunk_index in {None, 0} else [],
+            }
+        raise KeyError(f"Unknown scenario-load part: {part}")
+
+    def _resolve_scenario_id(self, labels: pd.DataFrame, requested_scenario: str) -> dict:
+        requested = str(requested_scenario or "").strip()
+        requested_safe = _safe_key(requested)
+        scenario_ids = [str(value) for value in labels["scenario_id"].dropna().astype(str).unique().tolist()]
+        exact = [value for value in scenario_ids if value == requested or _safe_key(value) == requested_safe]
+        if exact:
+            return {
+                "status": "exact" if exact[0] == requested else "safe_key_exact",
+                "requested_scenario_id": requested,
+                "resolved_scenario_id": exact[0],
+                "candidate_count": len(exact),
+                "ambiguity": False,
+                "warning": "",
+            }
+
+        family_matches: list[str] = []
+        if "scenario_family" in labels.columns:
+            scoped = labels[labels["scenario_family"].astype(str).str.lower().eq(requested.lower())].copy()
+            if scoped.empty:
+                scoped = labels[
+                    labels["scenario_family"].astype(str).str.lower().str.contains(requested.lower(), regex=False, na=False)
+                ].copy()
+            if not scoped.empty:
+                sort_cols = [column for column in ["stress_max", "max_loading_percent"] if column in scoped.columns]
+                if sort_cols:
+                    scoped = scoped.sort_values(sort_cols, ascending=[False] * len(sort_cols))
+                family_matches = [str(value) for value in scoped["scenario_id"].dropna().astype(str).unique().tolist()]
+
+        if family_matches:
+            return {
+                "status": "ambiguous_resolved" if len(family_matches) > 1 else "resolved",
+                "requested_scenario_id": requested,
+                "resolved_scenario_id": family_matches[0],
+                "candidate_count": len(family_matches),
+                "ambiguity": len(family_matches) > 1,
+                "warning": (
+                    f"Scenario family {requested} matched {len(family_matches)} candidates; using {family_matches[0]}."
+                ) if len(family_matches) > 1 else f"Scenario family {requested} resolved to {family_matches[0]}.",
+                "candidates": family_matches[:8],
+            }
+
+        return {
+            "status": "unresolved",
+            "requested_scenario_id": requested,
+            "resolved_scenario_id": "",
+            "candidate_count": 0,
+            "ambiguity": False,
+            "warning": f"Scenario {requested} did not match a full scenario_id or scenario_family.",
+        }
+
+    def _scenario_payload(self, region_key: str, safe_scenario_id: str, *, detail_level: str) -> dict:
+        cache_key = (region_key, safe_scenario_id)
+        if detail_level == "full" and cache_key in self._scenario_payload_cache:
+            self._scenario_payload_cache.move_to_end(cache_key)
+            return self._scenario_payload_cache[cache_key]
+        if detail_level == "base":
+            return self._scenario_base_payload(region_key, safe_scenario_id)
+        bundle = self.get_area_bundle(region_key)
+        if bundle.get("static_only"):
+            raise RuntimeError(bundle.get("static_caveat") or "PF parquet source is unavailable locally.")
+        labels = bundle["labels"]
+        scenario_resolution = self._resolve_scenario_id(labels, safe_scenario_id)
+        scenario_id = scenario_resolution.get("resolved_scenario_id") or ""
+        if not scenario_id:
+            raise KeyError(scenario_resolution.get("warning") or f"Unknown scenario {safe_scenario_id} for {region_key}")
+        if detail_level == "base":
+            # Production path: the browser first asks for scenario metadata, then
+            # lazily asks for the heavy injection/bus/edge rows.  Building the
+            # full payload here and stripping it afterwards caused 8-10 second
+            # base requests and transient Caddy 502s on the 8 GiB droplet.
+            label = labels[labels["scenario_id"].astype(str) == str(scenario_id)].copy()
+            metric_source = bundle["margins"]
+            if metric_source is None or metric_source.empty:
+                metric_source = bundle["per_step"]
+            metrics = pd.DataFrame()
+            if metric_source is not None and not metric_source.empty:
+                metrics = metric_source[metric_source["scenario_id"].astype(str) == str(scenario_id)].rename(
+                    columns={"time_index": "step"}
+                ).copy()
+            metric_rows = _records(metrics)
+            step_values: list[int] = []
+            if not metrics.empty and "step" in metrics:
+                step_values = pd.to_numeric(metrics["step"], errors="coerce").dropna().astype(int).tolist()
+            total_steps = (max(step_values) + 1) if step_values else 48
+            chunk_sizes = {"injections": 4, "pf_buses": 1, "pf_edges": 1}
+            payload = {
+                "scenario_id": scenario_id,
+                "ukpn_region_id": bundle["area_id"],
+                "secondary_area_id": bundle["area_id"],
+                "scenario_summary": _records(label)[0] if not label.empty else {},
+                "step_totals": [],
+                "node_step_loads": [],
+                "asset_step_loads": [],
+                "injection_component_totals": [],
+                "ev_session_replay": {},
+                "bus_step_results": [],
+                "line_step_results": [],
+                "trafo_step_results": [],
+                "line_topology_index": [],
+                "metric_scopes": {
+                    "scenario_global": {
+                        "scenario_total_injection_series": [],
+                        "scenario_worst_loading_series": [{
+                            "step": row.get("step"),
+                            "loading_percent": max(
+                                _number_from_text(row.get("max_line_loading_percent")) or 0,
+                                _number_from_text(row.get("max_trafo_loading_percent")) or 0,
+                            ),
+                            "max_line_loading_percent": row.get("max_line_loading_percent"),
+                            "max_trafo_loading_percent": row.get("max_trafo_loading_percent"),
+                            "min_v_pu": row.get("min_v_pu", row.get("v_min_pu")),
+                        } for row in metric_rows],
+                        "scenario_voltage_series": [{
+                            "step": row.get("step"),
+                            "min_v_pu": row.get("min_v_pu", row.get("v_min_pu")),
+                        } for row in metric_rows],
+                        "scenario_stress_score_series": [{
+                            "step": row.get("step"),
+                            "stress_score": row.get("stress_score"),
+                        } for row in metric_rows],
+                        "scenario_headroom_series": [{
+                            "step": row.get("step"),
+                            "headroom_percent": row.get("margin_line"),
+                        } for row in metric_rows],
+                        "critical_element_id": label.iloc[0].get("critical_element_id") if not label.empty else None,
+                        "critical_element_type": label.iloc[0].get("critical_element_type") if not label.empty else None,
+                        "critical_step": label.iloc[0].get("critical_time_index") if not label.empty else None,
+                    },
+                    "metadata": {
+                        "topology_source": "pylovo_backbone_uprn_simbench",
+                        "secondary_area_id": bundle["area_id"],
+                        "scenario_family": label.iloc[0].get("scenario_family") if not label.empty else None,
+                        "phase4_snapshot_id": "pf_surrogate_v2_full6700_b50",
+                        "screening_label_not_operational_approval": True,
+                        "source_truth_caveat": "Representative UKPN/LPN anchored synthetic LV topology; not hidden UKPN cable truth.",
+                    },
+                },
+                "raw_tables": {
+                    "injection_timeseries_rows": 0,
+                    "note": "Heavy selected-scenario rows are served by lazy detail endpoints: injections, pf-buses, and pf-edges.",
+                },
+                "detail_endpoints": {
+                    "injections": "scenario-loads/{safe_scenario_id}/injections",
+                    "pf_buses": "scenario-loads/{safe_scenario_id}/pf-buses",
+                    "pf_edges": "scenario-loads/{safe_scenario_id}/pf-edges",
+                },
+                "detail_chunking": {
+                    "total_steps": int(total_steps),
+                    "chunk_strategy": "logical_parts",
+                    "why": "Base metadata is lightweight; complete detail rows are served by logical part endpoints for stable production loading.",
+                    "parts": {
+                        name: {
+                            "steps_per_chunk": int(size),
+                            "chunk_count": int((total_steps + size - 1) // size) if total_steps else 0,
+                        }
+                        for name, size in chunk_sizes.items()
+                    },
+                },
+                "scenario_resolution": scenario_resolution,
+                "requested_scenario_id": safe_scenario_id,
+            }
+            return payload
+        payload = _scenario_load_payload(
+            area_id=bundle["area_id"],
+            scenario_id=scenario_id,
+            labels=labels,
+            node_labels=bundle["node_labels"],
+            edge_labels=bundle["edge_labels"],
+            per_step=bundle["per_step"],
+            margins=bundle["margins"],
+            injections=bundle["scenarios"].get("injection_timeseries", pd.DataFrame()),
+            detail_level=detail_level,
+        )
+        payload["scenario_resolution"] = scenario_resolution
+        payload["requested_scenario_id"] = safe_scenario_id
+        if detail_level == "full":
+            self._scenario_payload_cache[cache_key] = payload
+            while len(self._scenario_payload_cache) > 4:
+                self._scenario_payload_cache.popitem(last=False)
+        return payload
+
+    def coverage(self) -> dict:
+        return {
+            "policy_path": str(self.policy_path),
+            "area_count": len(self.area_to_root),
+            "unique_roots": int(self.policy["keep_root"].nunique()),
+            "worker_count": int(self.policy["worker_id"].nunique()) if "worker_id" in self.policy else None,
+            "sample": _records(self.policy.head(10)),
+        }
+
+    def scenario_coverage_summary(self) -> dict:
+        return self.scenario_coverage_repository.summary()
+
+    def region_scenario_coverage(self, region_key: str) -> dict:
+        return self.scenario_coverage_repository.region_coverage(region_key)
+
+    def resolve_scenario_with_coverage(self, region_key: str, requested_scenario: str) -> dict:
+        return self.scenario_coverage_repository.resolve(region_key, requested_scenario)
+
+    def scenario_coverage(self, region_key: str, scenario_id: str) -> dict:
+        return self.scenario_coverage_repository.coverage(region_key, scenario_id)
+
+
+def _compact_area_detail_payload(payload: dict) -> dict:
+    """Keep area-detail useful and browser-safe.
+
+    Full PF node/edge/injection rows are served through scenario-load endpoints.
+    Area detail is a catalog/QA/preview endpoint, so very long provenance fields
+    are summarized here to avoid local socket resets and UI text overflow.
+    """
+    def compact_value(value):
+        if isinstance(value, str) and len(value) > 260:
+            return f"{value[:260]}... [truncated in area-detail preview; open scenario detail for full value]"
+        if isinstance(value, list):
+            return value[:40] + ([f"... {len(value) - 40} more"] if len(value) > 40 else [])
+        if isinstance(value, dict):
+            return {key: compact_value(val) for key, val in value.items()}
+        return value
+
+    def compact_rows(rows, max_rows=80):
+        return [{key: compact_value(value) for key, value in row.items()} for row in (rows or [])[:max_rows]]
+
+    tables = payload.get("tables") or {}
+    if tables:
+        if "labels" in tables:
+            tables["labels"] = compact_rows(tables["labels"], 20)
+        if "boundary_ladder_summary" in tables:
+            tables["boundary_ladder_summary"] = compact_rows(tables["boundary_ladder_summary"], 10)
+        for group in ["topology", "scenario"]:
+            group_tables = tables.get(group) or {}
+            for name, rows in list(group_tables.items()):
+                max_rows = 40 if group == "topology" else 20
+                group_tables[name] = compact_rows(rows, max_rows)
+        tables["preview_note"] = (
+            "Area detail contains QA and preview rows. Full injection/PF rows are lazy-loaded "
+            "from selected scenario chunks so the operator UI remains responsive."
+        )
+    return payload
+
+
+def _session_permissions(session: dict | None) -> set[str]:
+    if not session:
+        return set()
+    role = str(session.get("role") or "")
+    permissions = set(session.get("permissions") or ROLE_PERMISSIONS.get(role, set()))
+    return permissions
+
+
+def _session_has_permission(session: dict | None, permission: str) -> bool:
+    permissions = _session_permissions(session)
+    return "*" in permissions or permission in permissions
+
+
+def _session_can_read_raw(session: dict | None) -> bool:
+    return _session_has_permission(session, "read:raw")
+
+
+def _session_can_see_local_paths(session: dict | None) -> bool:
+    role = str((session or {}).get("role") or "")
+    return role in {"admin", "researcher"}
+
+
+def _is_present(value) -> bool:
+    if value is None:
+        return False
+    try:
+        if pd.isna(value):
+            return False
+    except Exception:
+        pass
+    if isinstance(value, str):
+        cleaned = value.strip()
+        return bool(cleaned) and cleaned.lower() not in {"n/a", "na", "none", "nan", "null", "unknown"}
+    return True
+
+
+def _first_present(record: dict | None, keys: list[str]):
+    if not record:
+        return None
+    for key in keys:
+        value = record.get(key)
+        if _is_present(value):
+            return value
+    return None
+
+
+def _number_from_text(value) -> float | None:
+    if not _is_present(value):
+        return None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        parsed = float(value)
+        return parsed if pd.notna(parsed) else None
+    match = re.search(r"-?\d+(?:\.\d+)?", str(value).replace(",", ""))
+    if not match:
+        return None
+    parsed = float(match.group(0))
+    return parsed if pd.notna(parsed) else None
+
+
+def _is_zero_number(value) -> bool:
+    parsed = _number_from_text(value)
+    return parsed is not None and abs(parsed) < 1e-9
+
+
+def _field(key: str, label: str, value, *, unit: str | None = None, precision: int | None = None) -> dict | None:
+    if not _is_present(value):
+        return None
+    display_value = value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if precision is not None:
+            display_value = round(float(value), precision)
+    field = {"key": key, "label": label, "value": display_value}
+    if unit:
+        field["unit"] = unit
+    return field
+
+
+def _append_field(fields: list[dict], key: str, label: str, value, *, unit: str | None = None, precision: int | None = None) -> None:
+    item = _field(key, label, value, unit=unit, precision=precision)
+    if item:
+        fields.append(item)
+
+
+def _frame_to_records(frame: pd.DataFrame | None, limit: int = 48) -> list[dict]:
+    if frame is None or frame.empty:
+        return []
+    return _records(frame.head(limit))
+
+
+def _step_value(row: dict) -> int | None:
+    for key in ["step", "time_index"]:
+        try:
+            return int(float(row.get(key)))
+        except Exception:
+            continue
+    return None
+
+
+def _matches_any(row: dict, columns: list[str], values: set[str]) -> bool:
+    for column in columns:
+        value = row.get(column)
+        if _is_present(value) and str(value) in values:
+            return True
+    return False
+
+
+def _matching_frame_rows(frame: pd.DataFrame, columns: list[str], values: set[str]) -> pd.DataFrame:
+    if frame is None or frame.empty or not values:
+        return pd.DataFrame()
+    mask = pd.Series(False, index=frame.index)
+    for column in columns:
+        if column in frame.columns:
+            mask = mask | frame[column].astype(str).isin(values)
+    return frame[mask].copy()
+
+
+def _find_first_record(frame: pd.DataFrame, columns: list[str], object_id: str) -> dict | None:
+    if frame is None or frame.empty:
+        return None
+    object_text = str(object_id)
+    for column in columns:
+        if column not in frame.columns:
+            continue
+        matched = frame[frame[column].astype(str).eq(object_text)]
+        if not matched.empty:
+            return matched.iloc[0].to_dict()
+    return None
+
+
+def _find_object_record(bundle: dict, object_type: str, object_id: str) -> tuple[str, dict | None, str | None]:
+    requested = str(object_type or "").strip().lower().replace("-", "_")
+    topology = bundle.get("topology", {})
+    nodes = topology.get("electrical_nodes", pd.DataFrame())
+    edges = topology.get("electrical_edges", pd.DataFrame())
+    transformers = topology.get("transformer_links", pd.DataFrame())
+    service_terminals = topology.get("service_terminals", pd.DataFrame())
+
+    if requested in {"grid_node", "node", "bus"}:
+        record = _find_first_record(nodes, [
+            "electrical_node_id",
+            "synthetic_bus_id",
+            "simbench_node_id",
+            "node_id",
+            "station_id",
+        ], object_id)
+        return "grid_node", record, "electrical_nodes" if record else None
+
+    if requested in {"ev_station", "asset", "public_ev_station"}:
+        for frame, table_name in [(service_terminals, "service_terminals"), (nodes, "electrical_nodes")]:
+            record = _find_first_record(frame, [
+                "station_id",
+                "asset_id",
+                "synthetic_asset_placement_id",
+                "electrical_node_id",
+                "synthetic_bus_id",
+                "asset_pcc_synthetic_bus_id",
+                "simbench_node_id",
+            ], object_id)
+            if record:
+                return "ev_station", record, table_name
+        return "ev_station", None, None
+
+    if requested in {"service_terminal", "terminal", "depot"}:
+        for frame, table_name in [(service_terminals, "service_terminals"), (nodes, "electrical_nodes")]:
+            record = _find_first_record(frame, [
+                "service_terminal_id",
+                "asset_id",
+                "station_id",
+                "synthetic_asset_placement_id",
+                "electrical_node_id",
+                "synthetic_bus_id",
+                "simbench_node_id",
+            ], object_id)
+            if record:
+                return "service_terminal", record, table_name
+        return "service_terminal", None, None
+
+    if requested in {"transformer", "trafo", "transformer_link"}:
+        record = _find_first_record(transformers, [
+            "synthetic_transformer_link_id",
+            "transformer_id",
+            "trafo_ref",
+            "line_ref",
+            "synthetic_cable_id",
+        ], object_id)
+        if record:
+            return "transformer", record, "transformer_links"
+        record = _find_first_record(edges, [
+            "synthetic_transformer_link_id",
+            "synthetic_cable_id",
+            "electrical_edge_id",
+            "edge_id",
+        ], object_id)
+        return "transformer", record, "electrical_edges" if record else None
+
+    if requested in {"edge", "cable", "line"}:
+        record = _find_first_record(edges, [
+            "electrical_edge_id",
+            "synthetic_cable_id",
+            "edge_id",
+            "line_ref",
+            "service_edge_id",
+        ], object_id)
+        if record and "transformer" in str(record.get("element_type") or record.get("edge_type") or "").lower():
+            return "transformer", record, "electrical_edges"
+        return "edge", record, "electrical_edges" if record else None
+
+    if requested in {"area", "region"}:
+        return "area", {"secondary_area_id": bundle.get("area_id")}, "area"
+
+    if requested in {"scenario"}:
+        return "scenario", {"scenario_id": object_id}, "scenario"
+
+    return requested or "object", None, None
+
+
+def _object_id_values(record: dict | None, object_id: str) -> set[str]:
+    values = {str(object_id)}
+    for key in [
+        "electrical_node_id",
+        "synthetic_bus_id",
+        "simbench_node_id",
+        "node_id",
+        "station_id",
+        "asset_id",
+        "asset_pcc_synthetic_bus_id",
+        "service_terminal_id",
+        "synthetic_asset_placement_id",
+        "electrical_edge_id",
+        "synthetic_cable_id",
+        "synthetic_transformer_link_id",
+        "transformer_id",
+        "line_ref",
+        "trafo_ref",
+        "service_edge_id",
+    ]:
+        value = record.get(key) if record else None
+        if _is_present(value):
+            values.add(str(value))
+    return values
+
+
+def _station_metadata_for_record(cache: AreaCache, record: dict | None, object_id: str) -> dict | None:
+    if not cache.station_metadata:
+        return None
+    for value in _object_id_values(record, object_id):
+        if value in cache.station_metadata:
+            return cache.station_metadata[value]
+    return None
+
+
+def _connector_summary(station_metadata: dict | None) -> dict:
+    connectors = station_metadata.get("connectors") if station_metadata else []
+    if not isinstance(connectors, list):
+        connectors = []
+    connector_types: set[str] = set()
+    max_kw = None
+    for connector in connectors:
+        if not isinstance(connector, dict):
+            continue
+        raw = connector.get("raw") if isinstance(connector.get("raw"), dict) else {}
+        for key in ["connector_type", "type", "socket", "connector", "standard", "power_type"]:
+            value = connector.get(key) or raw.get(key)
+            if _is_present(value):
+                connector_types.add(str(value))
+        for key in ["rated_kw", "max_kw", "power_kw", "rating_kw", "power"]:
+            parsed = _number_from_text(connector.get(key))
+            if parsed is None:
+                continue
+            max_kw = parsed if max_kw is None else max(max_kw, parsed)
+        for key in ["max_electric_power", "rated_w", "power_w"]:
+            parsed = _number_from_text(connector.get(key) or raw.get(key))
+            if parsed is None:
+                continue
+            if parsed > 1000:
+                parsed = parsed / 1000.0
+            max_kw = parsed if max_kw is None else max(max_kw, parsed)
+    return {
+        "connector_count": len(connectors),
+        "connector_types": sorted(connector_types),
+        "max_connector_kw": max_kw,
+    }
+
+
+def _scenario_subset_for_object(scenario_payload: dict | None, object_type: str, values: set[str]) -> dict:
+    if not scenario_payload:
+        return {
+            "bus_step_results": [],
+            "line_step_results": [],
+            "trafo_step_results": [],
+            "asset_step_loads": [],
+            "injections": [],
+        }
+    subset = {
+        "bus_step_results": [
+            row for row in scenario_payload.get("bus_step_results", []) or []
+            if _matches_any(row, ["synthetic_bus_id", "bus_ref", "node_id", "electrical_node_id", "simbench_node_id"], values)
+        ],
+        "line_step_results": [
+            row for row in scenario_payload.get("line_step_results", []) or []
+            if _matches_any(row, ["synthetic_cable_id", "edge_id", "line_ref", "electrical_edge_id"], values)
+        ],
+        "trafo_step_results": [
+            row for row in scenario_payload.get("trafo_step_results", []) or []
+            if _matches_any(row, ["synthetic_transformer_link_id", "transformer_id", "trafo_ref", "line_ref"], values)
+        ],
+        "asset_step_loads": [
+            row for row in scenario_payload.get("asset_step_loads", []) or []
+            if _matches_any(row, ["asset_id", "synthetic_bus_id", "simbench_node_id", "electrical_node_id", "station_id"], values)
+        ],
+        "injections": [
+            row for row in scenario_payload.get("raw_tables", {}).get("injection_timeseries", []) or []
+            if _matches_any(row, ["asset_id", "synthetic_bus_id", "simbench_node_id", "electrical_node_id", "station_id"], values)
+        ],
+    }
+    if object_type == "transformer" and not subset["trafo_step_results"]:
+        subset["trafo_step_results"] = [
+            row for row in scenario_payload.get("trafo_step_results", []) or []
+            if _matches_any(row, ["line_ref", "trafo_ref"], values)
+        ]
+    return subset
+
+
+def _series_from_subset(subset: dict) -> dict:
+    voltage = [
+        {"step": _step_value(row), "vm_pu": row.get("vm_pu")}
+        for row in subset.get("bus_step_results", [])
+        if _step_value(row) is not None and _is_present(row.get("vm_pu"))
+    ]
+    loading_rows = subset.get("line_step_results", []) + subset.get("trafo_step_results", [])
+    loading = [
+        {"step": _step_value(row), "loading_percent": row.get("loading_percent")}
+        for row in loading_rows
+        if _step_value(row) is not None and _is_present(row.get("loading_percent"))
+    ]
+    load = [
+        {
+            "step": _step_value(row),
+            "active_power_kw": row.get("active_power_kw") or row.get("p_kw"),
+            "reactive_power_kvar": row.get("reactive_power_kvar") or row.get("q_kvar"),
+        }
+        for row in subset.get("asset_step_loads", []) + subset.get("injections", [])
+        if _step_value(row) is not None
+    ]
+    return {
+        "voltage": sorted(voltage, key=lambda row: row["step"]),
+        "loading": sorted(loading, key=lambda row: row["step"]),
+        "load": sorted(load, key=lambda row: row["step"]),
+    }
