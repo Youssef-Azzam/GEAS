@@ -1,0 +1,763 @@
+{
+  "artifact": "phase39_small_label_bank_audit",
+  "scenario_batch_id": "phase4_phase39_small_label_bank_001",
+  "phase3_9_snapshot_id": "phase39_small_label_bank_020",
+  "phase4_snapshot_id": "phase4_phase39_small_label_bank_001",
+  "verdict": "SMALL_LABEL_BANK_PASS_WITH_CAVEATS",
+  "data_quality_score": 92,
+  "scenario_count": 80,
+  "scenario_family_counts": {
+    "base_no_ev": 20,
+    "current_known_ev": 20,
+    "public_ev_pressure_low": 20,
+    "public_ev_pressure_medium": 20
+  },
+  "used_topology_candidate_count": 20,
+  "used_secondary_area_count": 13,
+  "qa_fail_candidates_consumed": [],
+  "clean_label_steps": 3840,
+  "invalid_label_steps": 0,
+  "nonconverged_label_steps": 0,
+  "violating_scenarios": 22,
+  "violating_solver_steps": 214,
+  "base_no_ev_purity": {
+    "pass": true,
+    "base_scenario_count": 20,
+    "public_ev_kw_sum": 0.0,
+    "depot_ev_kw_sum": 0.0,
+    "checks": {
+      "manifest_public_ev_multiplier_zero": true,
+      "manifest_depot_ev_multiplier_zero": true,
+      "public_ev_kw_sum_zero": true,
+      "depot_ev_kw_sum_zero": true,
+      "no_public_ev_ambient_rows": true,
+      "no_depot_ev_rows": true
+    }
+  },
+  "scenario_ordering": {
+    "pass": true,
+    "aggregate_public_ev_kw_by_family": {
+      "base_no_ev": 0.0,
+      "current_known_ev": 0.0,
+      "public_ev_pressure_low": 3431.691256653085,
+      "public_ev_pressure_medium": 6384.706002783056
+    },
+    "checks": {
+      "base_no_ev_public_ev_kw_zero": true,
+      "low_public_ev_kw_positive": true,
+      "medium_public_ev_kw_gt_low": true,
+      "high_family_not_run_by_gate": true
+    }
+  },
+  "public_ev_activity_and_diversity": {
+    "active_public_ev_rows": 2688,
+    "active_station_count": 14,
+    "unique_profile_shape_id_count": 11,
+    "unique_normalized_profile_count": 17,
+    "all_pairwise_correlations_one": false,
+    "max_station_capacity_exceedance_kw": 0.0,
+    "station_capacity_pass": true,
+    "pass": true
+  },
+  "nonconvergence": {
+    "pass": true,
+    "nonconverged_step_count": 0,
+    "convergence_log_rows": 3840,
+    "summary_nonconvergence_rate_max": 0.0,
+    "nonconvergence_by_candidate_family": [
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011044:average_brownfield",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011044:average_brownfield",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011044:average_brownfield",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011044:average_brownfield",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011570:average_brownfield",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011570:average_brownfield",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011570:average_brownfield",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011570:average_brownfield",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011742:average_brownfield",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011742:average_brownfield",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011742:average_brownfield",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000011742:average_brownfield",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:average_brownfield",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:average_brownfield",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:average_brownfield",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:average_brownfield",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:efficient_short_route",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:efficient_short_route",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:efficient_short_route",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:efficient_short_route",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:high_spare_capacity",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:high_spare_capacity",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:high_spare_capacity",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:high_spare_capacity",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:route_uncertainty_longer_paths",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:route_uncertainty_longer_paths",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:route_uncertainty_longer_paths",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:route_uncertainty_longer_paths",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:weak_grid_conservative",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:weak_grid_conservative",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:weak_grid_conservative",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000022271:weak_grid_conservative",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000030116:average_brownfield",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000030116:average_brownfield",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000030116:average_brownfield",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000030116:average_brownfield",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031727:average_brownfield",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031727:average_brownfield",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031727:average_brownfield",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031727:average_brownfield",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031954:average_brownfield",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031954:average_brownfield",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031954:average_brownfield",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000031954:average_brownfield",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034218:average_brownfield",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034218:average_brownfield",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034218:average_brownfield",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034218:average_brownfield",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034548:average_brownfield",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034548:average_brownfield",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034548:average_brownfield",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000034548:average_brownfield",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000040167:average_brownfield",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000040167:average_brownfield",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000040167:average_brownfield",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000040167:average_brownfield",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000050264:average_brownfield",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000050264:average_brownfield",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000050264:average_brownfield",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000050264:average_brownfield",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000061733:average_brownfield",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000061733:average_brownfield",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000061733:average_brownfield",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000061733:average_brownfield",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000061733:high_spare_capacity",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000061733:high_spare_capacity",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000061733:high_spare_capacity",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000061733:high_spare_capacity",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000061733:weak_grid_conservative",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000061733:weak_grid_conservative",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000061733:weak_grid_conservative",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000061733:weak_grid_conservative",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000081149:average_brownfield",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000081149:average_brownfield",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000081149:average_brownfield",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000081149:average_brownfield",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000081149:efficient_short_route",
+        "scenario_family": "base_no_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000081149:efficient_short_route",
+        "scenario_family": "current_known_ev",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000081149:efficient_short_route",
+        "scenario_family": "public_ev_pressure_low",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      },
+      {
+        "topology_candidate_id": "phase3_9_topology:phase3_9_secondary_area:LPN-S000000081149:efficient_short_route",
+        "scenario_family": "public_ev_pressure_medium",
+        "step_count": 48,
+        "nonconverged_steps": 0,
+        "nonconvergence_rate": 0.0
+      }
+    ]
+  },
+  "line_loading_formula": {
+    "pass": true,
+    "checked_line_step_rows": 23424,
+    "formula_fail_count": 0,
+    "max_abs_difference_percent": 0.0,
+    "tolerance_percent": 1e-05
+  },
+  "critical_element_attribution": {
+    "pass": true,
+    "violating_scenario_count": 22,
+    "violating_step_count": 214,
+    "scenario_missing_required_count": 0,
+    "step_missing_required_count": 0,
+    "critical_element_source_class_counts": {
+      "phase3_9_generated_lv_feeder_line": 19,
+      "phase3_9_generated_lv_service_pcc": 3
+    }
+  },
+  "identity_preservation": {
+    "pass": true,
+    "table_checks": {
+      "scenario_manifest": {
+        "missing_columns": [],
+        "blank_or_null_counts": {
+          "topology_candidate_id": 0,
+          "candidate_type": 0,
+          "secondary_area_id": 0,
+          "scenario_family": 0
+        },
+        "pass": true
+      },
+      "injection_timeseries": {
+        "missing_columns": [],
+        "blank_or_null_counts": {
+          "topology_candidate_id": 0,
+          "candidate_type": 0,
+          "secondary_area_id": 0,
+          "scenario_family": 0
+        },
+        "pass": true
+      },
+      "nodal_injections": {
+        "missing_columns": [],
+        "blank_or_null_counts": {
+          "topology_candidate_id": 0,
+          "candidate_type": 0,
+          "secondary_area_id": 0,
+          "scenario_family": 0
+        },
+        "pass": true
+      },
+      "solver_step_results": {
+        "missing_columns": [],
+        "blank_or_null_counts": {
+          "topology_candidate_id": 0,
+          "candidate_type": 0,
+          "secondary_area_id": 0,
+          "scenario_family": 0
+        },
+        "pass": true
+      },
+      "solver_bus_step_results": {
+        "missing_columns": [],
+        "blank_or_null_counts": {
+          "topology_candidate_id": 0,
+          "candidate_type": 0,
+          "secondary_area_id": 0,
+          "scenario_family": 0
+        },
+        "pass": true
+      },
+      "solver_line_step_results": {
+        "missing_columns": [],
+        "blank_or_null_counts": {
+          "topology_candidate_id": 0,
+          "candidate_type": 0,
+          "secondary_area_id": 0,
+          "scenario_family": 0
+        },
+        "pass": true
+      },
+      "solver_trafo_step_results": {
+        "missing_columns": [],
+        "blank_or_null_counts": {
+          "topology_candidate_id": 0,
+          "candidate_type": 0,
+          "secondary_area_id": 0,
+          "scenario_family": 0
+        },
+        "pass": true
+      },
+      "solver_scenario_summary": {
+        "missing_columns": [],
+        "blank_or_null_counts": {
+          "topology_candidate_id": 0,
+          "candidate_type": 0,
+          "secondary_area_id": 0,
+          "scenario_family": 0
+        },
+        "pass": true
+      },
+      "convergence_log": {
+        "missing_columns": [],
+        "blank_or_null_counts": {
+          "topology_candidate_id": 0,
+          "candidate_type": 0,
+          "secondary_area_id": 0,
+          "scenario_family": 0
+        },
+        "pass": true
+      }
+    }
+  },
+  "caveats_preservation": {
+    "pass": true,
+    "checks": {
+      "unbalanced_3ph_not_validated": true,
+      "harmonics_not_modelled": true,
+      "transformer_thermal_ageing_not_modelled": true,
+      "protection_fault_n1_not_modelled": true,
+      "topology_truth_status_present": true,
+      "route_truth_status_present": true,
+      "screening_not_approval_caveat_in_data_caveats": true
+    }
+  },
+  "hard_failures": [],
+  "caveats": [
+    "Small expansion only; not a full label bank.",
+    "High public-EV pressure excluded because no selected high-EV topology passed the gate.",
+    "Representative RNM-lite topology is not exact hidden UKPN LV cable truth.",
+    "External validation is still pilot-level; full UKPN/Six UK LV/CIGRE/UKGDS validation is not complete.",
+    "Unbalanced 3ph, harmonics, transformer ageing, protection, fault level, and N-1 remain gated limitations."
+  ]
+}
