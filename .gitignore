@@ -138,3 +138,8 @@ tmp/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Restored profile payloads and local staging
+/.geas-restore-*/
+/.geas_local_bundles/
+/implementation_root/**/snapshot=*/

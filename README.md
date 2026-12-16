@@ -195,3 +195,7 @@ Keep one implementation per module, make runtime paths configurable, and test be
 The project is distributed under PolyForm Noncommercial 1.0.0. Referenced datasets, dependencies and incorporated third-party code retain their own terms; the project license does not grant redistribution rights to those materials.
 
 Use `CITATION.cff` for software citation after verifying its authors, version and release identifier. [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md) distinguishes recorded historical commits from the later source-import release.
+
+## Phase 2 profile restore
+
+See the [Phase 2 restore guide](docs/data/PHASE2_RESTORE.md) for versioned profiles and their availability.
