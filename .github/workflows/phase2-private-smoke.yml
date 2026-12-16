@@ -54,6 +54,8 @@ jobs:
           for url in http://127.0.0.1:8088/health http://127.0.0.1:8088/v1/models/active http://127.0.0.1:8088/v1/snapshots http://127.0.0.1:5178/health http://127.0.0.1:8090/health http://127.0.0.1:4174/; do
             curl --fail --silent --show-error --output /dev/null "$url"
           done
+          curl --fail --silent --show-error http://127.0.0.1:4174/data/final-twin-v3/region_index.json \
+            | cmp - deploy/runtime/final-twin-v3/region_index.json
       - name: Stop demo services
         if: always()
         env:
