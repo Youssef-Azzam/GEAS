@@ -1,12 +1,20 @@
 # Phase 2 artifact restore
 
-A GEAS checkout carries the code and the data catalog. Hugging Face carries the versioned packs. This integration branch keeps the four profiles pending until the owner hands over verified immutable release locks. The old public Phase 1 pin and the pre-scrub Archive 8 shards are not valid restore sources. No data is downloaded by cloning, building application images or running ordinary pull request checks.
+A GEAS checkout carries the code and the data catalog. Hugging Face carries the versioned packs. Demo, Runtime and Solver Add-on use the pinned private Notebook 06 release. The old public Phase 1 pin and the pre-scrub Archive 8 shards are not valid restore sources. No data is downloaded by cloning, building application images or running ordinary pull request checks.
 
 ## Release handoff
 
-Antigravity's Notebook 06 builds the data packs. Place reviewed locks at data/manifests/geas-demo.lock.json, geas-runtime.lock.json and geas-solver-addon.lock.json. The research lock remains pending until a specific, repaired research preset is selected and packaged. The restorer supports single tar.zst, ZIP and raw objects, not an unbounded research index. In the profile catalog set each admitted profile to ready with the SHA-256 of the checked-in lock. The lock must use schema geas.artifact_profile_lock.v1 and pin the bundle upload commit. Pending profiles have no default online fallback.
+The catalog at `data/remote_artifacts.manifest.json` includes the SHA-256 of each checked-in lock. The locks use schema `geas.artifact_profile_lock.v1` and pin bundle commit `b5a054e38a2d037fffcb66d8ee35c91550036d12` in `AIsekai/GEAS_Releases`. The lock and release index were published at `e819defd7187ec40d6550e3822edc441034bced3`.
 
-Check that the code compatibility commit is the reviewed base in the checkout's ancestry. If the named compatibility tag exists, it must point to that base. Notebook 06 currently emits compatible code tag v2.0.0-alpha.4 and an explicit commit. Reconcile that release label before production publication. A descendant checkout is required because it adds the restorer and the reviewed lock itself. Use full Git history when verifying the lock.
+| Profile | Compressed bytes | Expanded bytes | Members |
+|---|---:|---:|---:|
+| Demo | 3,452,365 | 22,210,893 | 240 |
+| Runtime | 327,783,404 | 1,235,051,598 | 50,251 |
+| Solver Add-on | 1,260,115 | 4,799,799 | 7 |
+
+These totals cover bundle data. The verified member manifest is a separate download. Research remains pending until a bounded preset has its own reviewed lock. The primary and combined indexes and the read-only PFNet audit are provenance references in the catalog. Application restore does not fetch them.
+
+The Notebook 06 release namespace is `v2.0.0-alpha.4`. It pins compatibility to GitHub code commit `73af76959c1b0593bd5ea903e756da132992358f`, the base of this PR. Use full Git history so the restorer can verify ancestry. The existing GitHub release uses `v0.1.0-alpha.4` and its tag is independent of the data release namespace.
 
 Use restricted access to AIsekai/GEAS_Releases for clean-room tests. Pass a scoped read token through HF_TOKEN for the download step. Leave all legacy repositories untouched until clean-room testing passes and the owner reviews their individual dispositions. Do not point the profile catalog at the previous local review packages or at the revoked Archive 8 objects.
 
@@ -21,7 +29,7 @@ python tools/restore_geas_artifacts.py --profile demo
 python tools/restore_geas_artifacts.py --profile demo --verify-only
 ~~~
 
-Use --lock with an owner-reviewed Notebook 06 JSON file before catalog activation. Use --local-bundle-dir for both the bundle and its members.jsonl.zst. The tool uses native hard links on the destination filesystem for atomic no-overwrite installation of each staged file. It verifies the entire archive before installing the first file and rolls back files it adds on ordinary install errors. After interruption, run again. A valid existing file is verified and reused, a missing file is restored and a changed file is refused. Directories created during a failed install may remain. The tool does not load any model, execute archive content, edit manifests or overwrite tracked Git files. Private verify-only is offline. For runtime, retain the compressed member manifest locally and supply its directory.
+Use `--lock` only for an explicit owner-reviewed alternate lock. Use --local-bundle-dir for both the bundle and its members.jsonl.zst. The tool uses native hard links on the destination filesystem for atomic no-overwrite installation of each staged file. It verifies the entire archive before installing the first file and rolls back files it adds on ordinary install errors. After interruption, run again. A valid existing file is verified and reused, a missing file is restored and a changed file is refused. Directories created during a failed install may remain. The tool does not load any model, execute archive content, edit manifests or overwrite tracked Git files. Private verify-only is offline. For runtime, retain the compressed member manifest locally and supply its directory.
 
 Compose uses the same CLI. Run it explicitly before starting services. The opt-in overlay disables exact OPF queueing by default while the solver add-on is reviewed. Restore and start the application as separate commands.
 
@@ -34,4 +42,4 @@ Set POSTGRES_PASSWORD outside Git. Set `ADVISORY_OPF_OVERLAY_MANIFEST_PATH` to t
 
 ## Validation boundaries
 
-Pull request CI generates synthetic Notebook 06 locks at test time. It covers both inline and external manifests, CPU archive verification and path protection on Windows and Linux. The separate manual workflow must run on the default branch. It downloads only the reviewed demo via GEAS_HF_READ_TOKEN, verifies the files, checks that the restored Final Twin region index resolves to nonempty scenario lists, and checks local HTTP endpoints. The API health checks use built-in demo snapshots. Live advisory for a restored scenario requires a compatible snapshot manifest and referenced data. Complete full region, inference, EV and solver acceptance with Antigravity after the real locks arrive.
+Pull request CI generates synthetic Notebook 06 locks at test time. It covers both inline and external manifests, CPU archive verification and path protection on Windows and Linux. The separate manual workflow must run on the default branch. It downloads only the reviewed demo via GEAS_HF_READ_TOKEN, verifies the files, checks that the restored Final Twin region index resolves to nonempty scenario lists, and checks local HTTP endpoints. The API health checks use built-in demo snapshots. Live advisory for a restored scenario requires a compatible snapshot manifest and referenced data. Complete full scenario advisory, EV inference and exact solver acceptance separately. The Solver Add-on restores one pinned scenario input set.

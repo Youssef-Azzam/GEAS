@@ -1,7 +1,7 @@
 {
   "schema": "grid_ev_remote_artifacts.v3",
-  "generated_at": "2026-09-23",
-  "purpose": "Declare bundled and external GEAS+ artifacts without presenting unavailable data as downloadable.",
+  "generated_at": "2026-12-16",
+  "purpose": "Declare bundled data, private restore profiles and pinned research references.",
   "artifacts": [
     {
       "artifact_id": "lv_twin_checkpoints_public_collection",
@@ -10,8 +10,13 @@
       "remote_uri": "https://huggingface.co/datasets/AIsekai/lv-twin-checkpoints",
       "remote_revision": "07bd46d2b3caae056e04b012ef6801debcae8c10",
       "local_restore_path": "data/external/lv-twin-checkpoints",
-      "integrity": {"method": "revision_pin_and_per_file_hub_metadata", "sha256": null},
-      "required_for": ["selected_research_reproduction"],
+      "integrity": {
+        "method": "revision_pin_and_per_file_hub_metadata",
+        "sha256": null
+      },
+      "required_for": [
+        "selected_research_reproduction"
+      ],
       "license_status": "review_each_upstream_and_generated_artifact_before_redistribution",
       "notes": "This collection is not a complete application runtime bundle. Download only the documented prefix needed for an experiment."
     },
@@ -22,8 +27,14 @@
       "remote_uri": null,
       "remote_revision": null,
       "local_restore_path": "deploy/runtime/final-twin-v3",
-      "integrity": {"method": "pending_release_manifest", "sha256": null},
-      "required_for": ["full_dashboard", "final_twin_support"],
+      "integrity": {
+        "method": "pending_release_manifest",
+        "sha256": null
+      },
+      "required_for": [
+        "full_dashboard",
+        "final_twin_support"
+      ],
       "license_status": "generated_project_artifact_pending_review"
     },
     {
@@ -45,7 +56,9 @@
           "edge_temporal_pfnet_20260604_provisional/ood_support.json": "315929fe662a76257fe41ffd7c3423d8fa0beec075b5391a61a4b0973cca7d93"
         }
       },
-      "required_for": ["model_backed_advisory"],
+      "required_for": [
+        "model_backed_advisory"
+      ],
       "license_status": "project-generated research artifacts",
       "notes": "The PF checkpoint is provisional. The OPF checkpoint is a repair research candidate and is not exact OPF/AC-PF authority."
     },
@@ -56,8 +69,13 @@
       "remote_uri": null,
       "remote_revision": null,
       "local_restore_path": "outputs/advisory/fallback_jobs/fallback-e5768df3dc2247c5",
-      "integrity": {"method": "embedded_artifact_hash", "sha256": "bcb7231c0390aa8d83110739b439db54810554e96154429f4a0afb945d514e7c"},
-      "required_for": ["feeder_impact_extraction_tests"],
+      "integrity": {
+        "method": "embedded_artifact_hash",
+        "sha256": "bcb7231c0390aa8d83110739b439db54810554e96154429f4a0afb945d514e7c"
+      },
+      "required_for": [
+        "feeder_impact_extraction_tests"
+      ],
       "license_status": "project-generated test evidence",
       "notes": "All 48 optimization steps completed, but AC-PF validation failed. This fixture must remain labelled rejected."
     },
@@ -68,8 +86,15 @@
       "remote_uri": null,
       "remote_revision": null,
       "local_restore_path": "data/project_intelligence",
-      "integrity": {"method": "pending_release_manifest", "sha256": null},
-      "required_for": ["full_dashboard", "evside_bridge", "final_twin_support"],
+      "integrity": {
+        "method": "pending_release_manifest",
+        "sha256": null
+      },
+      "required_for": [
+        "full_dashboard",
+        "evside_bridge",
+        "final_twin_support"
+      ],
       "license_status": "generated_project_artifact_pending_review"
     },
     {
@@ -79,27 +104,68 @@
       "remote_uri": null,
       "remote_revision": null,
       "local_restore_path": "implementation_root/canonical",
-      "integrity": {"method": "pending_release_manifest", "sha256": null},
-      "required_for": ["full_dashboard", "final_twin_support", "solver_reproduction"],
+      "integrity": {
+        "method": "pending_release_manifest",
+        "sha256": null
+      },
+      "required_for": [
+        "full_dashboard",
+        "final_twin_support",
+        "solver_reproduction"
+      ],
       "license_status": "derived_artifact_pending_source_license_review"
     }
   ],
   "profiles": {
     "demo": {
-      "status": "pending",
-      "lock_path": "data/manifests/geas-demo.lock.json"
+      "status": "ready",
+      "lock_path": "data/manifests/geas-demo.lock.json",
+      "sha256": "cdd352975dcc7a02f01efd058adbc1e093b06def1aef14485a77d4491aea8dc2"
     },
     "runtime": {
-      "status": "pending",
-      "lock_path": "data/manifests/geas-runtime.lock.json"
+      "status": "ready",
+      "lock_path": "data/manifests/geas-runtime.lock.json",
+      "sha256": "067853bd98fb826f452746af9014344406925384563639efcc0f60490729f4b1"
     },
     "research": {
       "status": "pending",
       "lock_path": "data/manifests/geas-research.lock.json"
     },
     "solver-addon": {
-      "status": "pending",
-      "lock_path": "data/manifests/geas-solver-addon.lock.json"
+      "status": "ready",
+      "lock_path": "data/manifests/geas-solver-addon.lock.json",
+      "sha256": "1240a704be6c1aec3456d45cae5f94a494d51ed62a63c3cc31f844def217cda2"
+    }
+  },
+  "phase2_sources": {
+    "release_index": {
+      "repo_id": "AIsekai/GEAS_Releases",
+      "revision": "e819defd7187ec40d6550e3822edc441034bced3",
+      "path": "Releases/v2.0.0-alpha.4/2026-12-16/RELEASE_INDEX.json",
+      "bundles_revision": "b5a054e38a2d037fffcb66d8ee35c91550036d12"
+    },
+    "primary_index": {
+      "repo_id": "AIsekai/GEAS_Consolidated_Private",
+      "revision": "90660e9449de01cda9ca2b1c75ded2c260718d12",
+      "path": "Indexes/consolidated_files_v2.parquet",
+      "rows": 848735,
+      "sha256": "9183fb56f0479d6ab0f9a7056690cb65f813df724fba702cd2d244162db53c1d"
+    },
+    "combined_private_index": {
+      "repo_id": "AIsekai/GEAS_Archive8_Private",
+      "revision": "8a1b0992b7d701dfd0fc41ea3554a736710ad720",
+      "archive8_source_revision": "dcf9594f945ed0d26565e41b39def3150aabc736",
+      "path": "Indexes/consolidated_files_v2.parquet",
+      "rows": 937566,
+      "sha256": "291297f6d699127cf7d9d5a3b6caeda48e7e8c99adabbcdb3359a6b737bf9ec2"
+    },
+    "pfnet_cache_audit": {
+      "repo_id": "AIsekai/GEAS_Archive8_Private",
+      "revision": "8a1b0992b7d701dfd0fc41ea3554a736710ad720",
+      "path": "Audits/pfnet_cache_manifest_audit.json",
+      "sha256": "e76b11e2d5f9ab1fd8d0bd5a17f74dbf0423072bff7a5d34b51a7b354a28af71",
+      "audited_repo_id": "AIsekai/temporal-pfnet-cache-kaggle",
+      "audited_revision": "725ac18a15bc4629cb28908d98035493b9f474e3"
     }
   }
 }
