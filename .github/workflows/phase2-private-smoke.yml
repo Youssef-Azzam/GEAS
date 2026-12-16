@@ -31,11 +31,24 @@ jobs:
           python -c 'from huggingface_hub import HfApi; assert HfApi().dataset_info("AIsekai/GEAS_Releases").private, "Demo smoke requires the private staging repo"'
           python tools/restore_geas_artifacts.py --profile demo
           python tools/restore_geas_artifacts.py --profile demo --verify-only
-      - name: Start demo and check endpoints
+      - name: Check restored Final Twin region and scenario data
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          bundle = Path("deploy/runtime/final-twin-v3")
+          regions = json.loads((bundle / "region_index.json").read_text(encoding="utf-8"))
+          assert regions, "The demo bundle must contain at least one region"
+          for row in regions:
+              folder = bundle / "regions" / row["region_key"]
+              scenarios = json.loads((folder / "scenarios.json").read_text(encoding="utf-8"))
+              assert scenarios, "Every indexed demo region must contain a scenario"
+          PY
+      - name: Start demo services and check HTTP endpoints
         env:
           POSTGRES_PASSWORD: ci-disposable-local
           ADVISORY_OPF_OVERLAY_MANIFEST_PATH: /workspace/data/project_intelligence/final_twin_opf_overlay_manifest.json
-          ADVISORY_SNAPSHOT_MANIFEST_PATH: /workspace/data/project_intelligence/final_twin_advisory_snapshot_bridge.json
         run: |
           docker compose -f docker-compose.advisory.yml -f docker-compose.restore.yml up -d --wait --wait-timeout 240 advisory-api final-twin-support evside-api dashboard
           for url in http://127.0.0.1:8088/health http://127.0.0.1:8088/v1/models/active http://127.0.0.1:8088/v1/snapshots http://127.0.0.1:5178/health http://127.0.0.1:8090/health http://127.0.0.1:4174/; do
