@@ -190,6 +190,38 @@ GitHub Actions repeats the source-only backend and dashboard checks. Missing sup
 
 Keep one implementation per module, make runtime paths configurable, and test behavior at module boundaries. Explain units, assumptions and non-obvious decisions in comments. Avoid embedding experimental outputs, machine-specific state or credentials in source.
 
+## Reproducing the SEGAN Revision Results
+
+The standalone scripts under `reproducibility/` verify the latency benchmark, leakage-free calibration and gate evaluation, and matched 48-step static baselines reported in the SEGAN revision.
+
+1. **Install the reproducibility dependencies** (adds `torch`, `scipy`, `psutil`, and `zstandard` for Python `< 3.14`):
+
+```bash
+pip install -e ".[reproducibility]"
+```
+
+2. **Download the external reproduction bundle** (cached 48-step sequence tensors, run manifest, and `zip-040` scenario archive) from the Hugging Face reproduction bundle (`https://huggingface.co/datasets/<ORG_OR_USER>/<GEAS_REPRO_BUNDLE>`) and either unpack it under the repo root or point the optional environment variables below to the unpacked directories (see `.env.example`):
+   - `GEAS_REPRO_BUNDLE_DIR`: directory containing `runs/temporal_pf_opf_full_...` and `final_twin_opf_overlay_manifest.json` (default: `./extra`).
+   - `GEAS_ARCHIVE_DIR`: directory containing `*.tar.zst` scenario archives (default: `./hf_audit/GEAS_Database/Compressed/00_scenarios/zip-040`).
+   - `GEAS_REVISION_OUTPUTS_DIR`: output directory for generated parquet/JSON/CSV artifacts (default: `./revision_outputs`).
+   - Optional workspace overrides for training/recovery scripts: `GEAS_DIGITAL_TWIN_ROOT`, `GEAS_DATA_ROOT`, `GEAS_RESEARCH_REPORT_PATH`, `GEAS_KAGGLE_DIR`.
+
+3. **Run the reproducibility scripts** (use `--smoke` for a fast sanity check):
+
+```bash
+# 1. End-to-end decision latency benchmark (surrogate resident/cold vs. 48-step AC-PF and SOCP repair)
+python reproducibility/run_latency_benchmark.py --smoke
+python reproducibility/run_latency_benchmark.py
+
+# 2. Leakage-free calibration (calibration split only) and Raw / Threshold-only / Gated evaluation
+python reproducibility/run_calibration_and_gate_eval.py --smoke
+python reproducibility/run_calibration_and_gate_eval.py
+
+# 3. Matched 48-step static tabular baselines (HistGradientBoosting / optional RandomForest)
+python reproducibility/run_static_48step_baseline.py --smoke
+python reproducibility/run_static_48step_baseline.py
+```
+
 ## License and attribution
 
 The project is distributed under PolyForm Noncommercial 1.0.0. Referenced datasets, dependencies and incorporated third-party code retain their own terms; the project license does not grant redistribution rights to those materials.

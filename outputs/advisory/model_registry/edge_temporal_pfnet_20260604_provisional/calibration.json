@@ -1,12 +1,17 @@
 {
-  "area_count": 350,
-  "loading_q": 25.092823863029473,
-  "method": "area_held_out_residual_quantile",
+  "area_count": 364,
+  "checkpoint_sha256": "sha256:86b9e45699b36b553d9927c1c823b1d2a5ad2e6e36d41815081d85abf2f627ae",
+  "fit_split": "calibration",
+  "line_loading_q": 14.79050064086914,
+  "loading_q": 21.01826248168945,
+  "method": "calibration_split_absolute_residual_quantile",
+  "n_loading_residuals_pooled": 553632,
+  "n_sequences": 5767,
   "quantile": 0.95,
-  "row_count": 49152,
-  "source_predictions_hash": "sha256:5341626ce89d150f87d4560b95b22ada173ec0f7e79fae10205ab9260b5117b9",
+  "row_count": 276816,
   "splits": [
-    "test"
+    "calibration"
   ],
-  "voltage_q": 0.02572793960571301
+  "trafo_loading_q": 24.854076862335205,
+  "voltage_q": 0.029316425323486328
 }

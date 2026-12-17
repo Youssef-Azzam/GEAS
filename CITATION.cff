@@ -9,5 +9,5 @@ version: 0.1.0-alpha.1
 date-released: 2026-09-23
 year: 2026
 license: LicenseRef-PolyForm-Noncommercial-1.0.0
-repository-code: "https://github.com/Youssef-Azzam/Grid-EV-Advisory-System-Plus"
+repository-code: "https://github.com/Youssef-Azzam/GEAS"
 abstract: "A modular digital-twin and advisory software system for evaluating EV charging requests against distribution-grid constraints using curated scenarios, surrogate models, safety gates, and optional physics fallback evidence."

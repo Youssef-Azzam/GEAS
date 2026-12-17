@@ -4,13 +4,13 @@
   "artifact_hash": "sha256:86b9e45699b36b553d9927c1c823b1d2a5ad2e6e36d41815081d85abf2f627ae",
   "artifact_uri": "edge_temporal_pfnet_20260604_provisional/edge_temporal_pfnet_best.pt",
   "calibration": {
-    "loading_q": 25.092823863029473,
-    "method": "area_held_out_residual_quantile",
+    "loading_q": 21.01826248168945,
+    "method": "calibration_split_absolute_residual_quantile",
     "ood_method": "area_held_out_support",
-    "uq_method": "area_held_out_residual_quantile",
-    "voltage_q": 0.02572793960571301
+    "uq_method": "calibration_split_absolute_residual_quantile",
+    "voltage_q": 0.029316425323486328
   },
-  "calibration_hash": "sha256:4a90e5d0b64f61984979830f666309f7eb64ba1fb625d62a2f49a4d33642cabf",
+  "calibration_hash": "sha256:8c90c1fe89728efe6f52fe60580fac6004773541004dd7ba9457e82664fed6f5",
   "calibration_uri": "edge_temporal_pfnet_20260604_provisional/calibration.json",
   "checkpoint_metadata": {
     "checkpoint_version": "temporal_torch_v2_resumable",
@@ -107,7 +107,7 @@
   "model_role": "primary_pf",
   "model_tier": "best_start",
   "ood_method": "area_held_out_support",
-  "ood_support_hash": "sha256:315929fe662a76257fe41ffd7c3423d8fa0beec075b5391a61a4b0973cca7d93",
+  "ood_support_hash": "sha256:2c37fe537559bebc18bbbb34e8a33123b86967bb0e12a71cf472dc8bad55bc02",
   "ood_support_uri": "edge_temporal_pfnet_20260604_provisional/ood_support.json",
   "promoted_by": "plan3_existing_evidence",
   "promotion_status": "provisional",
