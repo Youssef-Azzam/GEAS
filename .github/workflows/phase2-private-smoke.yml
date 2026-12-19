@@ -2,13 +2,19 @@ name: GEAS private demo smoke
 
 on:
   workflow_dispatch:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   demo:
-    if: github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.head.ref == 'codex/geas-canonical-phase2')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -20,18 +26,28 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r tools/requirements-restore.txt
+      - name: Check whether the private reader is configured
+        id: reader
+        env:
+          HF_TOKEN: ${{ secrets.GEAS_HF_READ_TOKEN }}
+        run: |
+          if [[ -n "$HF_TOKEN" ]]; then
+            echo 'configured=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Private Demo smoke was skipped because GEAS_HF_READ_TOKEN is unavailable.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Check profile availability before requesting data
         run: python tools/restore_geas_artifacts.py --profile demo --dry-run
       - name: Restore and verify the approved private demo
+        if: steps.reader.outputs.configured == 'true'
         env:
           HF_TOKEN: ${{ secrets.GEAS_HF_READ_TOKEN }}
-          HF_HUB_DISABLE_XET: "1"
         run: |
-          test -n "$HF_TOKEN"
           python -c 'from huggingface_hub import HfApi; assert HfApi().dataset_info("AIsekai/GEAS_Releases").private, "Demo smoke requires the private staging repo"'
           python tools/restore_geas_artifacts.py --profile demo
           python tools/restore_geas_artifacts.py --profile demo --verify-only
       - name: Check restored Final Twin region and scenario data
+        if: steps.reader.outputs.configured == 'true'
         run: |
           python - <<'PY'
           import json
@@ -46,9 +62,11 @@ jobs:
               assert scenarios, "Every indexed demo region must contain a scenario"
           PY
       - name: Start demo services and check HTTP endpoints
+        if: steps.reader.outputs.configured == 'true'
         env:
           POSTGRES_PASSWORD: ci-disposable-local
           ADVISORY_OPF_OVERLAY_MANIFEST_PATH: /workspace/data/project_intelligence/final_twin_opf_overlay_manifest.json
+          COMPOSE_FILE: docker-compose.advisory.yml:docker-compose.restore.yml
         run: |
           docker compose -f docker-compose.advisory.yml -f docker-compose.restore.yml up -d --wait --wait-timeout 240 advisory-api final-twin-support evside-api dashboard
           for url in http://127.0.0.1:8088/health http://127.0.0.1:8088/v1/models/active http://127.0.0.1:8088/v1/snapshots http://127.0.0.1:5178/health http://127.0.0.1:8090/health http://127.0.0.1:4174/; do
@@ -57,7 +75,7 @@ jobs:
           curl --fail --silent --show-error http://127.0.0.1:4174/data/final-twin-v3/region_index.json \
             | cmp - deploy/runtime/final-twin-v3/region_index.json
       - name: Stop demo services
-        if: always()
+        if: always() && steps.reader.outputs.configured == 'true'
         env:
           POSTGRES_PASSWORD: ci-disposable-local
         run: docker compose -f docker-compose.advisory.yml -f docker-compose.restore.yml down
