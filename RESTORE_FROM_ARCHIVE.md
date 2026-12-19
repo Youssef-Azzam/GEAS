@@ -15,3 +15,7 @@ Restore or mount each artifact at the project-relative location declared in `dat
 7. Validate with `docker compose -f docker-compose.advisory.yml config --quiet` before starting services.
 
 The OPF fallback worker is intentionally not part of the default low-RAM startup command.
+
+## Phase 2 profile restore
+
+See the [Phase 2 restore guide](docs/data/PHASE2_RESTORE.md) for versioned profiles and their availability.

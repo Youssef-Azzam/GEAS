@@ -1,0 +1,1502 @@
+{
+  "schema": "geas.artifact_profile_lock.v1",
+  "generated_at_utc": "2026-12-16T01:04:22.027763+00:00",
+  "profile": "demo",
+  "compatible_code_tag": "v2.0.0-alpha.4",
+  "compatible_code_commit": "73af76959c1b0593bd5ea903e756da132992358f",
+  "release_version": "2026-12-16",
+  "remote_repo_id": "AIsekai/GEAS_Releases",
+  "remote_revision": "b5a054e38a2d037fffcb66d8ee35c91550036d12",
+  "access_class": "private_staging_pending_cleanroom_verification",
+  "forbidden_targets": [
+    ".git/",
+    ".github/",
+    "outputs/advisory/model_registry/",
+    "data/processed/os_api/london/places_addressbase_probe/"
+  ],
+  "bundle": {
+    "remote_path": "Releases/v2.0.0-alpha.4/2026-12-16/demo/geas-demo.tar.zst",
+    "format": "tar.zst",
+    "compressed_bytes": 3452365,
+    "sha256": "c48b13bc6fd2870c15c45925383dfe938a962cbb24a44d7cb11395386109af25",
+    "expanded_bytes": 22210893,
+    "member_count": 240,
+    "peak_scratch_bytes_estimate": 92772122
+  },
+  "member_manifest": {
+    "remote_path": "Releases/v2.0.0-alpha.4/2026-12-16/demo/members.jsonl.zst",
+    "format": "jsonl.zst",
+    "bytes": 12582,
+    "sha256": "7049f3f0f17e6b9b1dc9e958e198a3d1a7fcbdc0a97da65b304e2a7559ce2d43",
+    "rows": 240
+  },
+  "closure_verification": {
+    "region_count": 12,
+    "scenario_count": 12,
+    "class_distribution": {
+      "NEAR": 5,
+      "SAFE": 7
+    },
+    "copied_scenario_payload_files": 12,
+    "missing_references": 0,
+    "passed": true
+  },
+  "checkpoint_opcode_audits": [
+    {
+      "file": "maskable_ppo_feeder_station_selector.zip",
+      "sha256": "29e31a89c372721efb48e2a5a38c65650c0c57c9d280198279733ed9e8e0b5d3",
+      "bytes": 3609626,
+      "streams_scanned": 3,
+      "globals_count": 3,
+      "globals_sample": [
+        "collections.OrderedDict",
+        "torch.FloatStorage",
+        "torch._utils._rebuild_tensor_v2"
+      ],
+      "unsafe_globals": [],
+      "passed": true
+    }
+  ],
+  "members": [
+    {
+      "destination_path": "data/digital_twin_outputs/hf_downloads/intake_registry/dashboard_v3_latest_area_source_policy.csv",
+      "bytes": 3058956,
+      "sha256": "478015695a97c0282bbecb0454ac0eccb2167801bac8da62f40c34808c455237",
+      "transformed": false
+    },
+    {
+      "destination_path": "data/project_intelligence/final_twin_advisory_snapshot_bridge.json",
+      "bytes": 2305369,
+      "sha256": "860324fd8f658d9a3b817350b4fb725942b9c6af3aa1f98f99f38837a84577fc",
+      "transformed": false
+    },
+    {
+      "destination_path": "data/project_intelligence/final_twin_evside_action_crosswalk.csv",
+      "bytes": 24206,
+      "sha256": "926fedd9ab4b0dc783eaed709e8536e753ebce33e060ee2a179c4bfc002ba47b",
+      "transformed": false
+    },
+    {
+      "destination_path": "data/project_intelligence/final_twin_opf_overlay_manifest.json",
+      "bytes": 584210,
+      "sha256": "83024362faaab8344718b54676ddeef9c9140671edf087c4db701ec5d54ba48a",
+      "transformed": false
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/manifest.json",
+      "bytes": 1188,
+      "sha256": "27ee63bb2a2faecdef035a84e86a1bd0f3476c900cf7354dc5ca19d0e7cb4322",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/region_index.json",
+      "bytes": 14998,
+      "sha256": "b3cbfffa03bc225c86be21f98349fff0e86f5403f7315bf965bcb4083517ff9a",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006019/area-detail.json.gz",
+      "bytes": 17112,
+      "sha256": "8707c3123f8ab3691dc80825cd041154df23c55ef1d93c7c7e41bdc43812b01d",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006019/assets.json",
+      "bytes": 10170,
+      "sha256": "ccb7ed92aeb93e869972ed4c73fa9e853c8a8d3ae1e2d27dd5c027fe23996ea0",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006019/cables.json",
+      "bytes": 85245,
+      "sha256": "e1101d08812335d9ba18dfa9184b7c21eb8dacbe5c0965583024e653799dc34e",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006019/edges.json",
+      "bytes": 87898,
+      "sha256": "9cde094c99bd9c1eb76056fddaa267491b30b9a0eddb19d46dfbf3419b784c40",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006019/gnn.json",
+      "bytes": 262,
+      "sha256": "9d7c8b3bd7fd4a4090f04bdb7d74905f85e555d009ec425e974e8cd0111fe540",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006019/loads.json",
+      "bytes": 166,
+      "sha256": "c80bce2de0b4a2bffe36123e08185d6fab8493e8cc802c756c5779c3f4528a41",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006019/nodes.json",
+      "bytes": 42890,
+      "sha256": "1844ae58d09c25feb790a8c5e07dfabbea0b1685cfcf630c2da296e7e87ad8de",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006019/scenario-loads/README.json",
+      "bytes": 314,
+      "sha256": "6c70b53ca297273b88255c9d5894238f6aef82dcbe01c164513fbe8ea6e55e5b",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006019/scenarios.json",
+      "bytes": 3109,
+      "sha256": "d6ab4c9a7acdb42640bad04395ff0f8de12fb12d79635ec0f6eef1482c16252c",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006019/transformers.json",
+      "bytes": 2654,
+      "sha256": "b1c6cce42e493942085b8abc596f580a01b65e508f688ec6d3562b6303610442",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006019/validation.json",
+      "bytes": 5253,
+      "sha256": "6cf70843ce252dca04332d74c3975124580c9baf975c7259a2b5d5b90c285732",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006024/area-detail.json.gz",
+      "bytes": 24138,
+      "sha256": "06e6bb2eb0d54edd4643d72b9fc0b0043545bc5bdf9baaaf1d86b6376e5666f2",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006024/assets.json",
+      "bytes": 8129,
+      "sha256": "13d0f78f6550a3d7e8e45d980b145f19fcdbfcdc5f31fc3a65c6ba27009630a6",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006024/cables.json",
+      "bytes": 224027,
+      "sha256": "76f88fc4bbd3999146f31a62675288a78596fbfb2038456614628d6dee014888",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006024/edges.json",
+      "bytes": 226693,
+      "sha256": "437baa778f4daf507f4aa26a98dfa4720429b5d763cb1daba2b11faae6a48f13",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006024/gnn.json",
+      "bytes": 262,
+      "sha256": "9d7c8b3bd7fd4a4090f04bdb7d74905f85e555d009ec425e974e8cd0111fe540",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006024/loads.json",
+      "bytes": 166,
+      "sha256": "c80bce2de0b4a2bffe36123e08185d6fab8493e8cc802c756c5779c3f4528a41",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006024/nodes.json",
+      "bytes": 108966,
+      "sha256": "f053be012912dc36436509da15408b48978fab7822d37ff40ed4d91f9599f977",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006024/scenario-loads/README.json",
+      "bytes": 314,
+      "sha256": "a8d9e4bda9fbcc3df6ab3ffcf9b66d88dd1e7f614746ee0f34634050924d96e0",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006024/scenarios.json",
+      "bytes": 3127,
+      "sha256": "cd7eac6d45a8bf906ba9104adfb1ec1e0ac25785549b5ce8042394562eafee4d",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006024/transformers.json",
+      "bytes": 2667,
+      "sha256": "be0f11dbae8b15f1976e3be7a0292a550617da8386e58e9537811cd7b4a48409",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006024/validation.json",
+      "bytes": 5096,
+      "sha256": "3fb1740d09d8032476ecc2963fa8dfb1f1406aeb22e79ddc7bfff7836f975276",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006071/area-detail.json.gz",
+      "bytes": 34519,
+      "sha256": "6f67091cd8f87265a42a0b669dda8edeb8b3e74421b2cb71c4e533b3eeb20664",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006071/assets.json",
+      "bytes": 6106,
+      "sha256": "4062bbaed6370eab761b353ed78997f3ce6b13aa467ab7ad3463cb67171d8537",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006071/cables.json",
+      "bytes": 451442,
+      "sha256": "ad9d028f975b630679d0d032139621af17ca02e96bf599cb3c934e65167958a0",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006071/edges.json",
+      "bytes": 454108,
+      "sha256": "c4b57c3a1898bc22c6a4389ad4c796526c7c317830fa168c265662117c1a2633",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006071/gnn.json",
+      "bytes": 262,
+      "sha256": "9d7c8b3bd7fd4a4090f04bdb7d74905f85e555d009ec425e974e8cd0111fe540",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006071/loads.json",
+      "bytes": 166,
+      "sha256": "c80bce2de0b4a2bffe36123e08185d6fab8493e8cc802c756c5779c3f4528a41",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006071/nodes.json",
+      "bytes": 219610,
+      "sha256": "f458edf7155c6351c8755ec934880f688774f5d33b8eceb3387cc643ba60fea9",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006071/scenario-loads/README.json",
+      "bytes": 314,
+      "sha256": "612f758513e7009ca98eaa902d94ef30ef32f86b2c380ea1b067df2b177ca8b4",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006071/scenarios.json",
+      "bytes": 3120,
+      "sha256": "466a3cd25d13af404c95352360b9198eeac51d83da472376805bb4c9915c29de",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006071/transformers.json",
+      "bytes": 2667,
+      "sha256": "5ab528f6e130d4ceea6250cba527173749223f6024ea96926dc40c27cc99a585",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006071/validation.json",
+      "bytes": 5112,
+      "sha256": "87adb040458149ff8b25262539cf850745ed911c065fdb512afa11377fc5b614",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006091/area-detail.json.gz",
+      "bytes": 29658,
+      "sha256": "a956b8a4d3f083df0f86d7924f40ee809f9b87e9a15ee9f05d7684e7296539a4",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006091/assets.json",
+      "bytes": 14246,
+      "sha256": "dd74340936010cc8edf132bc76455b84e6f8a9f4adb7dd00a2f7d5866ea67fd3",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006091/cables.json",
+      "bytes": 359159,
+      "sha256": "55202399df166a3e9d594ff4f5c7e2c172cf3256b9f7840bf0741bfc9ea30833",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006091/edges.json",
+      "bytes": 361813,
+      "sha256": "7fce1f72c707a87ca1fcc8afa68681846f2e2e634afe944f2da59108136c69af",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006091/gnn.json",
+      "bytes": 262,
+      "sha256": "9d7c8b3bd7fd4a4090f04bdb7d74905f85e555d009ec425e974e8cd0111fe540",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006091/loads.json",
+      "bytes": 166,
+      "sha256": "c80bce2de0b4a2bffe36123e08185d6fab8493e8cc802c756c5779c3f4528a41",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006091/nodes.json",
+      "bytes": 173093,
+      "sha256": "ac099601a6946e00e65607df34a09973fc7a7ef9ec02ab5c41fda8af850dc2e0",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006091/scenario-loads/README.json",
+      "bytes": 314,
+      "sha256": "3c99fd223ab4b96912ced2ef6a145ceaab7ccc2b9e1ba7af1b535306a16e00ac",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006091/scenarios.json",
+      "bytes": 3094,
+      "sha256": "820dcfc03be70fd97a328fd5a9ef53831cbbe046d6f648c9e56ab38cccff147b",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006091/transformers.json",
+      "bytes": 2655,
+      "sha256": "acf44c3209ff445d6838697075065ed5f14eaaff81af93a09cc1cab771b8c9bf",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006091/validation.json",
+      "bytes": 5261,
+      "sha256": "5e9c1eb866939bc2647052cf84975f8f266d6d7717147115126eb745d78e853f",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006101/area-detail.json.gz",
+      "bytes": 20491,
+      "sha256": "ddb243d9bf2c5b1d77f15c54fd9259c7412edd63df760c565033b0f3f6e6ce25",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006101/assets.json",
+      "bytes": 10172,
+      "sha256": "e41365109b09df922a5a0646d6585dc8860b585b1d476da3c27084270545aec4",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006101/cables.json",
+      "bytes": 172681,
+      "sha256": "080b9f5f8eec79e452ce71fc390720f97ea11d166b47951845d17da9e46b6f3c",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006101/edges.json",
+      "bytes": 175338,
+      "sha256": "2843de5337e84d3bfed56ac4e135d976fdee19887557c29d3c613c6a528a7cc9",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006101/gnn.json",
+      "bytes": 262,
+      "sha256": "9d7c8b3bd7fd4a4090f04bdb7d74905f85e555d009ec425e974e8cd0111fe540",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006101/loads.json",
+      "bytes": 166,
+      "sha256": "c80bce2de0b4a2bffe36123e08185d6fab8493e8cc802c756c5779c3f4528a41",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006101/nodes.json",
+      "bytes": 83396,
+      "sha256": "612f626aa92e6b831c9fed127d823a80b200e3e9e72edcd1583b45f62288e4ef",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006101/scenario-loads/README.json",
+      "bytes": 314,
+      "sha256": "bd6ed05b027bd603c8f4ee1702779499c221012f6bf0c0b51ed27e883e507802",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006101/scenarios.json",
+      "bytes": 3153,
+      "sha256": "85664e8195118d3e3d9699e6fbd169c0145eed03087a4968a1c8d17315c29b9b",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006101/transformers.json",
+      "bytes": 2658,
+      "sha256": "8b3b8a24fa20b1c8f45f66680ebbf5dc708753776f78dd15de11c23d35ea9800",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006101/validation.json",
+      "bytes": 5077,
+      "sha256": "d9d689e059c2e2b52e74a0826296bedfdd59b51122d12d88d55f7abc277e3120",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006109/area-detail.json.gz",
+      "bytes": 19536,
+      "sha256": "11de49fca95ee05844f889b0d7dd37ecd6365d0cf66be1bae45f5f5b5dcb7f74",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006109/assets.json",
+      "bytes": 8140,
+      "sha256": "29671f98a8f2c535b11f36b554f1ee07a8554e2158c657c81fbe64733a92fc6e",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006109/cables.json",
+      "bytes": 148985,
+      "sha256": "b130256c0efecd9641f1224f4efc79ae842e3742b9c233a689d4b4f08a51cbe4",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006109/edges.json",
+      "bytes": 151649,
+      "sha256": "4b9870e97e4728e603f179bd9ec5bbb78e64117d4855fd463129ff88da728bec",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006109/gnn.json",
+      "bytes": 262,
+      "sha256": "9d7c8b3bd7fd4a4090f04bdb7d74905f85e555d009ec425e974e8cd0111fe540",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006109/loads.json",
+      "bytes": 166,
+      "sha256": "c80bce2de0b4a2bffe36123e08185d6fab8493e8cc802c756c5779c3f4528a41",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006109/nodes.json",
+      "bytes": 73008,
+      "sha256": "bc05b33d331827bf58c854a7cde235ea584531b27beac49d37e588f4b1cbe2f7",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006109/scenario-loads/README.json",
+      "bytes": 314,
+      "sha256": "593975dae2d8e964dd78452b957e49da7acec4e35ba8f0c4a0854d358bae92d3",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006109/scenarios.json",
+      "bytes": 3074,
+      "sha256": "bc6b739152ab4bd1f67852175a52933ac97185afe9ff6d88f775f397e22e21f2",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006109/transformers.json",
+      "bytes": 2665,
+      "sha256": "a450b2cc0e862d6577122044c1d29f6390957f02664137a28cadc1c249339262",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006109/validation.json",
+      "bytes": 5107,
+      "sha256": "64e33394d577904810b7404c7430a2dd15b4cb02712ef7bf9114f5afc6eab195",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006111/area-detail.json.gz",
+      "bytes": 41860,
+      "sha256": "b48522fcb8923cbe770882a5ff80e9f3821ef9779b86fea2d1fa5aa55038bfad",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006111/assets.json",
+      "bytes": 23099,
+      "sha256": "58caf35f4282f545b91bb5a0a097d9fd2f59fc6be462c6da9dcdbf9d997f2c27",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006111/cables.json",
+      "bytes": 624303,
+      "sha256": "e94fa20d8a49bb8a1f41b0ec23a746d2b21d34398222df7e96e92dbf933db716",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006111/edges.json",
+      "bytes": 627033,
+      "sha256": "705d8e8cafe841561c2fca5d61c0c51b3f68fb81f12414fa71a8555682f78516",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006111/gnn.json",
+      "bytes": 262,
+      "sha256": "9d7c8b3bd7fd4a4090f04bdb7d74905f85e555d009ec425e974e8cd0111fe540",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006111/loads.json",
+      "bytes": 166,
+      "sha256": "c80bce2de0b4a2bffe36123e08185d6fab8493e8cc802c756c5779c3f4528a41",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006111/nodes.json",
+      "bytes": 303321,
+      "sha256": "006550c6ccf328eea48499cb08494a1becd04befc9e033178e92ba3a520c6f60",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006111/scenario-loads/README.json",
+      "bytes": 314,
+      "sha256": "8eee27dd2adf8ac392c592bbe4a0138cee493d412a3449f107594514ce99b8d1",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006111/scenarios.json",
+      "bytes": 3131,
+      "sha256": "3bd357a70830c6f55046828fec21574979c66c91300b15fe24edb51215ecb0a4",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006111/transformers.json",
+      "bytes": 2731,
+      "sha256": "6f5c6d4e6a3f76d34a12412b1c9ed61195d3b3bba7f84a20aaaece44c0a9b2d9",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006111/validation.json",
+      "bytes": 5300,
+      "sha256": "0ea244a3a97239f26c29cf783b91dadf379ff1855870f967172510de630c4866",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006115/area-detail.json.gz",
+      "bytes": 26882,
+      "sha256": "fa9347d18e129544e4430955fcfef34e70ca36fe2ebf181f67631c2e2e25da7b",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006115/assets.json",
+      "bytes": 6299,
+      "sha256": "1c49dadf2ee6cff0d5127f6fb12083eb4b6c8efff2a2d5e2346b329fa1ba118c",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006115/cables.json",
+      "bytes": 327802,
+      "sha256": "33aa78a90bcef87eadd388c128091bcbfe3ddfc2d0bb836513fb2ad12685e321",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006115/edges.json",
+      "bytes": 330533,
+      "sha256": "589640fafaac34defd70afb18ac6b636d389787dc23dc4085ed242df53182020",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006115/gnn.json",
+      "bytes": 262,
+      "sha256": "9d7c8b3bd7fd4a4090f04bdb7d74905f85e555d009ec425e974e8cd0111fe540",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006115/loads.json",
+      "bytes": 166,
+      "sha256": "c80bce2de0b4a2bffe36123e08185d6fab8493e8cc802c756c5779c3f4528a41",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006115/nodes.json",
+      "bytes": 160288,
+      "sha256": "0a474c5077014f755c0ddcd40734dff3facfa3d6ad0311d00ecc84cc6eafb929",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006115/scenario-loads/README.json",
+      "bytes": 314,
+      "sha256": "c5895d9143785d55cfa684ef04ce0c280c8bac839425e2d97b05398e673ec185",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006115/scenarios.json",
+      "bytes": 3119,
+      "sha256": "09e85a09edf8dbe751d7df11427d2751c680025714f26b8bdfef2c53ced2476c",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006115/transformers.json",
+      "bytes": 2732,
+      "sha256": "135857841c5c0763f65ad5d378d81ee7a92b68883b66cb00bd84a7659995c4ac",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006115/validation.json",
+      "bytes": 5055,
+      "sha256": "4e7054628502db1118ac9793d2ba27080a1a13081a973db62b822b502c7d7810",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006130/area-detail.json.gz",
+      "bytes": 27707,
+      "sha256": "38bc3cc610b27388236ad6afe417d3c02871d8778d1410793cbe6adc74284366",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006130/assets.json",
+      "bytes": 14682,
+      "sha256": "0363d82a70e399ae7e4bc726cc42036e87ab3b2b1aa0ea67ba5b4e9c902511fa",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006130/cables.json",
+      "bytes": 306929,
+      "sha256": "fa6b0c0cf7dc75b310f29f5730d1491b3595ce5a17007509715e6625cfbab09a",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006130/edges.json",
+      "bytes": 309644,
+      "sha256": "46da1bdd798600a9ffe30a44a5fcb7f171a7c7707d15f76a729d34009c42e55f",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006130/gnn.json",
+      "bytes": 262,
+      "sha256": "9d7c8b3bd7fd4a4090f04bdb7d74905f85e555d009ec425e974e8cd0111fe540",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006130/loads.json",
+      "bytes": 166,
+      "sha256": "c80bce2de0b4a2bffe36123e08185d6fab8493e8cc802c756c5779c3f4528a41",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006130/nodes.json",
+      "bytes": 148627,
+      "sha256": "ac36dbd9c0e73ea308c19093f24cff44e7f1b915305559b8e138648dfa5b02d0",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006130/scenario-loads/README.json",
+      "bytes": 314,
+      "sha256": "5e4ae05e67112b83cc7c4d4aee6046f8098718e329bccdb86b21ff6d54cc030b",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006130/scenarios.json",
+      "bytes": 3216,
+      "sha256": "8e4bfff6664e9818c85e0b058f65d04955a41bb4f0cac12152632e1be8c7c3ab",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006130/transformers.json",
+      "bytes": 2716,
+      "sha256": "3fd09292a18b980cdafa97700a22ff95d31a8dd2d31611fca947a83254f1075a",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006130/validation.json",
+      "bytes": 5252,
+      "sha256": "481a0e9e6fa92c91c53d7854a44d456615b3fe5b335658c274168695bcf4b8d4",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006160/area-detail.json.gz",
+      "bytes": 23957,
+      "sha256": "5ab46d5229912522f15bf9352807f3088df247cc9b42b89376abdd75607bd221",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006160/assets.json",
+      "bytes": 8390,
+      "sha256": "90acee09cb549a0862638d264fdb6749f0a258ea23a25e8100750b2d3005cfd7",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006160/cables.json",
+      "bytes": 246940,
+      "sha256": "e56736cba42cb358715948501e1dec2148fc6ede074b50d35a13cfd9e1ede764",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006160/edges.json",
+      "bytes": 249673,
+      "sha256": "2cbbcd289a8c616336c86dfafa620263427512746e028b5bb2d62d0bd2bf77a1",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006160/gnn.json",
+      "bytes": 262,
+      "sha256": "9d7c8b3bd7fd4a4090f04bdb7d74905f85e555d009ec425e974e8cd0111fe540",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006160/loads.json",
+      "bytes": 166,
+      "sha256": "c80bce2de0b4a2bffe36123e08185d6fab8493e8cc802c756c5779c3f4528a41",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006160/nodes.json",
+      "bytes": 119153,
+      "sha256": "c19d521b5976eedf2a44a60018c265bb509930ad4d1fdfdb932a706613ab7bb5",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006160/scenario-loads/README.json",
+      "bytes": 314,
+      "sha256": "75ce46cf1070c766b2ebfe059b13f9cbc1a81c9769224af6424b06cc7fa6debb",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006160/scenarios.json",
+      "bytes": 3094,
+      "sha256": "ca6c8a411f014276867872fcd285d35c9809814afd48f818772d4418dc01311a",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006160/transformers.json",
+      "bytes": 2734,
+      "sha256": "f1b745451ef582af78b378ec3769014112d244b141ab80d78dbaa4eb1f5ce75a",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006160/validation.json",
+      "bytes": 5109,
+      "sha256": "d615ec0e0ea8d57ac340521c02003be94163a91ae4bd1ca4ad2acab6e67964e7",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006162/area-detail.json.gz",
+      "bytes": 20423,
+      "sha256": "0eb48d34a48f0496b1a3074ee983e8a2babebe91d8f4eae5f6734e5a48033af1",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006162/assets.json",
+      "bytes": 6294,
+      "sha256": "0d2070dd2dba5b0b27b27f05cd9f5624f2c3b17022b9aa214e9d778b91950afe",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006162/cables.json",
+      "bytes": 163300,
+      "sha256": "a7071d1515bf59d7e46cd6ffcd7e19245159b0cb32401f55048746668a60c821",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006162/edges.json",
+      "bytes": 166025,
+      "sha256": "b1a99fbdecfe72bd8d0dae7ef3d76768ecfbe277e461148553c452caec32a588",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006162/gnn.json",
+      "bytes": 262,
+      "sha256": "9d7c8b3bd7fd4a4090f04bdb7d74905f85e555d009ec425e974e8cd0111fe540",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006162/loads.json",
+      "bytes": 166,
+      "sha256": "c80bce2de0b4a2bffe36123e08185d6fab8493e8cc802c756c5779c3f4528a41",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006162/nodes.json",
+      "bytes": 79904,
+      "sha256": "d2c91058601cd391c29b50c5c6a7021408426263c9911974e8bd9979b038c2e6",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006162/scenario-loads/README.json",
+      "bytes": 314,
+      "sha256": "0f5ab5f74a51b039290fc463e184c728a5bcbcf1a8fdf33a853c28afd95b0eef",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006162/scenarios.json",
+      "bytes": 3116,
+      "sha256": "8491fa2c1db741d98616663e5ee690bae3e075c4ba7483f2c7861c2c51db9fca",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006162/transformers.json",
+      "bytes": 2726,
+      "sha256": "d2a696416d65d2ff7528d05d497fbf18b61981a4d84d7ed86269d2655b68f04e",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006162/validation.json",
+      "bytes": 5147,
+      "sha256": "4d1be218e79787148f2fc22ead3900822e4e20bdecff2db6d47f5bebc2e9265c",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006166/area-detail.json.gz",
+      "bytes": 25079,
+      "sha256": "708a2c8d08dd0323dd2108d666674e1e124389c8b8e5a5ddda10149989da6f30",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006166/assets.json",
+      "bytes": 16790,
+      "sha256": "dabf043d54b5f7528d649572702fef9f2bffecd4703337089637a4cd6ef05663",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006166/cables.json",
+      "bytes": 260975,
+      "sha256": "ccde88146b0fb0fe6b536a92461e0760b2a2b7125917a7e2518b7270aa465753",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006166/edges.json",
+      "bytes": 263691,
+      "sha256": "953803f99d2441c3cf7583d52b1fe63e53e385236a61b039dca7b5fa193ec07d",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006166/gnn.json",
+      "bytes": 262,
+      "sha256": "9d7c8b3bd7fd4a4090f04bdb7d74905f85e555d009ec425e974e8cd0111fe540",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006166/loads.json",
+      "bytes": 166,
+      "sha256": "c80bce2de0b4a2bffe36123e08185d6fab8493e8cc802c756c5779c3f4528a41",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006166/nodes.json",
+      "bytes": 125682,
+      "sha256": "d3e0e3d3bf807d374bf2d41cba1477abd6371d0ebade1109eecd988e5ec72641",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006166/scenario-loads/README.json",
+      "bytes": 314,
+      "sha256": "7056918b15c90d54447879e0938adafe394f9ceffe8f6164ea344b41682995a2",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006166/scenarios.json",
+      "bytes": 3214,
+      "sha256": "d209b3c945f7d2d69403d27811c8fcd39acbaa5268e10a81e00f5201e1121b8c",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006166/transformers.json",
+      "bytes": 2717,
+      "sha256": "f0994d9a8e7879fa50b8c36c2ffb50f0ef881ffc2011a4ac2a825fb4b3f3c427",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/regions/phase3_9_secondary_area_LPN-S000000006166/validation.json",
+      "bytes": 5238,
+      "sha256": "301708685d0fc6535a393f56b7fa89c43ed09be5ca4de7f1f9989e9569931dda",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/scenario_index.json",
+      "bytes": 37534,
+      "sha256": "1553d137c34d964f3b162a0d591db522527f61327f3bb9e6b85e2d729bc4006d",
+      "transformed": true
+    },
+    {
+      "destination_path": "deploy/runtime/final-twin-v3/summary.json",
+      "bytes": 5189,
+      "sha256": "e3ad383830524cf00afe49805dc91b5e8f8e52a54ba51ec61f7dc27f35c784a7",
+      "transformed": true
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/00ae1ea27c34c764a0b089cd/b4f222974eb5909ec4c6c1ba51dc3c51cf18e298fa7655d27945f017f7d1fb3c.json",
+      "bytes": 34901,
+      "sha256": "b4f222974eb5909ec4c6c1ba51dc3c51cf18e298fa7655d27945f017f7d1fb3c",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/02609054318d9258852d9976/400d395912c6dc38936d8b294693859fb92079fae9d48e752c701bc72896b7fc.json",
+      "bytes": 34920,
+      "sha256": "400d395912c6dc38936d8b294693859fb92079fae9d48e752c701bc72896b7fc",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/07418be38f579c1e2c77098c/4a873cc485304950f57397b987f47a1a132fe2eb81ab906c8fb7d22d3e7ae688.json",
+      "bytes": 34615,
+      "sha256": "4a873cc485304950f57397b987f47a1a132fe2eb81ab906c8fb7d22d3e7ae688",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/0864fe32108abfeb59ea07f6/2cc1ec7a7b8574c9559c393364a0f13b3946ad0b19b94d740aff73bc0a9d4f74.json",
+      "bytes": 34788,
+      "sha256": "2cc1ec7a7b8574c9559c393364a0f13b3946ad0b19b94d740aff73bc0a9d4f74",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/0a155ac50bdf99dd7e5a9904/a114dfb31a91cb7157664a9d12f7bc86eb7549ff32d03d362495b8e2904ab0ca.json",
+      "bytes": 34915,
+      "sha256": "a114dfb31a91cb7157664a9d12f7bc86eb7549ff32d03d362495b8e2904ab0ca",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/10e58a890ceedda4634cb12e/869a5ae29f8e7b7a7e9517c58db22bb65afe560de2530180904922b90a379a18.json",
+      "bytes": 34879,
+      "sha256": "869a5ae29f8e7b7a7e9517c58db22bb65afe560de2530180904922b90a379a18",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/117894ad883355e76d6d774c/6f170eddb6c58199efd50b4a691d13c8c3f1e0f9a04e9d4a6a22f58d862ab0e3.json",
+      "bytes": 35173,
+      "sha256": "6f170eddb6c58199efd50b4a691d13c8c3f1e0f9a04e9d4a6a22f58d862ab0e3",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/1361d33f3b6c38a76c327a2b/c0ff7de1a7d76123691c5f5f87768e94ad3cefe8da80ed97ccfc28239cc24349.json",
+      "bytes": 34945,
+      "sha256": "c0ff7de1a7d76123691c5f5f87768e94ad3cefe8da80ed97ccfc28239cc24349",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/161f802052c920ebf7a65cf4/25bad2f89bd4e7784d28303701e7f44724c07becb12657274d5139563006558a.json",
+      "bytes": 34943,
+      "sha256": "25bad2f89bd4e7784d28303701e7f44724c07becb12657274d5139563006558a",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/2066b1d549d3ba037f4850a5/1514e3773ad88933d54016904bb58d4aad02b0c741958ced23576415b72d46ee.json",
+      "bytes": 34465,
+      "sha256": "1514e3773ad88933d54016904bb58d4aad02b0c741958ced23576415b72d46ee",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/29714491bef612e92b9afecd/11029687eaa0ae48f7aef38a3d4bfe34eda813a7a0d1f97482d25837365909ac.json",
+      "bytes": 34885,
+      "sha256": "11029687eaa0ae48f7aef38a3d4bfe34eda813a7a0d1f97482d25837365909ac",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/2e6f554586e055fd47f3446b/98e2a33bbc7dda76e90bbc07923019006c42615bcbda4849398d96b4124c9f6c.json",
+      "bytes": 34936,
+      "sha256": "98e2a33bbc7dda76e90bbc07923019006c42615bcbda4849398d96b4124c9f6c",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/4062fd4124f0f58534ff40c0/dd29fe87cfee88cb1e4a4a9a962ad1c6fcec7d8318a7ac7b77fdb211366c6237.json",
+      "bytes": 34849,
+      "sha256": "dd29fe87cfee88cb1e4a4a9a962ad1c6fcec7d8318a7ac7b77fdb211366c6237",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/45ef1dcd5bd43aed7864ecac/a609351d5ea78f1128450e95ed4ccd4436d7821af960c5aa741f30d2f7b9a585.json",
+      "bytes": 34841,
+      "sha256": "a609351d5ea78f1128450e95ed4ccd4436d7821af960c5aa741f30d2f7b9a585",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/47ff21c7134cd9bab31862c9/21711823491418bb034154065600e113acd01eaae5c48996718085b7b37c2ab7.json",
+      "bytes": 34873,
+      "sha256": "21711823491418bb034154065600e113acd01eaae5c48996718085b7b37c2ab7",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/4a10553e43fa882c570afe68/34a8db3a56b7e899e78f1823436f89c496315118ca2062b6e634064c872a2fb9.json",
+      "bytes": 34917,
+      "sha256": "34a8db3a56b7e899e78f1823436f89c496315118ca2062b6e634064c872a2fb9",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/524ef2fb75d7465f263048fb/5e52f844556f5113a2835a2c9be1610777801e907b0b02ba1cb39f643f18f4fc.json",
+      "bytes": 34912,
+      "sha256": "5e52f844556f5113a2835a2c9be1610777801e907b0b02ba1cb39f643f18f4fc",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/52d1a4c1c36fb7c3d0ad222a/82fb9fcd817724cb513eecb0d073ae3f56b8301cac90aa4a7caa6a40459441e6.json",
+      "bytes": 35169,
+      "sha256": "82fb9fcd817724cb513eecb0d073ae3f56b8301cac90aa4a7caa6a40459441e6",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/53410b5dabbe701d60f96e71/00114781d23a390c20af9be068d24dba87db4892029d918f39a4414b5d1eab60.json",
+      "bytes": 34439,
+      "sha256": "00114781d23a390c20af9be068d24dba87db4892029d918f39a4414b5d1eab60",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/598b74dd6e470da9f78f6006/62e6857d3cd91e8c5c1514295fbf6820f37f6e5f1c4c66abf0c001933af85155.json",
+      "bytes": 35167,
+      "sha256": "62e6857d3cd91e8c5c1514295fbf6820f37f6e5f1c4c66abf0c001933af85155",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/70471d896ee8a7adc3f29f22/1c99b6a2670e89c075f785723be0f7adb2dfcc2178b94199abbbc7d2f2ee24f0.json",
+      "bytes": 35010,
+      "sha256": "1c99b6a2670e89c075f785723be0f7adb2dfcc2178b94199abbbc7d2f2ee24f0",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/7be01dc5cb5cdd071bc2ef0f/5422b9cf87b8301b536926fe3d58a34135e0e4f7e13546697e779da42c4350cc.json",
+      "bytes": 34912,
+      "sha256": "5422b9cf87b8301b536926fe3d58a34135e0e4f7e13546697e779da42c4350cc",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/8c4dc5ce18ca098ab1b941da/a68faba1c81ab35a9debc75340fe33d73eb49fad1bd767fcdde025bec634b5df.json",
+      "bytes": 34853,
+      "sha256": "a68faba1c81ab35a9debc75340fe33d73eb49fad1bd767fcdde025bec634b5df",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/8f62a51174560602df3d5583/b768b9ded2e159f9c89b2d9b3d0a27e0ebe4e0c8f85b06a1d38b13a3a0b98726.json",
+      "bytes": 35151,
+      "sha256": "b768b9ded2e159f9c89b2d9b3d0a27e0ebe4e0c8f85b06a1d38b13a3a0b98726",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/9035be0bc845463fb5604b61/ac5bdd1ff157e46606da7e53e68dbd1dfe07d314d4a3e1cb591ecdeaa7b36ded.json",
+      "bytes": 34927,
+      "sha256": "ac5bdd1ff157e46606da7e53e68dbd1dfe07d314d4a3e1cb591ecdeaa7b36ded",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/90a25bc073cb203659a65199/4e4520c2764794e77f38e91b0a045bc3a55bbc991cad5d5152bbb4ca6cf67e7c.json",
+      "bytes": 34923,
+      "sha256": "4e4520c2764794e77f38e91b0a045bc3a55bbc991cad5d5152bbb4ca6cf67e7c",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/96154bb5097acb47a8bed0bc/3eed5a970aff69924872971a83805e4a9906c07682e3fa2670f7094035417707.json",
+      "bytes": 34834,
+      "sha256": "3eed5a970aff69924872971a83805e4a9906c07682e3fa2670f7094035417707",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/a1eca1994db491138223d663/e5b9faa8fc68f1728b6ae572d44f6b6f26c0cfa6619f60086f8902ea3cecb00c.json",
+      "bytes": 34798,
+      "sha256": "e5b9faa8fc68f1728b6ae572d44f6b6f26c0cfa6619f60086f8902ea3cecb00c",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/ac203718c123a2107a243a6b/540af49a242258b996a48174df3e76cbc3be7ccec3de91aa0f939c4a4516b18e.json",
+      "bytes": 34914,
+      "sha256": "540af49a242258b996a48174df3e76cbc3be7ccec3de91aa0f939c4a4516b18e",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/ad5930d417546db5784d0423/e4541f5998fe29b818e0113a2785c6d8acfdda4f9fd8bf083bbff2a2a28bcb08.json",
+      "bytes": 35164,
+      "sha256": "e4541f5998fe29b818e0113a2785c6d8acfdda4f9fd8bf083bbff2a2a28bcb08",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/aed275da885fb950f0bdddd3/0d4cd8b9c92c0959d4a70fd41c5d3c3e8c3bf883387e1e7683a3d0b7667c055c.json",
+      "bytes": 34843,
+      "sha256": "0d4cd8b9c92c0959d4a70fd41c5d3c3e8c3bf883387e1e7683a3d0b7667c055c",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/af25cf595f3b3983f24e4bb2/dede0f8f5126d657cb0a459ff311ed44a16ea7bd798b262d85886201d0c6c8a2.json",
+      "bytes": 34835,
+      "sha256": "dede0f8f5126d657cb0a459ff311ed44a16ea7bd798b262d85886201d0c6c8a2",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/b2a3d1c5a896b974bcde07bd/e7619b4fac1327ade744aa6baa240a4f152d78fcc48cc4a7d6f1a388da929adf.json",
+      "bytes": 34832,
+      "sha256": "e7619b4fac1327ade744aa6baa240a4f152d78fcc48cc4a7d6f1a388da929adf",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/b2ab5d612121f016292b0913/c3b27953b5250f6493bdf1e374c20f168cd5d8052c7fbe70d9d2642ce2d54791.json",
+      "bytes": 34602,
+      "sha256": "c3b27953b5250f6493bdf1e374c20f168cd5d8052c7fbe70d9d2642ce2d54791",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/c025b764f89a53b356df3c93/737382d0f321ffa143fa670cfb33c1689f595ae2fb166ac92c5809fbe336dd4f.json",
+      "bytes": 34928,
+      "sha256": "737382d0f321ffa143fa670cfb33c1689f595ae2fb166ac92c5809fbe336dd4f",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/c53a244edd4cfd75356443ce/70f391636a17c44efeabd274678ee11557393fc12cd139ff657738f1b54678b4.json",
+      "bytes": 34907,
+      "sha256": "70f391636a17c44efeabd274678ee11557393fc12cd139ff657738f1b54678b4",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/cd22b2e74489831e477f56b6/5be75f272d7078387ede1c0c8fa34410edcf1cecf7bf14537ef0dfd2c6b29f42.json",
+      "bytes": 34956,
+      "sha256": "5be75f272d7078387ede1c0c8fa34410edcf1cecf7bf14537ef0dfd2c6b29f42",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/d65eb035644f1aff2ec12c8a/8586bf50ed21e384f65468a9d1bb6a3a3cf95e8ba6f51db1a5d9843fb55828d8.json",
+      "bytes": 34905,
+      "sha256": "8586bf50ed21e384f65468a9d1bb6a3a3cf95e8ba6f51db1a5d9843fb55828d8",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/d9d48cd3d1b9f4eed25e9bbf/2da6115241a11e170e103d21366d6c1ef09826a108f1feab2061493630ef92be.json",
+      "bytes": 34927,
+      "sha256": "2da6115241a11e170e103d21366d6c1ef09826a108f1feab2061493630ef92be",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/df23bfdb6cdf6b5ecfe5efd6/0dae7fa42e94b2c9a556bf074810be6607878ef6c01f7c7b0c4e907531f473a8.json",
+      "bytes": 34914,
+      "sha256": "0dae7fa42e94b2c9a556bf074810be6607878ef6c01f7c7b0c4e907531f473a8",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/ea020efe45f30765d996d182/12ab82e826f376a7c6066ce867fe06a32ce8883b8c5d914a02eb081d3a3db9c5.json",
+      "bytes": 34793,
+      "sha256": "12ab82e826f376a7c6066ce867fe06a32ce8883b8c5d914a02eb081d3a3db9c5",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/f3ab2b75cb40b97532f9e7ff/e5cd2cc9dc183fae5e601269d98749d0581263bc4a58df62d3fead6dbfcd2842.json",
+      "bytes": 34907,
+      "sha256": "e5cd2cc9dc183fae5e601269d98749d0581263bc4a58df62d3fead6dbfcd2842",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/f853752107c18c510184565f/f2603eab18748b965ca6ac5f6be912a9d133f4c034bf7e5f8497a832f6549d47.json",
+      "bytes": 35107,
+      "sha256": "f2603eab18748b965ca6ac5f6be912a9d133f4c034bf7e5f8497a832f6549d47",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/f8c849de821672e43b3afed6/16cc758afb5df813f4257b8542fd01bc22ad7a35b374165e54916be8ee8b7f07.json",
+      "bytes": 34467,
+      "sha256": "16cc758afb5df813f4257b8542fd01bc22ad7a35b374165e54916be8ee8b7f07",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/fb478f4624e7eb0e61f13051/184ee54f8ed052670b62b27d743d5071332b2b5da91771b8121e19669b068134.json",
+      "bytes": 34917,
+      "sha256": "184ee54f8ed052670b62b27d743d5071332b2b5da91771b8121e19669b068134",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/advisory/opf_overlays/fecefb4fc961ee6e5eae94c8/7c4fe5287be86f34806910781f7f69ae14ccbb52ab75d0afc7b5e3a25cdc915b.json",
+      "bytes": 34924,
+      "sha256": "7c4fe5287be86f34806910781f7f69ae14ccbb52ab75d0afc7b5e3a25cdc915b",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/candidate_replay_quality_report.json",
+      "bytes": 370,
+      "sha256": "5a25a77b07917bc195d9b7aade2755d566360bcfcbe4ad699a80599723a9458d",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/ev2gym_config/README.md",
+      "bytes": 571,
+      "sha256": "1d34370018bdefdc3bace7a14fe0b8fca3e1a2150b13ee510b5968fcad71611e",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/ev2gym_config/charging_topology.json",
+      "bytes": 23027,
+      "sha256": "164179ff38710b95ef590819438dbb45d38a99d038ae7bcf622a27747b661c3e",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/ev2gym_config/charging_topology_ev2gym.json",
+      "bytes": 22526,
+      "sha256": "b98230281800e4573ef44ed1b6d2c6e392b9d9c44ed2b9c92974bc1887ccb0d8",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/ev2gym_config/charging_topology_manifest.json",
+      "bytes": 41922,
+      "sha256": "8e5b24d27ea09fcb6bf1522ac89cd30ccb489ddb7ca1b10cbe9b6b4b5084f85f",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/ev2gym_config/ev2gym_benchmark_report.json",
+      "bytes": 558,
+      "sha256": "32a386f46058edeb6307e8685749b0d9976494d58a7c23e1b372c7d21a94b49d",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/ev2gym_config/feeder_ev2gym.yaml",
+      "bytes": 503,
+      "sha256": "be2d198bd4e44aa02b792e93d7cb33e82f56a938543620731689ecedf1d2fc69",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_all_policies.csv",
+      "bytes": 4623,
+      "sha256": "98cb057866c3d62b985ffc279b7adabdf00e8df384dbc9f5af2a4ef1199f2e6f",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_checkpoint_seed4000.json",
+      "bytes": 605,
+      "sha256": "c6448f8f3cd224f2fe75eb7ea786bf270dbf50fa98d3536802ae3d304c5ff024",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_checkpoint_seed4001.json",
+      "bytes": 607,
+      "sha256": "c202de03a82a9a0d55c817369d90724ebc66dd4a1c70359ee96cf8f80fd2c6f4",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_checkpoint_seed4002.json",
+      "bytes": 607,
+      "sha256": "c083a6a397cf6e481e9e7f4ec277909c95173d4e841c6e11bf21e1f163f57385",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_checkpoint_seed4003.json",
+      "bytes": 607,
+      "sha256": "0e48d4219e0f528f319b00aea715c23c861d1d29d62c8a2106ae73a4dbdd77e0",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_checkpoint_seed4004.json",
+      "bytes": 607,
+      "sha256": "494d2f756932a11ec8bca9ecbe2748ff7638d480bca8fd7ec6eec14fc2197d4b",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_checkpoint_seed4005.json",
+      "bytes": 605,
+      "sha256": "8b9b1ce030da6f39969d51a2d4e94a4262e08f1d524656085aa48f1fe65caa75",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_checkpoint_seed4006.json",
+      "bytes": 615,
+      "sha256": "8af04728e9734d642df23c53008768dd40aee1702cb4dedeb30ad5e52c3cc7ff",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_checkpoint_seed4007.json",
+      "bytes": 604,
+      "sha256": "5d83a56b30adc74898c9aff152ed11173488c8f5ca518d4e707cbf5626b06134",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_checkpoint_seed4008.json",
+      "bytes": 609,
+      "sha256": "8ccfc30db568f617bda5693790709b0c7def73511864f0dc112e1fb1f46f1cc8",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_checkpoint_seed4009.json",
+      "bytes": 606,
+      "sha256": "3ec5f31ce215706f2348d44c04e1aa8bd56fa2b7fe44445f26c78a78690af3e8",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_random_seed4000.json",
+      "bytes": 609,
+      "sha256": "32e0824a07a1f6a7a59ccf3635d3a529b2280754a5a24f29a377f1657df9c3b2",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_random_seed4001.json",
+      "bytes": 609,
+      "sha256": "d803674550259f4b28d5e4e8eee7deafd21c5239bc6b6decb8a915abf0f391fe",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_random_seed4002.json",
+      "bytes": 599,
+      "sha256": "fd27e297f0e0c6787e8cb386ea5816d7d05b83daf67773a163a8859b6ba20aaa",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_random_seed4003.json",
+      "bytes": 608,
+      "sha256": "e3aea1ae3c426f879796cd4eee0c76a671df14309ba7c3e4c1de9efedb8bf53f",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_random_seed4004.json",
+      "bytes": 599,
+      "sha256": "a440c559b5cdf611010320f52ad966a65d6fbaac2dd8e2e117a56785cf2cf191",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_random_seed4005.json",
+      "bytes": 599,
+      "sha256": "a0d5bb14fe442c73ec8e4106d538124f57b24f7cdb5f24159543f271df92c33f",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_random_seed4006.json",
+      "bytes": 610,
+      "sha256": "aeac81d8e2feb4f34ee368421fadf1c09bbe029b04e6427a8910e3f758b2b506",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_random_seed4007.json",
+      "bytes": 599,
+      "sha256": "634220f3ecd1a0fb40d405968af2825f93a9ad555ffa8820d5096a181511c5b0",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_random_seed4008.json",
+      "bytes": 610,
+      "sha256": "fca41b3a96f6d9fbc2db45f7aacd71b580674a48f219aedb5330b347faebc8ce",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_random_seed4009.json",
+      "bytes": 599,
+      "sha256": "18028158952ccf6423bd6d070ef5653aa1d71d2c7ba55f0ca1ad800bcab030cf",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_weighted_seed4000.json",
+      "bytes": 602,
+      "sha256": "1360834dbb153f0b3d03472c76227f193d723075d33ffff145091a1de00ba64d",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_weighted_seed4001.json",
+      "bytes": 605,
+      "sha256": "a540aeaf512302694aa6406ec8ca36506c6b4bb7fc4e3fcac0e90a9814a60cd8",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_weighted_seed4002.json",
+      "bytes": 595,
+      "sha256": "205bc1c52b97572b13fbacc9d0c3b845a22bcbc136ee068db897e777fb1aaffa",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_weighted_seed4003.json",
+      "bytes": 605,
+      "sha256": "5954c39fcbd61114194a0777e854025c54eb58a9a53dc0186f3afc78efc4513d",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_weighted_seed4004.json",
+      "bytes": 604,
+      "sha256": "1e97dbac79ba8dac69dca397f02fdb311544b0301f438f8f7a531f076bdc0217",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_weighted_seed4005.json",
+      "bytes": 602,
+      "sha256": "01c211fc04b7a29e686696c789e58eaa529f16c0f68312b634028416831fe814",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_weighted_seed4006.json",
+      "bytes": 605,
+      "sha256": "b76521b5711864cb2c22e65c63cee85dfc30937cf54e7a17179d3c48f84c2d05",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_weighted_seed4007.json",
+      "bytes": 594,
+      "sha256": "54cfb958c9300ac662fd6a4556a2f30cc6e51954ae11fe1860a31c120951dac6",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_weighted_seed4008.json",
+      "bytes": 605,
+      "sha256": "01f31f7d9e4a61e1b663743e2090893f79bdb8487cea53ab13728c5706fc3e48",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/evaluation_results/strict_weighted_seed4009.json",
+      "bytes": 605,
+      "sha256": "235e316ba7551ad4eb554737c257e37d5c0bc63b263ac8a7b466683432c5a724",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/feature_stats.json",
+      "bytes": 6887,
+      "sha256": "88f83ee003640b9278c4d99e42daca96cae1ee35a1e281978c3e8b9d0d5d9b30",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/feeder_episode_catalog.parquet",
+      "bytes": 5117,
+      "sha256": "7e6b27d40a46f3bd1bd37951f83d5a82dcda09885dd771f3d04bf00c2410a103",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/feeder_ev_action_catalog.parquet",
+      "bytes": 15799,
+      "sha256": "c796f602f4b270a2b428af6c697081301f20712f4e02dcdc39f2ac78251bbf18",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/feeder_grid_advisory_replay.parquet",
+      "bytes": 1752356,
+      "sha256": "34c95c3675a9c6cc584c1dc88f50c7ec3fb054066a282fbb6fc518437515990c",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/feeder_request_priors.parquet",
+      "bytes": 14356,
+      "sha256": "21b2aba204c9f5846948e38566e6befb0271b05c0e399102547ccc6fbbfcb599",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/manifest.json",
+      "bytes": 1485,
+      "sha256": "56d6c77d88754c05a1b30e90bd4045c0bd04c2322f5a5f39810d500d1f8c89bf",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/model_card.json",
+      "bytes": 1158,
+      "sha256": "121c81a26f7bc8f8140ced0a67bf41b330d918e88b3752f4de41ae5acea3258f",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/pf_opf_artifact_index.parquet",
+      "bytes": 26947,
+      "sha256": "f88058f7cb6ad6a3e6da55cd080a715afde52ed519da8990494cdba51dd0f835",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/pf_opf_artifact_index_summary.json",
+      "bytes": 342,
+      "sha256": "c89069b9327104fbe6c61b75635487bf00c97c8b65dbea54d1c9e3963dec3158",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/pf_opf_candidate_generation_queue.parquet",
+      "bytes": 11464,
+      "sha256": "8d0e23e7de8cb41bd990d0597099a2235dc46dea661b25530ac121f5a451d73d",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/public_ev_node_mapping_audit.json",
+      "bytes": 2530,
+      "sha256": "542aac3bdcb8e9f093f67832868adb278392f4a418ecac2cd5ca68346aeaa53a",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_feeder_rl/quality_report.json",
+      "bytes": 846,
+      "sha256": "ade82a9f43cf3f2721ca2da507c0625e8a2a0cbbb63ddf517ee50c3df5aaf96f",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_portable_context_exports/evside_digital_context_xl_20260613T185936Z/README.md",
+      "bytes": 3736,
+      "sha256": "3d263f58e2e80f159656e2979768a90923cb37cfb5787e7b0c70f9286d36c9d3",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_portable_context_exports/evside_digital_context_xl_20260613T185936Z/checksums_sha256.json",
+      "bytes": 9590,
+      "sha256": "a59d23b53c17d3ecde5018ad022522f422489a2c8fdfeff738169e63a2f43ce8",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_portable_context_exports/evside_digital_context_xl_20260613T185936Z/models/rl_feeder_final/maskable_ppo_feeder_station_selector.zip",
+      "bytes": 3609626,
+      "sha256": "29e31a89c372721efb48e2a5a38c65650c0c57c9d280198279733ed9e8e0b5d3",
+      "transformed": false
+    },
+    {
+      "destination_path": "outputs/evside_portable_context_exports/evside_digital_context_xl_20260613T185936Z/portable_context_manifest.json",
+      "bytes": 1484,
+      "sha256": "932092ee98aff2e073e84902ae11c01e163ecab2acbf2112251f65783f9bb886",
+      "transformed": true
+    }
+  ]
+}

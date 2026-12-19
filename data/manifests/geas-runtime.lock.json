@@ -1,0 +1,60 @@
+{
+  "schema": "geas.artifact_profile_lock.v1",
+  "generated_at_utc": "2026-12-16T01:06:44.722770+00:00",
+  "profile": "runtime",
+  "compatible_code_tag": "v2.0.0-alpha.4",
+  "compatible_code_commit": "73af76959c1b0593bd5ea903e756da132992358f",
+  "release_version": "2026-12-16",
+  "remote_repo_id": "AIsekai/GEAS_Releases",
+  "remote_revision": "b5a054e38a2d037fffcb66d8ee35c91550036d12",
+  "access_class": "private_staging_pending_cleanroom_verification",
+  "forbidden_targets": [
+    ".git/",
+    ".github/",
+    "outputs/advisory/model_registry/",
+    "data/processed/os_api/london/places_addressbase_probe/"
+  ],
+  "bundle": {
+    "remote_path": "Releases/v2.0.0-alpha.4/2026-12-16/runtime/geas-runtime.tar.zst",
+    "format": "tar.zst",
+    "compressed_bytes": 327783404,
+    "sha256": "2e6d135316c302b10fcb5c5fcd1e64bfa497d93ad97f4b4e4f92fe2b68ff38b3",
+    "expanded_bytes": 1235051598,
+    "member_count": 50251,
+    "peak_scratch_bytes_estimate": 1629943866
+  },
+  "member_manifest": {
+    "remote_path": "Releases/v2.0.0-alpha.4/2026-12-16/runtime/members.jsonl.zst",
+    "format": "jsonl.zst",
+    "bytes": 2770500,
+    "sha256": "564a555d487a3bc5a5b2a6f83ee6900a3bc0fbcbe909f3d10c2da2052b407f06",
+    "rows": 50251
+  },
+  "closure_verification": {
+    "region_count": 663,
+    "scenario_count": 716,
+    "class_distribution": {
+      "NEAR": 167,
+      "SAFE": 549
+    },
+    "copied_scenario_payload_files": 663,
+    "missing_references": 0,
+    "passed": true
+  },
+  "checkpoint_opcode_audits": [
+    {
+      "file": "maskable_ppo_feeder_station_selector.zip",
+      "sha256": "29e31a89c372721efb48e2a5a38c65650c0c57c9d280198279733ed9e8e0b5d3",
+      "bytes": 3609626,
+      "streams_scanned": 3,
+      "globals_count": 3,
+      "globals_sample": [
+        "collections.OrderedDict",
+        "torch.FloatStorage",
+        "torch._utils._rebuild_tensor_v2"
+      ],
+      "unsafe_globals": [],
+      "passed": true
+    }
+  ]
+}

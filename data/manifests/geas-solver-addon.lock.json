@@ -1,0 +1,82 @@
+{
+  "schema": "geas.artifact_profile_lock.v1",
+  "generated_at_utc": "2026-12-16T01:06:56.026516+00:00",
+  "profile": "solver-addon",
+  "compatible_code_tag": "v2.0.0-alpha.4",
+  "compatible_code_commit": "73af76959c1b0593bd5ea903e756da132992358f",
+  "release_version": "2026-12-16",
+  "remote_repo_id": "AIsekai/GEAS_Releases",
+  "remote_revision": "b5a054e38a2d037fffcb66d8ee35c91550036d12",
+  "access_class": "private_staging_pending_cleanroom_verification",
+  "forbidden_targets": [
+    ".git/",
+    ".github/",
+    "outputs/advisory/model_registry/",
+    "data/processed/os_api/london/places_addressbase_probe/"
+  ],
+  "bundle": {
+    "remote_path": "Releases/v2.0.0-alpha.4/2026-12-16/solver-addon/geas-solver-addon.tar.zst",
+    "format": "tar.zst",
+    "compressed_bytes": 1260115,
+    "sha256": "6529c4d72498bb33700b456de306c527fe7e6456a25eb304d998f1cfb53924d4",
+    "expanded_bytes": 4799799,
+    "member_count": 7,
+    "peak_scratch_bytes_estimate": 73168778
+  },
+  "member_manifest": {
+    "remote_path": "Releases/v2.0.0-alpha.4/2026-12-16/solver-addon/members.jsonl.zst",
+    "format": "jsonl.zst",
+    "bytes": 935,
+    "sha256": "723d00cb0a5c6a6de5a0fa3e82e1e81429bffb71830dae7ccef6e290be64ee90",
+    "rows": 7
+  },
+  "closure_verification": {
+    "scenario_prefix": "implementation_root/scenario_factory/snapshot=pf_surrogate_v3_physical_balanced_all48_full4395_bal48on001_batch_0/",
+    "passed": true
+  },
+  "checkpoint_opcode_audits": [],
+  "members": [
+    {
+      "destination_path": "implementation_root/scenario_factory/snapshot=pf_surrogate_v3_physical_balanced_all48_full4395_bal48on001_batch_0/injection_timeseries.parquet",
+      "bytes": 4570236,
+      "sha256": "db847ddc6b3eaae2c90e4de6afdb21c72fc672e38aa7d4dece9d1df978511a49",
+      "transformed": false
+    },
+    {
+      "destination_path": "implementation_root/scenario_factory/snapshot=pf_surrogate_v3_physical_balanced_all48_full4395_bal48on001_batch_0/scenario_candidate_rejections.parquet",
+      "bytes": 636,
+      "sha256": "29dc23064b51f95a7b1cd62008681519d3714de9ab54a95e9cace406f0cb1099",
+      "transformed": false
+    },
+    {
+      "destination_path": "implementation_root/scenario_factory/snapshot=pf_surrogate_v3_physical_balanced_all48_full4395_bal48on001_batch_0/scenario_family_balance_report.md",
+      "bytes": 7662,
+      "sha256": "fbfb4879f4b47ae5f3eba4fcf84cc07136db24df6808605ccb9353f6a2ded732",
+      "transformed": false
+    },
+    {
+      "destination_path": "implementation_root/scenario_factory/snapshot=pf_surrogate_v3_physical_balanced_all48_full4395_bal48on001_batch_0/scenario_manifest.json",
+      "bytes": 2943,
+      "sha256": "a006eaf1d4638cc911bc4e0186303f584d621a3839acbdc6117b402df933a921",
+      "transformed": false
+    },
+    {
+      "destination_path": "implementation_root/scenario_factory/snapshot=pf_surrogate_v3_physical_balanced_all48_full4395_bal48on001_batch_0/scenario_manifest.parquet",
+      "bytes": 32491,
+      "sha256": "964152af321fe6bf6b27d830964e875ae8bd72e03f55739bad37003208398873",
+      "transformed": false
+    },
+    {
+      "destination_path": "implementation_root/scenario_factory/snapshot=pf_surrogate_v3_physical_balanced_all48_full4395_bal48on001_batch_0/scenarios.parquet",
+      "bytes": 184657,
+      "sha256": "43f1c4dd39b825a73c729133535f0b460a72d968f23e7ae26b802087d4ced3a8",
+      "transformed": false
+    },
+    {
+      "destination_path": "implementation_root/scenario_factory/snapshot=pf_surrogate_v3_physical_balanced_all48_full4395_bal48on001_batch_0/source_dataset_manifest.json",
+      "bytes": 1174,
+      "sha256": "8877fa1e3bf1bf0fecdb365db2c1c83db68552340b87abee74d8a418ee6b7451",
+      "transformed": false
+    }
+  ]
+}
