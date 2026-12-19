@@ -44,6 +44,19 @@ Set POSTGRES_PASSWORD outside Git. Set `ADVISORY_OPF_OVERLAY_MANIFEST_PATH` to t
 
 The Runtime pack includes `latest_balanced_training_dataset.json` as provenance. Its referenced `balanced_temporal_sequence_manifest` Parquet is absent from the pack, so that JSON cannot initialize the advisory snapshot store in a clean checkout. Keep the built-in demo snapshot source for service startup. A model-backed advisory against the restored regions requires a separate reviewed snapshot manifest and closed payload set.
 
+## Batch 0 scientific validation
+
+The scientific source manifest pins one Archive 4 sequence table and five topology files from the certified index. The sequence table has 140 valid 48-step rows that join to the restored Solver Add-on. The topology comes from `zip-003`, the smallest indexed shard carrying the same five byte-identical members as `zip-001`. These commands keep recovered inputs and reports outside Git. Use an approved Hugging Face read credential with access to both datasets. Run the advisor with the advisory API dependencies and the solver with the fallback worker dependencies.
+
+```bash
+python tools/restore_geas_artifacts.py --profile solver-addon
+python -m tools.restore_geas_science_inputs --output ../geas-science-inputs
+python -m tools.run_geas_scientific_checks advisory --inputs ../geas-science-inputs --reports ../geas-science-results
+python -m tools.run_geas_scientific_checks solver --inputs ../geas-science-inputs --reports ../geas-science-results
+```
+
+The scientific check selects a production-proxy scenario with controllable EV load and a complete 48-step sequence. Both solver engines use that scenario and its matched topology. The advisory path builds a one-row validation manifest separately from the original sequence table. This is one representative execution check. The active provisional checkpoint supplies minimum voltage and loading but omits maximum voltage, so the physics gate may reject the proposal. That is the expected fail-closed behavior for the observed run.
+
 ## Validation boundaries
 
 Pull request CI generates synthetic Notebook 06 locks at test time. It covers both inline and external manifests, CPU archive verification and path protection on Windows and Linux. The private hosted smoke runs for the same-repository `codex/geas-canonical-phase2` pull request and can run manually on the default branch after integration. It uses the scoped `GEAS_HF_READ_TOKEN` secret to fetch the reviewed Demo, then verifies its files and checks Compose endpoints. It reports a skip when the read secret is absent. The API health checks use built-in demo snapshots. Live advisory for a restored scenario requires a compatible snapshot manifest and referenced data. Complete full scenario advisory, EV inference and exact solver acceptance separately. The Solver Add-on restores one pinned scenario input set.

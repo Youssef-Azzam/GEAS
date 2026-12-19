@@ -1,0 +1,61 @@
+{
+  "schema": "geas.scientific_smoke_sources.v1",
+  "remote_repo_id": "AIsekai/GEAS_Consolidated_Private",
+  "remote_revision": "90660e9449de01cda9ca2b1c75ded2c260718d12",
+  "matching_scenario_profile": "solver-addon",
+  "matching_scenario_snapshot": "snapshot=pf_surrogate_v3_physical_balanced_all48_full4395_bal48on001_batch_0",
+  "shards": [
+    {
+      "task_id": "rar-04",
+      "remote_path": "Shards/04_archive4/rar-04/4_v3_empirical_balanced_plus_older_v3_20260817.sanitized.part-0001-of-0001.tar.zst",
+      "bytes": 48829110,
+      "sha256": "04966f782c0ce9d8f170bb39a079b9bc58c821df50f5c923a2dc2cbd081eddcd",
+      "members": [
+        {
+          "archive_path": "data/digital_twin_outputs/training_datasets/v3_empirical_balanced_plus_older_v3/20260603T_strict_primary_20942/balanced_temporal_sequence_manifest.parquet",
+          "output": "sequence/balanced_temporal_sequence_manifest.parquet",
+          "bytes": 1309715,
+          "sha256": "95a234169ea4951c76f746e5d7843711b425df8e5d7666a988bc6c15a72efe00"
+        }
+      ]
+    },
+    {
+      "task_id": "zip-003",
+      "remote_path": "Shards/00_scenarios/zip-003/batch-0001/zip-003.batch-0001.part-0001-of-0001.tar.zst",
+      "bytes": 91829260,
+      "sha256": "ac71e06fabf9498b684f7c813244bb29d1b119dfa1d48d898471983035f16c66",
+      "members": [
+        {
+          "archive_path": "implementation_root/topology/phase3_9/snapshot=pf_surrogate_v3_physical_balanced_all48_full4395_bal48on001_batch_0/electrical_edges.parquet",
+          "output": "topology/electrical_edges.parquet",
+          "bytes": 1162575,
+          "sha256": "bd1f61ac09539403ca6fcfd3841e9f2d0314389904854eb2b7f13d9ca6e116dc"
+        },
+        {
+          "archive_path": "implementation_root/topology/phase3_9/snapshot=pf_surrogate_v3_physical_balanced_all48_full4395_bal48on001_batch_0/electrical_nodes.parquet",
+          "output": "topology/electrical_nodes.parquet",
+          "bytes": 573304,
+          "sha256": "8eb26e828d9af0e316c04a17f1c98e9501de09ead32533c1fee8d38d8b51d0d0"
+        },
+        {
+          "archive_path": "implementation_root/topology/phase3_9/snapshot=pf_surrogate_v3_physical_balanced_all48_full4395_bal48on001_batch_0/topology_candidates.parquet",
+          "output": "topology/topology_candidates.parquet",
+          "bytes": 49743,
+          "sha256": "612c853a107d504eda7849d3269a9be75359df0db00320a44ed1b4472d1517b7"
+        },
+        {
+          "archive_path": "implementation_root/topology/phase3_9/snapshot=pf_surrogate_v3_physical_balanced_all48_full4395_bal48on001_batch_0/topology_manifest.json",
+          "output": "topology/topology_manifest.json",
+          "bytes": 1355,
+          "sha256": "768d3b237663a29c68dd4f8e7ff670c734d10671774380dfa96d4bc25505cd91"
+        },
+        {
+          "archive_path": "implementation_root/topology/phase3_9/snapshot=pf_surrogate_v3_physical_balanced_all48_full4395_bal48on001_batch_0/topology_qa.parquet",
+          "output": "topology/topology_qa.parquet",
+          "bytes": 45816,
+          "sha256": "fc02f22443d2bd42b2771dc1fd1c1dfc20ad60c2dfcc76924acc7ce482151d43"
+        }
+      ]
+    }
+  ]
+}
