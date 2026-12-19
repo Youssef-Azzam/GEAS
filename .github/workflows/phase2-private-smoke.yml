@@ -74,6 +74,13 @@ jobs:
           done
           curl --fail --silent --show-error http://127.0.0.1:4174/data/final-twin-v3/region_index.json \
             | cmp - deploy/runtime/final-twin-v3/region_index.json
+      - name: Print service logs on failure
+        if: failure() && steps.reader.outputs.configured == 'true'
+        env:
+          POSTGRES_PASSWORD: ci-disposable-local
+        run: |
+          docker compose -f docker-compose.advisory.yml -f docker-compose.restore.yml ps -a
+          docker compose -f docker-compose.advisory.yml -f docker-compose.restore.yml logs --no-color --tail 65
       - name: Stop demo services
         if: always() && steps.reader.outputs.configured == 'true'
         env:
