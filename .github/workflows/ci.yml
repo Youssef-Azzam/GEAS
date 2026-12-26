@@ -31,9 +31,20 @@ jobs:
       - name: Validate the checked-in profiles offline
         shell: bash
         run: |
-          for profile in demo runtime solver-addon; do
+          for profile in demo runtime solver-addon segan; do
             python tools/restore_geas_artifacts.py --profile "$profile" --dry-run
           done
+
+      - if: runner.os == 'Linux'
+        run: |
+          bash -n setup.sh
+          ./setup.sh help
+          ./setup.sh segan --dry-run
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call setup.bat help || exit /b 1
+          call setup.bat segan --dry-run || exit /b 1
 
   backend:
     runs-on: ubuntu-latest

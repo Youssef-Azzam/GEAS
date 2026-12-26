@@ -1,7 +1,7 @@
 {
   "schema": "grid_ev_remote_artifacts.v3",
   "generated_at": "2026-12-16",
-  "purpose": "Declare bundled data, private restore profiles and pinned research references.",
+  "purpose": "Declare bundled data, gated restore profiles and pinned research references.",
   "artifacts": [
     {
       "artifact_id": "lv_twin_checkpoints_public_collection",
@@ -117,6 +117,11 @@
     }
   ],
   "profiles": {
+    "segan": {
+      "status": "ready",
+      "lock_path": "data/manifests/geas-segan.lock.json",
+      "sha256": "b85aa632958441edda69ffe7e42bf9bb9183f5cb528335e45764dfa75e722f87"
+    },
     "demo": {
       "status": "ready",
       "lock_path": "data/manifests/geas-demo.lock.json",

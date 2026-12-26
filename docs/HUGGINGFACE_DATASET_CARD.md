@@ -15,6 +15,12 @@ tags:
 
 This card describes the proposed sanitized companion release for Grid-EV Advisory System Plus. The release manifest, license and concrete file inventory must be finalized before upload; this is not a claim that a new Hub repository is already available.
 
+## Access and revision pins
+
+[SEGAN reproduction files](https://huggingface.co/datasets/AIsekai/GEAS_SEGAN_Reproducibility) are public with automatic gating. Sign in and select **Agree and access repository** (Name + Email, instant approval). Revision `1af20f4aebc16ecf081e52f5656a5fd92da09c53` contains 11 locked files (233,165,281 bytes). [Application releases](https://huggingface.co/datasets/AIsekai/GEAS_Releases) are separately gated and publicly listed; wait for approval if prompted. Use `hf auth login` or set `HF_TOKEN` in the process environment with read access. Never commit tokens.
+
+Demo, runtime and solver-addon use release commit `b5a054e38a2d037fffcb66d8ee35c91550036d12`. The separate segan profile restores saved results, not training tensors. See [restore instructions](data/PHASE2_RESTORE.md).
+
 ## Dataset purpose
 
 GEAS+ investigates how proposed electric-vehicle charging schedules affect representative distribution networks. It combines spatial network context, time-dependent demand and charging inputs, generated scenarios, power-flow labels and surrogate-model evaluation. The application links a station schedule to its network context, estimates electrical risk and routes unsupported or uncertain cases to further checks.

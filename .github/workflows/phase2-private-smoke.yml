@@ -14,7 +14,7 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch) ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
-        github.event.pull_request.head.ref == 'codex/geas-canonical-phase2')
+        github.event.pull_request.head.ref == 'codex/geas-turnkey-installers-and-segan-link')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -34,16 +34,17 @@ jobs:
           if [[ -n "$HF_TOKEN" ]]; then
             echo 'configured=true' >> "$GITHUB_OUTPUT"
           else
-            echo 'Private Demo smoke was skipped because GEAS_HF_READ_TOKEN is unavailable.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Missing gated release reader.' >&2
+            exit 1
           fi
       - name: Check profile availability before requesting data
         run: python tools/restore_geas_artifacts.py --profile demo --dry-run
-      - name: Restore and verify the approved private demo
+      - name: Restore and verify the gated demo
         if: steps.reader.outputs.configured == 'true'
         env:
           HF_TOKEN: ${{ secrets.GEAS_HF_READ_TOKEN }}
         run: |
-          python -c 'from huggingface_hub import HfApi; assert HfApi().dataset_info("AIsekai/GEAS_Releases").private, "Demo smoke requires the private staging repo"'
+          python -c 'from huggingface_hub import HfApi; info=HfApi().dataset_info("AIsekai/GEAS_Releases"); assert not info.private and info.gated in ("auto", "manual")'
           python tools/restore_geas_artifacts.py --profile demo
           python tools/restore_geas_artifacts.py --profile demo --verify-only
       - name: Check restored Final Twin region and scenario data

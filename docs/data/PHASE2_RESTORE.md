@@ -1,10 +1,18 @@
 # Phase 2 artifact restore
 
-A GEAS checkout carries the code and the data catalog. Hugging Face carries the versioned packs. Demo, Runtime and Solver Add-on use the pinned private Notebook 06 release. The old public Phase 1 pin and the pre-scrub Archive 8 shards are not valid restore sources. No data is downloaded by cloning, building application images or running ordinary pull request checks.
+A GEAS checkout carries the code and the data catalog. Hugging Face carries the versioned packs. Demo, Runtime and Solver Add-on use the pinned gated Notebook 06 release. The old public Phase 1 pin and the pre-scrub Archive 8 shards are not valid restore sources. No data is downloaded by cloning, building application images or running ordinary pull request checks.
+
+## Installer and access
+
+[SEGAN reproduction files](https://huggingface.co/datasets/AIsekai/GEAS_SEGAN_Reproducibility) are public with automatic gating. Sign in and select **Agree and access repository** (Name + Email, instant approval). Revision `1af20f4aebc16ecf081e52f5656a5fd92da09c53` contains 11 locked files (233,165,281 bytes). [Application releases](https://huggingface.co/datasets/AIsekai/GEAS_Releases) are separately gated and publicly listed; wait for approval if prompted. Use `hf auth login` or set `HF_TOKEN` in the process environment with read access. Never commit tokens.
+
+Use `./setup.sh` or `setup.bat` with demo, runtime, solver, segan, docker-demo or docker-runtime. Docker modes restore on the host first. Install Git, Python 3.10–3.13 with pip and venv, and Docker Compose v2 for these modes. If neither a password nor .env exists, Docker launch creates an ignored .env with a random database password; otherwise provide POSTGRES_PASSWORD. Retain it with the database volume. To stop, use `docker compose -f docker-compose.advisory.yml -f docker-compose.restore.yml down`.
+
+The segan profile uses a direct file lock, not a release archive. Run `python tools/restore_geas_artifacts.py --profile segan` after installing the pinned restore requirements. It verifies each size and SHA-256 before installing into extra/, hf_audit/ and revision_outputs/ without unpacking the scenario archive. Use `--verify-only` offline, `--dry-run` for planning, or `--local-bundle-dir PATH` with a mirror of the dataset tree. For offline installer use, prepare .venv with the pinned requirements first. Runtime verification reuses the digest-checked Hub member manifest cache or a local bundle directory. Legacy sources and Archive8_Private are not used by these installers.
 
 ## Release handoff
 
-The catalog at `data/remote_artifacts.manifest.json` includes the SHA-256 of each checked-in lock. The locks use schema `geas.artifact_profile_lock.v1` and pin bundle commit `b5a054e38a2d037fffcb66d8ee35c91550036d12` in `AIsekai/GEAS_Releases`. The lock and release index were published at `e819defd7187ec40d6550e3822edc441034bced3`.
+The catalog at `data/remote_artifacts.manifest.json` includes the SHA-256 of each checked-in lock. The three application locks use schema `geas.artifact_profile_lock.v1` and pin bundle commit `b5a054e38a2d037fffcb66d8ee35c91550036d12` in `AIsekai/GEAS_Releases`. The lock and release index were published at `e819defd7187ec40d6550e3822edc441034bced3`.
 
 | Profile | Compressed bytes | Expanded bytes | Members |
 |---|---:|---:|---:|
@@ -16,7 +24,7 @@ These totals cover bundle data. The verified member manifest is a separate downl
 
 The Notebook 06 release namespace is `v2.0.0-alpha.4`. The original Notebook 06 locks retain their compatibility anchor `73af76959c1b0593bd5ea903e756da132992358f`. For the canonical GEAS line, the catalog pairs each exact lock digest with the reviewed code base `df010414853405f6d73076fc54b5461535428630`. The normal profile command verifies its ancestry. Explicit alternate locks use their own code anchors. Clone with full history.
 
-Use restricted access to AIsekai/GEAS_Releases for clean-room tests. Pass a scoped read token through HF_TOKEN for the download step. Leave all legacy repositories untouched until clean-room testing passes and the owner reviews their individual dispositions. Do not point the profile catalog at the previous local review packages or at the revoked Archive 8 objects.
+Use approved gated access to AIsekai/GEAS_Releases for clean-room tests. Pass a scoped read token through HF_TOKEN for the download step. Leave all legacy repositories untouched until clean-room testing passes and the owner reviews their individual dispositions. Do not point the profile catalog at the previous local review packages or at the revoked Archive 8 objects.
 
 ## Restore
 
@@ -29,7 +37,7 @@ python tools/restore_geas_artifacts.py --profile demo
 python tools/restore_geas_artifacts.py --profile demo --verify-only
 ~~~
 
-Use `--lock` only for an explicit owner-reviewed alternate lock. Use --local-bundle-dir for both the bundle and its members.jsonl.zst. The tool uses native hard links on the destination filesystem for atomic no-overwrite installation of each staged file. It verifies the entire archive before installing the first file and rolls back files it adds on ordinary install errors. After interruption, run again. A valid existing file is verified and reused, a missing file is restored and a changed file is refused. Directories created during a failed install may remain. The tool does not load any model, execute archive content, edit manifests or overwrite tracked Git files. Private verify-only is offline. For runtime, retain the compressed member manifest locally and supply its directory.
+Use `--lock` only for an explicit owner-reviewed alternate lock. Use --local-bundle-dir for both the bundle and its members.jsonl.zst. The tool uses native hard links on the destination filesystem for atomic no-overwrite installation of each staged file. It verifies the entire archive before installing the first file and rolls back files it adds on ordinary install errors. After interruption, run again. A valid existing file is verified and reused, a missing file is restored and a changed file is refused. Directories created during a failed install may remain. The tool does not load any model, execute archive content, edit manifests or overwrite tracked Git files. Profile verification is offline. For runtime, retain the compressed member manifest locally and supply its directory.
 
 Compose uses the same CLI. Run it explicitly before starting services. The opt-in overlay disables exact OPF queueing by default while the solver add-on is reviewed. Restore and start the application as separate commands.
 
@@ -59,4 +67,4 @@ The scientific check selects a production-proxy scenario with controllable EV lo
 
 ## Validation boundaries
 
-Pull request CI generates synthetic Notebook 06 locks at test time. It covers both inline and external manifests, CPU archive verification and path protection on Windows and Linux. The private hosted smoke runs for the same-repository `codex/geas-canonical-phase2` pull request and can run manually on the default branch after integration. It uses the scoped `GEAS_HF_READ_TOKEN` secret to fetch the reviewed Demo, then verifies its files and checks Compose endpoints. It reports a skip when the read secret is absent. The API health checks use built-in demo snapshots. Live advisory for a restored scenario requires a compatible snapshot manifest and referenced data. Complete full scenario advisory, EV inference and exact solver acceptance separately. The Solver Add-on restores one pinned scenario input set.
+Pull request CI generates synthetic Notebook 06 locks at test time. It covers both inline and external manifests, CPU archive verification and path protection on Windows and Linux. The private hosted smoke runs for the same-repository `codex/geas-turnkey-installers-and-segan-link` pull request and can run manually on the default branch after integration. It uses the scoped `GEAS_HF_READ_TOKEN` secret to fetch the reviewed Demo, then verifies its files and checks Compose endpoints. It fails when the read secret is absent. The API health checks use built-in demo snapshots. Live advisory for a restored scenario requires a compatible snapshot manifest and referenced data. Complete full scenario advisory, EV inference and exact solver acceptance separately. The Solver Add-on restores one pinned scenario input set.
