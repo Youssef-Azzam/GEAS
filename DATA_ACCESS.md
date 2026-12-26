@@ -4,6 +4,31 @@ GEAS+ separates source code, research artifacts and application runtime assets. 
 
 ## Existing public artifacts
 
+### SEGAN reproducibility bundle (`gated=auto`)
+
+Repository: [AIsekai/GEAS_SEGAN_Reproducibility](https://huggingface.co/datasets/AIsekai/GEAS_SEGAN_Reproducibility).
+
+Pinned revision: `1af20f4aebc16ecf081e52f5656a5fd92da09c53`, containing 11 sanitized artifact files (`222.4 MiB` / `233,165,281` bytes) organized under `extra/`, `hf_audit/`, and `revision_outputs/`, accompanied by `MANIFEST.json` and `SHA256SUMS.txt` for checksum verification. Access is public with automatic gating (`gated=auto`): visit the dataset page, click **Agree and access repository** (Name + Email, instant approval), and authenticate with `hf auth login` or `HF_TOKEN`.
+
+Recommended locked restore (verifies all 11 sizes and SHA-256 digests against `data/manifests/geas-segan.lock.json`):
+
+```bash
+./setup.sh segan          # or: setup.bat segan
+# Or directly:
+python tools/restore_geas_artifacts.py --profile segan
+```
+
+Alternatively, download the full repository tree from the GEAS root and verify `SHA256SUMS.txt`:
+
+```bash
+huggingface-cli download AIsekai/GEAS_SEGAN_Reproducibility --repo-type dataset --revision 1af20f4aebc16ecf081e52f5656a5fd92da09c53 --local-dir .
+sha256sum -c SHA256SUMS.txt
+```
+
+See [docs/data/PHASE2_RESTORE.md](docs/data/PHASE2_RESTORE.md) for the pinned `demo`, `runtime`, `solver-addon`, and `segan` restore profiles (including `AIsekai/GEAS_Releases`).
+
+### Public scenario warehouse
+
 Repository: [AIsekai/lv-twin-checkpoints](https://huggingface.co/datasets/AIsekai/lv-twin-checkpoints).
 
 Reviewed revision: `07bd46d2b3caae056e04b012ef6801debcae8c10`, with 910 file entries checked on 18 September 2026. The existing root contains distributed artifacts under `pylovo_backbone_uprn_simbench/`, including fix1, empirical-balanced, remaining-area and boundary-heavy collections. This inventory does not establish equality with the later local RAR archives.

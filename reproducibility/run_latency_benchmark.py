@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end decision-latency benchmark for the SEGAN revision.
 
-Standalone, read-only with respect to the repository: nothing under ``GEAS_new/``,
+Standalone, read-only with respect to the repository: nothing under the repository source tree,
 ``extra/`` or the paper folder is edited.  Only these files are written:
 
 * ``revision_outputs/latency_benchmark_raw.csv``     (per-run raw timings)
@@ -32,8 +32,8 @@ Timed paths (``time.perf_counter()``; 3 discarded warm-up executions per path)
 
 Usage
 -----
-    python run_latency_benchmark.py --smoke
-    python run_latency_benchmark.py                 # full run (n-runs=50, n-socp-runs=10)
+    python reproducibility/run_latency_benchmark.py --smoke
+    python reproducibility/run_latency_benchmark.py                 # full run (n-runs=50, n-socp-runs=10)
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-sys.dont_write_bytecode = True  # never create __pycache__ inside GEAS_new/
+sys.dont_write_bytecode = True  # never create __pycache__ inside the repository
 
 ROOT = Path(__file__).resolve().parents[1]
 GEAS_ROOT = ROOT
@@ -1089,7 +1089,7 @@ def write_markdown(
         "`force_classification_infeasible` and `eligible_for_opf_proxy`. Every path is timed on the **same scenario list**, cycled in order.")
     add("")
     add("**Model registry (temp copy).** " + " ".join(f"{n}." for n in REGISTRY_NOTES) +
-        " The repository registry under `GEAS_new/outputs/advisory/model_registry/` was not modified; the benchmark used a temporary copy (deleted on exit) so that "
+        " The repository registry under `outputs/advisory/model_registry/` was not modified; the benchmark used a temporary copy (deleted on exit) so that "
         "`ModelRegistry` validates the provisional checkpoint as runnable (`checkpoint_provisional`). Without this the unmodified registry reports `calibration_hash_mismatch` / "
         "`ood_support_hash_mismatch` on this checkout and the surrogate is never executed.")
     add("")

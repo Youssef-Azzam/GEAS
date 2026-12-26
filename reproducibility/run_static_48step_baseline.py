@@ -16,15 +16,15 @@ Stages
    verdict, side-by-side vs EdgeTemporalPFNet, honest calibration quantiles + UQ/Physics gates,
    sequence-cluster bootstrap CIs and paired McNemar / sign-flip tests.
 
-Nothing under GEAS_new/, extra/ or the paper folder is modified (they are only read).
+Nothing under the repository source tree, extra/ or the paper folder is modified (they are only read).
 
 Usage
 -----
-  python run_static_48step_baseline.py --smoke            # tiny end-to-end check -> revision_outputs/smoke_static/
-  python run_static_48step_baseline.py                    # full run (extraction resumes automatically)
-  python run_static_48step_baseline.py --skip-extract     # reuse revision_outputs/static_features_cache/
-  python run_static_48step_baseline.py --skip-extract --include-rf
-  python run_static_48step_baseline.py --eval-only        # Stage 3 only, from saved revision_outputs predictions
+  python reproducibility/run_static_48step_baseline.py --smoke            # tiny end-to-end check -> revision_outputs/smoke_static/
+  python reproducibility/run_static_48step_baseline.py                    # full run (extraction resumes automatically)
+  python reproducibility/run_static_48step_baseline.py --skip-extract     # reuse revision_outputs/static_features_cache/
+  python reproducibility/run_static_48step_baseline.py --skip-extract --include-rf
+  python reproducibility/run_static_48step_baseline.py --eval-only        # Stage 3 only, from saved revision_outputs predictions
 """
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import binomtest
 
-sys.dont_write_bytecode = True  # never drop __pycache__ into GEAS_new/ when importing its policy modules
+sys.dont_write_bytecode = True  # never drop __pycache__ into the repository when importing its policy modules
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE_ROOT = Path(os.environ.get("GEAS_REPRO_BUNDLE_DIR") or (ROOT / "extra")).expanduser().resolve()
@@ -88,7 +88,7 @@ def log(msg: str) -> None:
 # Read-only imports of the project's feature / class policy modules
 # ----------------------------------------------------------------------------------------------------------------
 def load_project_policy() -> tuple[Any, Any]:
-    """Return (features_module, class_policy_module) imported read-only from GEAS_new."""
+    """Return (features_module, class_policy_module) imported read-only from the repository."""
     if str(GEAS_ROOT) not in sys.path:
         sys.path.insert(0, str(GEAS_ROOT))
     from implementation_root.surrogate.pf_opf_v2 import class_policy, features  # type: ignore
@@ -117,7 +117,7 @@ def step_class_codes(v_min: Any, line: Any, trafo: Any) -> np.ndarray:
 
 
 def verify_vectorised_policy(n: int = 4000, seed: int = 7) -> None:
-    """Cross-check the vectorised policy against the official GEAS_new implementation (incl. boundary values)."""
+    """Cross-check the vectorised policy against the official repository implementation (incl. boundary values)."""
     rng = np.random.default_rng(seed)
     v = np.concatenate([rng.uniform(0.85, 1.08, n), [0.95, 0.97, 0.9499999, 0.9700001, 0.0, np.nan, 1.0]])
     line = np.concatenate([rng.uniform(0, 160, n), [90.0, 100.0, 89.999, 99.999, 0.0, 120.0, np.nan]])

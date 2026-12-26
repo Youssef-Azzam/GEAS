@@ -13,11 +13,11 @@ tags:
 
 # GEAS+ research and runtime artifacts
 
-This card describes the proposed sanitized companion release for Grid-EV Advisory System Plus. The release manifest, license and concrete file inventory must be finalized before upload; this is not a claim that a new Hub repository is already available.
+This card documents the sanitized Hugging Face companion releases for Grid-EV Advisory System Plus, including the live SEGAN reproducibility bundle ([AIsekai/GEAS_SEGAN_Reproducibility](https://huggingface.co/datasets/AIsekai/GEAS_SEGAN_Reproducibility)) and the versioned application release packs ([AIsekai/GEAS_Releases](https://huggingface.co/datasets/AIsekai/GEAS_Releases)).
 
 ## Access and revision pins
 
-[SEGAN reproduction files](https://huggingface.co/datasets/AIsekai/GEAS_SEGAN_Reproducibility) are public with automatic gating. Sign in and select **Agree and access repository** (Name + Email, instant approval). Revision `1af20f4aebc16ecf081e52f5656a5fd92da09c53` contains 11 locked files (233,165,281 bytes). [Application releases](https://huggingface.co/datasets/AIsekai/GEAS_Releases) are separately gated and publicly listed; wait for approval if prompted. Use `hf auth login` or set `HF_TOKEN` in the process environment with read access. Never commit tokens.
+[SEGAN reproduction files](https://huggingface.co/datasets/AIsekai/GEAS_SEGAN_Reproducibility) are published with automatic gating (`gated=auto`). Sign in and select **Agree and access repository** (Name + Email, instant approval). Revision `1af20f4aebc16ecf081e52f5656a5fd92da09c53` contains 11 locked artifact files (`222.4 MiB` / `233,165,281` bytes) under `extra/`, `hf_audit/`, and `revision_outputs/`, accompanied by `MANIFEST.json` and `SHA256SUMS.txt` for checksum verification. [Application releases](https://huggingface.co/datasets/AIsekai/GEAS_Releases) are separately gated and publicly listed; wait for approval if prompted. Use `hf auth login` or set `HF_TOKEN` in the process environment with read access. Never commit tokens.
 
 Demo, runtime and solver-addon use release commit `b5a054e38a2d037fffcb66d8ee35c91550036d12`. The separate segan profile restores saved results, not training tensors. See [restore instructions](data/PHASE2_RESTORE.md).
 

@@ -4,6 +4,27 @@
   "purpose": "Declare bundled data, gated restore profiles and pinned research references.",
   "artifacts": [
     {
+      "artifact_id": "segan_reproducibility_bundle",
+      "kind": "reproducibility_bundle",
+      "publication_status": "published",
+      "remote_uri": "https://huggingface.co/datasets/AIsekai/GEAS_SEGAN_Reproducibility",
+      "remote_revision": "1af20f4aebc16ecf081e52f5656a5fd92da09c53",
+      "local_restore_path": ".",
+      "integrity": {
+        "method": "lock_file_and_sha256sums",
+        "sha256": null,
+        "lock_path": "data/manifests/geas-segan.lock.json",
+        "checksum_manifest": "SHA256SUMS.txt",
+        "member_count": 11,
+        "expanded_bytes": 233165281
+      },
+      "required_for": [
+        "segan_reproducibility"
+      ],
+      "license_status": "sanitized_project_generated_research_artifacts_gated_auto",
+      "notes": "Live sanitized SEGAN reproducibility bundle (11 artifact files, 222.4 MiB / 233,165,281 bytes, plus MANIFEST.json and SHA256SUMS.txt; gated=auto instant approval). Unpacks into extra/, hf_audit/, and revision_outputs/ via setup.sh/setup.bat segan or tools/restore_geas_artifacts.py --profile segan."
+    },
+    {
       "artifact_id": "lv_twin_checkpoints_public_collection",
       "kind": "research_dataset_collection",
       "publication_status": "published",

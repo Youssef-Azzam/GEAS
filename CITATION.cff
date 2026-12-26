@@ -1,13 +1,30 @@
 cff-version: 1.2.0
 title: Grid-EV Advisory System Plus
-message: "If you use this software in academic work, please cite the project repository and accompanying thesis/paper."
+message: "If you use this software or reproducibility bundle in academic work, please cite the accompanying SEGAN manuscript and software repository."
 type: software
 authors:
   - family-names: Azzam
-    given-names: Youssef
+    given-names: Youssef Abdelfatah Abdelazeem
+  - family-names: Abdul Aziz
+    given-names: Raya Fouad Mohamed El Said
 version: 0.1.0-alpha.1
 date-released: 2026-09-23
 year: 2026
 license: LicenseRef-PolyForm-Noncommercial-1.0.0
 repository-code: "https://github.com/Youssef-Azzam/GEAS"
 abstract: "A modular digital-twin and advisory software system for evaluating EV charging requests against distribution-grid constraints using curated scenarios, surrogate models, safety gates, and optional physics fallback evidence."
+preferred-citation:
+  type: article
+  title: "Evidence-Gated Temporal Surrogates for Grid-Side Electric-Vehicle Charging Advisory in Low-Voltage Digital Twins"
+  authors:
+    - family-names: Abdul Aziz
+      given-names: Raya Fouad Mohamed El Said
+    - family-names: Azzam Mohamed
+      given-names: Youssef Abdelfatah Abdelazeem
+    - family-names: Mohamed
+      given-names: Samer Ibrahim
+  journal: "Sustainable Energy, Grids and Networks"
+  year: 2026
+  status: submitted
+  url: "https://github.com/Youssef-Azzam/GEAS"
+  notes: "Manuscript under revision. Reproducibility bundle (11 artifacts, 222.4 MiB) hosted at https://huggingface.co/datasets/AIsekai/GEAS_SEGAN_Reproducibility."
