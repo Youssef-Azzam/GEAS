@@ -8,6 +8,21 @@ GEAS+ connects a proposed charging schedule to its station, point of connection,
 
 **Status:** Research alpha. The source-only test suite and dashboard build run without private datasets. Full map, EV-side and solver demonstrations require the artifact groups declared in `data/remote_artifacts.manifest.json`. Surrogate predictions and repair previews do not constitute utility operational approval.
 
+## Quickstart (Windows / macOS / Linux / Docker)
+
+Use a full Git clone, Python 3.10–3.13 with pip and venv, and Docker Compose v2 for service launch. Double-click `setup.bat` or run `./setup.sh` for a menu. Run commands from the repository root.
+
+[SEGAN reproduction files](https://huggingface.co/datasets/AIsekai/GEAS_SEGAN_Reproducibility) are public with automatic gating. Sign in and select **Agree and access repository** (Name + Email, instant approval). Revision `1af20f4aebc16ecf081e52f5656a5fd92da09c53` contains 11 locked files (233,165,281 bytes). [Application releases](https://huggingface.co/datasets/AIsekai/GEAS_Releases) are separately gated and publicly listed; wait for approval if prompted. Use `hf auth login` or set `HF_TOKEN` in the process environment with read access. Never commit tokens.
+
+| Profile · download | Windows | macOS / Linux | Restore + Docker launch |
+|---|---|---|---|
+| demo · 3.3 MiB | `setup.bat demo` | `./setup.sh demo` | `setup.bat docker-demo` or `./setup.sh docker-demo` |
+| runtime · 313 MiB | `setup.bat runtime` | `./setup.sh runtime` | `setup.bat docker-runtime` or `./setup.sh docker-runtime` |
+| solver-addon · 1.2 MiB | `setup.bat solver` | `./setup.sh solver` | Input files only; no worker startup |
+| segan · 233 MB | `setup.bat segan` | `./setup.sh segan` | Research files only |
+
+Each restore uses a local `.venv` and verifies file hashes. Choose demo **or** runtime per checkout. For offline verification use `setup.bat verify segan` or `./setup.sh verify segan` (default: demo). Docker modes start the [dashboard](http://localhost:4174), [advisory](http://localhost:8088/health), [support](http://localhost:5178/health) and [EV bridge](http://localhost:8090/health). See [restore details](docs/data/PHASE2_RESTORE.md).
+
 ## Capabilities
 
 - Geographic exploration of secondary areas, representative topology, stations and available scenarios.
@@ -100,7 +115,7 @@ This README does not assign a universal accuracy or speedup number. Published me
 
 ## Data and model artifacts
 
-Large data and training runs are external to Git. [DATA_ACCESS.md](DATA_ACCESS.md) describes the verified existing collection, archive layout and external artifact groups. Use the [Phase 2 restore guide](docs/data/PHASE2_RESTORE.md) to restore the pinned private Demo, Runtime or optional Solver Add-on. Git tracks the selected advisory registry and one rejected exact-fallback fixture used by source tests.
+Large data and training runs are external to Git. [DATA_ACCESS.md](DATA_ACCESS.md) describes the verified existing collection, archive layout and external artifact groups. Use the [Phase 2 restore guide](docs/data/PHASE2_RESTORE.md) to restore the pinned gated Demo, Runtime or optional Solver Add-on. Git tracks the selected advisory registry and one rejected exact-fallback fixture used by source tests.
 
 The known public collection is [AIsekai/lv-twin-checkpoints](https://huggingface.co/datasets/AIsekai/lv-twin-checkpoints). Its reviewed revision is `07bd46d2b3caae056e04b012ef6801debcae8c10`. It contains distributed scenario/solver artifacts and is not, by itself, a complete application restore package.
 
@@ -200,26 +215,18 @@ The standalone scripts under `reproducibility/` verify the latency benchmark, le
 pip install -e ".[reproducibility]"
 ```
 
-2. **Download the external reproduction bundle** (cached 48-step sequence tensors, run manifest, and `zip-040` scenario archive) from the Hugging Face reproduction bundle (`https://huggingface.co/datasets/<ORG_OR_USER>/<GEAS_REPRO_BUNDLE>`) and either unpack it under the repo root or point the optional environment variables below to the unpacked directories (see `.env.example`):
+2. **Restore the [SEGAN bundle](https://huggingface.co/datasets/AIsekai/GEAS_SEGAN_Reproducibility/tree/1af20f4aebc16ecf081e52f5656a5fd92da09c53)** with `setup.bat segan` or `./setup.sh segan`. This includes saved predictions, metadata, manifests and a scenario archive, not the training tensor cache. Default locations:
    - `GEAS_REPRO_BUNDLE_DIR`: directory containing `runs/temporal_pf_opf_full_...` and `final_twin_opf_overlay_manifest.json` (default: `./extra`).
    - `GEAS_ARCHIVE_DIR`: directory containing `*.tar.zst` scenario archives (default: `./hf_audit/GEAS_Database/Compressed/00_scenarios/zip-040`).
    - `GEAS_REVISION_OUTPUTS_DIR`: output directory for generated parquet/JSON/CSV artifacts (default: `./revision_outputs`).
    - Optional workspace overrides for training/recovery scripts: `GEAS_DIGITAL_TWIN_ROOT`, `GEAS_DATA_ROOT`, `GEAS_RESEARCH_REPORT_PATH`, `GEAS_KAGGLE_DIR`.
 
-3. **Run the reproducibility scripts** (use `--smoke` for a fast sanity check):
+3. **Replay the saved predictions** in an environment with the dependencies from step 1. Keep a pristine copy of the inputs; scripts may regenerate outputs. Full inference and retraining require additional sequence tensors.
 
 ```bash
-# 1. End-to-end decision latency benchmark (surrogate resident/cold vs. 48-step AC-PF and SOCP repair)
+python reproducibility/run_calibration_and_gate_eval.py --skip-inference
+python reproducibility/run_static_48step_baseline.py --eval-only
 python reproducibility/run_latency_benchmark.py --smoke
-python reproducibility/run_latency_benchmark.py
-
-# 2. Leakage-free calibration (calibration split only) and Raw / Threshold-only / Gated evaluation
-python reproducibility/run_calibration_and_gate_eval.py --smoke
-python reproducibility/run_calibration_and_gate_eval.py
-
-# 3. Matched 48-step static tabular baselines (HistGradientBoosting / optional RandomForest)
-python reproducibility/run_static_48step_baseline.py --smoke
-python reproducibility/run_static_48step_baseline.py
 ```
 
 ## License and attribution

@@ -1,0 +1,74 @@
+{
+  "schema": "geas.direct_files.v1",
+  "profile": "segan",
+  "compatible_code_commit": "df010414853405f6d73076fc54b5461535428630",
+  "remote_repo_id": "AIsekai/GEAS_SEGAN_Reproducibility",
+  "remote_revision": "1af20f4aebc16ecf081e52f5656a5fd92da09c53",
+  "release_version": "SEGAN-D-26-04366",
+  "access_class": "gated_auto",
+  "bundle": {
+    "format": "direct",
+    "member_count": 11,
+    "expanded_bytes": 233165281,
+    "compressed_bytes": 233165281,
+    "peak_scratch_bytes_estimate": 466330562
+  },
+  "forbidden_targets": [],
+  "members": [
+    {
+      "destination_path": "extra/final_twin_clean_scenario_policy.json",
+      "bytes": 96209014,
+      "sha256": "e8c6c9e34cf7d9940da38b87ec98c52d93cf1453bfc8020a8cc6f6b9e09112a2"
+    },
+    {
+      "destination_path": "extra/final_twin_opf_overlay_manifest.json",
+      "bytes": 584210,
+      "sha256": "83024362faaab8344718b54676ddeef9c9140671edf087c4db701ec5d54ba48a"
+    },
+    {
+      "destination_path": "extra/runs/temporal_pf_opf_full_20260604T030957Z/temporal_sequence_manifest.csv",
+      "bytes": 63714034,
+      "sha256": "3b8b98568d4a4bf149a210597738b6256996d843d7575e527fe3c2dc462b9134"
+    },
+    {
+      "destination_path": "extra/runs/temporal_pf_opf_full_20260604T030957Z/temporal_torch_model_predictions.csv",
+      "bytes": 20117695,
+      "sha256": "5341626ce89d150f87d4560b95b22ada173ec0f7e79fae10205ab9260b5117b9"
+    },
+    {
+      "destination_path": "hf_audit/GEAS_Database/Compressed/00_scenarios/zip-040/batch-0001/zip-040.part-0001-of-0001.tar.zst",
+      "bytes": 23001653,
+      "sha256": "6ba7848e365186a948694ce517311186a22d77e10b5d478ccef17bfd527c4672"
+    },
+    {
+      "destination_path": "revision_outputs/cal_predictions_full.parquet",
+      "bytes": 8144756,
+      "sha256": "d80786a9b1dc67a07e37c4602a6c4a026a385654c364150a7474afbf65f559b9"
+    },
+    {
+      "destination_path": "revision_outputs/honest_calibration.json",
+      "bytes": 8733,
+      "sha256": "10b05ecd9e2e23980f1fee87d38e2d51854021df19d3ce805e5d191d056c1695"
+    },
+    {
+      "destination_path": "revision_outputs/static_baseline_run_meta.json",
+      "bytes": 3316,
+      "sha256": "5a689df10c5ff443539adc553132a407a3c55ee8ad0d52319142bc4ddb16c966"
+    },
+    {
+      "destination_path": "revision_outputs/static_baseline_test_predictions.parquet",
+      "bytes": 12502294,
+      "sha256": "ebe29aa6f1eea81d9a4c8dbe22e27f5ac11f350a66f844b98b3eb2c73817fc8c"
+    },
+    {
+      "destination_path": "revision_outputs/test_predictions_full.parquet",
+      "bytes": 8746367,
+      "sha256": "f9c1d4e7fbc57b1ea0911f69de0d332c4c9de122c8b21d23c9e4372625218955"
+    },
+    {
+      "destination_path": "revision_outputs/train_ev_peak_envelope.json",
+      "bytes": 133209,
+      "sha256": "c5230ca0276c9707beda37999c16c876b5b2261acd8e34472724cfde64b4bc98"
+    }
+  ]
+}

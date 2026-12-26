@@ -2,7 +2,11 @@
 import hashlib
 import io
 import json
+import os
+from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tarfile
 import zipfile
 
@@ -254,3 +258,44 @@ def test_catalog_review_is_bound_to_lock_digest(setup):
     path.write_bytes(data + b"\n")
     with pytest.raises(ValueError, match="profile lock SHA-256 mismatch"):
         restore_cli.restore(root, "demo", dry_run=True)
+
+
+def test_segan_offline_installer(setup):
+    root, folder = setup
+    repo = Path(__file__).resolve().parents[1]
+    for name in ("tools/restore_geas_artifacts.py", "tools/setup_geas.py", "setup.sh", "setup.bat"):
+        (root / name).parent.mkdir(exist_ok=True)
+        shutil.copy2(repo / name, root / name)
+    path = root / "data/manifests/geas-segan.lock.json"
+    path.parent.mkdir(parents=True)
+    lock = json.loads((repo / path.relative_to(root)).read_bytes())
+    lock["compatible_code_commit"] = git(root, "rev-parse", "HEAD")
+    for m in lock["members"]:
+        source = folder / m["destination_path"]
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(PAYLOAD)
+        m.update(bytes=len(PAYLOAD), sha256=sha(PAYLOAD))
+    lock["bundle"]["expanded_bytes"] = len(PAYLOAD) * 11
+    path.write_text(json.dumps(lock))
+    (root / "data/remote_artifacts.manifest.json").write_text(json.dumps({
+        "schema": "grid_ev_remote_artifacts.v3",
+        "profiles": {"segan": {"status": "ready", "sha256": sha(path.read_bytes())}},
+    }))
+    first = root / lock["members"][0]["destination_path"]
+    source.write_bytes(b"x" * len(PAYLOAD))
+    with pytest.raises(ValueError, match="SHA-256"):
+        restore_cli.restore(root, "segan", folder=folder)
+    assert not first.exists()
+    source.write_bytes(PAYLOAD)
+    subprocess.run([sys.executable, "-m", "venv", ".venv"], cwd=root, check=True)
+    cmd = ["cmd", "/c", "setup.bat"] if os.name == "nt" else ["bash", "setup.sh"]
+    subprocess.run([*cmd, "segan", "--local-bundle-dir", str(folder)], cwd=root, check=True)
+    subprocess.run([*cmd, "verify", "segan"], cwd=root, check=True)
+    assert first.read_bytes() == PAYLOAD
+    first.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="differs"):
+        restore_cli.restore(root, "segan", verify_only=True)
+    git(root, "add", "-f", lock["members"][0]["destination_path"])
+    with pytest.raises(ValueError, match="Git-tracked"):
+        restore_cli.restore(root, "segan", folder=folder)
+    assert first.read_bytes() == b"changed"

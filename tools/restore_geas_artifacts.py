@@ -1,4 +1,4 @@
-"""Restore a GEAS profile from an immutable Notebook 06 lock."""
+"""Restore a GEAS profile from an digest-pinned lock."""
 from __future__ import annotations
 
 import argparse
@@ -19,9 +19,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-import zstandard
+try:
+    import zstandard
+except ImportError:
+    zstandard = None
 
-PROFILES = ("demo", "runtime", "research", "solver-addon")
+PROFILES = ("demo", "runtime", "research", "solver-addon", "segan")
 CHUNK = 1024 * 1024
 ROOTS = ("data/", "deploy/runtime/", "dashboard/public/data/", "outputs/", "implementation_root/")
 BLOCK = re.compile(
@@ -81,6 +84,16 @@ def object_spec(spec, size_field):
 
 def load_lock(path, profile):
     lock = read_json(path)
+    if profile == "segan":
+        require(lock["schema"] == "geas.direct_files.v1" and lock["profile"] == profile
+                and lock["remote_repo_id"] == "AIsekai/GEAS_SEGAN_Reproducibility"
+                and lock["access_class"] == "gated_auto"
+                and re.fullmatch("[0-9a-f]{40}", lock["remote_revision"])
+                and lock["bundle"]["format"] == "direct", "invalid SEGAN lock")
+        members = validate_members(lock, lock["members"])
+        require(len(members) == 11 and all(m.source == m.path for m in members),
+                "expected eleven verbatim SEGAN files")
+        return lock
     require(lock["schema"] == "geas.artifact_profile_lock.v1", "unsupported lock schema")
     require(lock["profile"] == profile and profile in PROFILES, "wrong profile")
     for field in ("compatible_code_commit", "remote_revision"):
@@ -135,7 +148,7 @@ def validate_members(lock, rows):
         dest = portable(row["destination_path"])
         source = portable(row.get("archive_path", dest))
         dest_key = key(dest)
-        require(dest_key.startswith(ROOTS), f"destination outside data roots: {dest}")
+        require(dest_key.startswith(("extra/", "revision_outputs/", "hf_audit/") if lock["profile"] == "segan" else ROOTS), f"destination outside data roots: {dest}")
         require(not any(dest_key == p or dest_key.startswith(p + "/") for p in denied)
                 and not BLOCK.search(dest) and Path(dest).suffix.casefold() not in CODE,
                 f"forbidden target: {dest}")
@@ -175,14 +188,15 @@ def checkout_paths(root, lock, reviewed_code_commit=None):
     result = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", code_base, "HEAD"],
                             check=False, capture_output=True)
     require(result.returncode == 0, "checkout does not descend from the reviewed code commit")
-    tag = lock["compatible_code_tag"]
-    ref = f"refs/tags/{tag}"
-    require(subprocess.run(["git", "check-ref-format", ref], check=False, capture_output=True).returncode == 0,
-            "invalid compatible code tag")
-    proc = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", ref + "^{commit}"],
-                          check=False, capture_output=True)
-    if proc.returncode == 0:
-        require(proc.stdout.decode().strip() == anchor, "compatible code tag does not point to lock anchor")
+    if lock["profile"] != "segan":
+        tag = lock["compatible_code_tag"]
+        ref = f"refs/tags/{tag}"
+        require(subprocess.run(["git", "check-ref-format", ref], check=False, capture_output=True).returncode == 0,
+                "invalid compatible code tag")
+        proc = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", ref + "^{commit}"],
+                              check=False, capture_output=True)
+        if proc.returncode == 0:
+            require(proc.stdout.decode().strip() == anchor, "compatible code tag does not point to lock anchor")
     # Include both HEAD and index so staging a tracked deletion cannot weaken the guard.
     paths = git(root, "ls-files", "-z") + git(root, "ls-tree", "-rz", "--name-only", "HEAD")
     return {key(os.fsdecode(p)) for p in paths.split(b"\0") if p}
@@ -211,7 +225,10 @@ def matches(path, size, sha):
     if not path.is_file() or path.stat().st_size != size:
         return False
     with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest() == sha
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(CHUNK), b""):
+            digest.update(chunk)
+        return digest.hexdigest() == sha
 
 
 def cached_object(lock, spec, size_field, folder):
@@ -224,15 +241,22 @@ def cached_object(lock, spec, size_field, folder):
         require(lock["access_class"] != "offline_fixture", "synthetic locks require an offline bundle directory")
         from huggingface_hub import hf_hub_download
 
-        candidate = Path(hf_hub_download(repo_id=lock["remote_repo_id"], repo_type="dataset",
-                                        revision=lock["remote_revision"], filename=spec["remote_path"]))
+        try:
+            candidate = Path(hf_hub_download(repo_id=lock["remote_repo_id"], repo_type="dataset",
+                                            revision=lock["remote_revision"], filename=spec["remote_path"]))
+        except Exception:
+            raise ValueError(f"Download failed. Check connectivity and access at "
+                             f"https://huggingface.co/datasets/{lock['remote_repo_id']} "
+                             "then run hf auth login or set HF_TOKEN.") from None
     require(matches(candidate, spec[size_field], spec["sha256"]), f"object size/SHA-256 mismatch: {spec['remote_path']}")
     return candidate
 
 
-def read_members(lock, folder):
+def read_members(lock, folder, cached=None):
     spec = lock["member_manifest"]
-    path = cached_object(lock, spec, "bytes", folder)
+    path = Path(cached) if cached else cached_object(lock, spec, "bytes", folder)
+    if cached:
+        require(matches(path, spec["bytes"], spec["sha256"]), "cached manifest mismatch")
     rows = []
     with path.open("rb") as raw, zstandard.ZstdDecompressor().stream_reader(raw) as stream:
         buffered = io.BufferedReader(stream)
@@ -330,6 +354,7 @@ def restore(root, profile, lock_path=None, folder=None, verify_only=False, dry_r
     lock = load_lock(lock_path, profile)
     tracked = checkout_paths(root, lock, reviewed_code_commit)
     tracked_parents = {p.as_posix() for name in tracked for p in PurePosixPath(name).parents}
+    direct = profile == "segan"
     bundle = lock["bundle"]
     report = {"profile": profile, "release": lock["release_version"], "revision": lock["remote_revision"],
               "compressed_bytes": bundle["compressed_bytes"], "expanded_bytes": bundle["expanded_bytes"],
@@ -337,6 +362,7 @@ def restore(root, profile, lock_path=None, folder=None, verify_only=False, dry_r
               "scratch_estimate": bundle["peak_scratch_bytes_estimate"]}
     if dry_run:
         return report | {"status": "planned"}
+    require(direct or zstandard is not None, "Install tools/requirements-restore.txt before archive restore")
     if not verify_only and folder is None:
         require(lock["access_class"] != "offline_fixture", "synthetic locks require an offline bundle directory")
     if not verify_only:
@@ -355,12 +381,18 @@ def restore(root, profile, lock_path=None, folder=None, verify_only=False, dry_r
                 require(shutil.disk_usage(root).free >= reserve + local, "insufficient destination disk space")
                 require(shutil.disk_usage(cache).free >= transfer_bytes, "insufficient download cache disk space")
 
-        if folder is None:
+        if folder is None and not direct:
             check_cache((0, lock["member_manifest"]["bytes"]))
-    require(not verify_only or folder is not None or "members" in lock,
-            "offline verify-only for an external manifest needs --local-bundle-dir")
-    members = (validate_members(lock, lock["members"]) if verify_only and folder is None
-               else read_members(lock, folder))
+    cached = None
+    if verify_only and folder is None and "members" not in lock:
+        from huggingface_hub import try_to_load_from_cache
+
+        filename = lock["member_manifest"]["remote_path"]
+        cached = try_to_load_from_cache(lock["remote_repo_id"], filename, repo_type="dataset",
+                                       revision=lock["remote_revision"])
+        require(isinstance(cached, str), "offline verification needs a cached manifest or --local-bundle-dir")
+    members = (validate_members(lock, lock["members"]) if direct or (verify_only and folder is None)
+               else read_members(lock, folder, cached))
     missing = set()
     for m in members:
         dest = protect(root, m, tracked, tracked_parents)
@@ -378,10 +410,21 @@ def restore(root, profile, lock_path=None, folder=None, verify_only=False, dry_r
         check_cache((required_space, bundle["compressed_bytes"]))
     else:
         require(shutil.disk_usage(root).free >= required_space, "insufficient destination disk space")
-    source = cached_object(lock, bundle, "compressed_bytes", folder)
     with tempfile.TemporaryDirectory(prefix=".geas-restore-", dir=root) as directory:
         staging = Path(directory)
-        stage_archive(source, bundle["format"], members, staging, missing)
+        if direct:
+            for m in members:
+                if m.path not in missing:
+                    continue
+                spec = {"remote_path": m.path, "sha256": m.sha256, "bytes": m.size}
+                path = cached_object(lock, spec, "bytes", folder)
+                target = staging / m.path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("rb") as src, target.open("xb") as dst:
+                    transfer(src, dst, m)
+        else:
+            source = cached_object(lock, bundle, "compressed_bytes", folder)
+            stage_archive(source, bundle["format"], members, staging, missing)
         installed = []
         try:
             for m in members:
@@ -405,17 +448,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-root", type=Path, default=Path("."))
     parser.add_argument("--profile", choices=PROFILES, default="demo")
-    parser.add_argument("--lock", type=Path, help="explicit owner-reviewed Notebook 06 lock")
+    parser.add_argument("--lock", type=Path, help="explicit owner-reviewed lock")
     parser.add_argument("--local-bundle-dir", type=Path, help="offline source for both locked objects")
     flags = parser.add_mutually_exclusive_group()
     flags.add_argument("--dry-run", action="store_true")
     flags.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
+
     try:
         print(json.dumps(restore(args.project_root, args.profile, args.lock, args.local_bundle_dir,
                                  args.verify_only, args.dry_run), indent=2))
     except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError, tarfile.TarError,
-            zipfile.BadZipFile, zstandard.ZstdError) as exc:
+            zipfile.BadZipFile, getattr(zstandard, "ZstdError", ValueError)) as exc:
         print(f"GEAS restore failed: {exc}", file=sys.stderr)
         return 1
     return 0

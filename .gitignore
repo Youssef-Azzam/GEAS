@@ -142,3 +142,6 @@ Desktop.ini
 /.geas-restore-*/
 /.geas_local_bundles/
 /implementation_root/**/snapshot=*/
+/extra/
+/hf_audit/
+/revision_outputs/
