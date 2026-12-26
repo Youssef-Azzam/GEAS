@@ -9,7 +9,6 @@ import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 
-
 DEFAULT_MAX_MIB = 50
 TEXT_SCAN_LIMIT = 8 * 1024 * 1024
 ALLOWED_DOTENV = {".env.example"}
@@ -54,6 +53,33 @@ def _read_text(path: Path) -> str | None:
     return data.decode("utf-8", errors="replace")
 
 
+def _validate_profiles(root: Path, manifest: dict, errors: list[str]) -> None:
+    from tools.restore_geas_artifacts import PROFILES, load_lock, lookup_catalog
+
+    profiles = manifest.get("profiles")
+    if not isinstance(profiles, dict) or set(profiles) != set(PROFILES):
+        errors.append("incorrect artifact profile catalog")
+        return
+    for profile in PROFILES:
+        entry = profiles[profile]
+        relative = f"data/manifests/geas-{profile}.lock.json"
+        if not isinstance(entry, dict) or entry.get("lock_path") != relative:
+            errors.append(f"{profile}: incorrect profile lock path")
+            continue
+        if entry.get("status") == "pending":
+            if (root / relative).exists():
+                errors.append(f"{profile}: pending profile must not ship a lock")
+        elif entry.get("status") == "ready":
+            try:
+                lock = load_lock(lookup_catalog(root, profile), profile)
+                if lock["access_class"] == "offline_fixture":
+                    errors.append(f"{profile}: cannot release a fixture lock")
+            except (ValueError, OSError, TypeError, KeyError) as exc:
+                errors.append(f"{profile}: invalid profile lock ({type(exc).__name__})")
+        else:
+            errors.append(f"{profile}: invalid availability status")
+
+
 def _validate_manifest(root: Path, errors: list[str]) -> None:
     path = root / "data" / "remote_artifacts.manifest.json"
     if not path.is_file():
@@ -64,8 +90,9 @@ def _validate_manifest(root: Path, errors: list[str]) -> None:
     except (OSError, json.JSONDecodeError) as exc:
         errors.append(f"invalid remote artifact manifest: {exc}")
         return
-    if manifest.get("schema") != "grid_ev_remote_artifacts.v2":
-        errors.append("remote artifact manifest must use grid_ev_remote_artifacts.v2")
+    if manifest.get("schema") != "grid_ev_remote_artifacts.v3":
+        errors.append("remote artifact catalog must use grid_ev_remote_artifacts.v3")
+    _validate_profiles(root, manifest, errors)
     for artifact in manifest.get("artifacts", []):
         artifact_id = artifact.get("artifact_id", "<unnamed>")
         restore = artifact.get("local_restore_path")
@@ -115,6 +142,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--max-file-mib", type=int, default=DEFAULT_MAX_MIB)
     args = parser.parse_args()
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     root = Path(__file__).resolve().parents[2]
     errors = verify(root, args.max_file_mib)
     if errors:

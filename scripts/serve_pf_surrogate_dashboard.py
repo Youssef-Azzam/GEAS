@@ -154,10 +154,8 @@ def _normalize_project_path(value: str | Path) -> Path:
     if marker in text:
         suffix = text.split(marker, 1)[1]
         return PROJECT_ROOT.joinpath(*[part for part in suffix.split("/") if part])
-    path = Path(str(value))
-    if path.exists():
-        return path
-    return path
+    path = Path(text)
+    return path if path.is_absolute() else PROJECT_ROOT / path
 
 
 def _b64url(data: bytes) -> str:

@@ -1,0 +1,27 @@
+services:
+  advisory-api:
+    environment:
+      ADVISORY_FALLBACK_QUEUE_ENABLED: ${GEAS_ENABLE_EXACT_OPF:-0}
+
+  geas-restore:
+    build:
+      context: .
+      dockerfile: docker/geas-restore.Dockerfile
+    profiles: [restore]
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      - ${GEAS_LOCAL_BUNDLE_DIR:-./.geas_local_bundles}:/bundles:ro
+      - geas-download-cache:/cache
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HUB_CACHE: /cache/hub
+      HF_XET_CACHE: /cache/xet
+      PYTHONDONTWRITEBYTECODE: "1"
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: /workspace
+    entrypoint: ["python", "tools/restore_geas_artifacts.py", "--project-root", "/workspace"]
+
+volumes:
+  geas-download-cache:

@@ -100,7 +100,7 @@ This README does not assign a universal accuracy or speedup number. Published me
 
 ## Data and model artifacts
 
-Large data and training runs are external to Git. [DATA_ACCESS.md](DATA_ACCESS.md) describes the verified existing collection, archive layout and pending runtime groups. The release bundles only the selected small advisory registry and one rejected exact-fallback fixture required by source tests.
+Large data and training runs are external to Git. [DATA_ACCESS.md](DATA_ACCESS.md) describes the verified existing collection, archive layout and external artifact groups. Use the [Phase 2 restore guide](docs/data/PHASE2_RESTORE.md) to restore the pinned private Demo, Runtime or optional Solver Add-on. Git tracks the selected advisory registry and one rejected exact-fallback fixture used by source tests.
 
 The known public collection is [AIsekai/lv-twin-checkpoints](https://huggingface.co/datasets/AIsekai/lv-twin-checkpoints). Its reviewed revision is `07bd46d2b3caae056e04b012ef6801debcae8c10`. It contains distributed scenario/solver artifacts and is not, by itself, a complete application restore package.
 
@@ -108,7 +108,7 @@ The application expects selected content under `data/`, `outputs/advisory/model_
 
 ## Running the project
 
-Use Docker Compose for the runtime and a separate environment for data/model development. The images use Python 3.12 and Node 22. Compose configuration and source builds are verified, but the complete map/EV-side demonstration requires the external runtime groups marked `not_published` in the artifact manifest.
+Use Docker Compose for the runtime and a separate environment for data/model development. The images use Python 3.12 and Node 22. Compose configuration and source builds are verified, and the full map and EV-side workflows use the applicable restored artifacts.
 
 After restoring the runtime artifacts and completing the release fixes, the existing Compose entrypoints are:
 

@@ -13,12 +13,22 @@ from scripts.serve_pf_surrogate_dashboard import (
     AuthManager,
     ScenarioCoverageRepository,
     SimulationJobManager,
+    _normalize_project_path,
     _object_detail_payload,
     _opf_scenario_overlay,
     _opf_status,
     _public_job_for_session,
     _safe_key,
 )
+
+
+def test_policy_paths_resolve_windows_relative_entries_on_every_host(monkeypatch, tmp_path):
+    from scripts import serve_pf_surrogate_dashboard as support
+
+    monkeypatch.setattr(support, "PROJECT_ROOT", tmp_path)
+    parts = ("data", "digital_twin_outputs", "zip_intake", "run_" + "x" * 145, "solver", "snapshot_" + "y" * 100)
+    windows_path = chr(92).join(parts)
+    assert _normalize_project_path(windows_path) == tmp_path.joinpath(*parts)
 
 
 def test_area_cache_loads_each_area_once_under_concurrent_requests():

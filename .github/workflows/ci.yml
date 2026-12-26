@@ -9,6 +9,32 @@ permissions:
   contents: read
 
 jobs:
+  restore-offline:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      HF_HUB_OFFLINE: "1"
+    steps:
+      - if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r tools/requirements-restore.txt pytest
+      - run: python -m pytest -q tests/test_restore_geas_artifacts.py
+      - name: Validate the checked-in profiles offline
+        shell: bash
+        run: |
+          for profile in demo runtime solver-addon; do
+            python tools/restore_geas_artifacts.py --profile "$profile" --dry-run
+          done
+
   backend:
     runs-on: ubuntu-latest
     steps:
@@ -18,7 +44,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Install project and test tools
-        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]" -r tools/requirements-restore.txt
       - name: Check Python sources
         run: python -m ruff check apps implementation_root packages poster_results_redesign scripts src tests --select F,E9,B018
       - name: Run source-only tests
